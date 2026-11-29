@@ -31,20 +31,22 @@ const location = /(?:^|\s)in (["“][^"“”]+["”]|[\p{L}\p{M}][\p{L}\p{M}'�
 const nonLocationWords = /\b(?:or|and|not|except|tomorrow|today|tonight|next|near|for|on|days?|weeks?|months?|years?)\b/i;
 const requestPrefix = /^(?:(?:please )?(?:find(?: me)?|show me|looking for|i(?:'m| am) looking for|i (?:need|want)) )?(?:an? )?/i;
 
+function trailingBudget(phrase: string) {
+  const amount = budget.exec(phrase);
+  if (!amount) return null;
+  const total = Number(amount[2]!.replaceAll(',', '')) * 100 + Number((amount[3] ?? '').padEnd(2, '0'));
+  const maxPriceMinor = /^(under|below)$/i.test(amount[1]!) ? total - 1 : total;
+  if (maxPriceMinor < 0 || maxPriceMinor > 100_000_000) return null;
+  return { maxPriceMinor, remaining: phrase.slice(0, amount.index).trimEnd() };
+}
+
 export function parseDiscoveryIntent(query: string): z.infer<typeof result> {
   const filters: z.infer<typeof result>['filters'] = {};
   const normalized = query.replace(/\s+/gu, ' ').trim();
   let remaining = normalized.replace(/[.!?]+$/, '').trim() || normalized;
 
-  const amount = budget.exec(remaining);
-  if (amount) {
-    const total = Number(amount[2]!.replaceAll(',', '')) * 100 + Number((amount[3] ?? '').padEnd(2, '0'));
-    const max = /^(under|below)$/i.test(amount[1]!) ? total - 1 : total;
-    if (max >= 0 && max <= 100_000_000) {
-      filters.maxPriceMinor = max;
-      remaining = remaining.slice(0, amount.index).trimEnd();
-    }
-  }
+  let ceiling = trailingBudget(remaining);
+  if (ceiling) remaining = ceiling.remaining;
 
   const city = location.exec(remaining);
   if (city) {
@@ -55,8 +57,13 @@ export function parseDiscoveryIntent(query: string): z.infer<typeof result> {
     if (name && name.length <= 100 && (quotedCity || !nonLocationWords.test(name))) {
       filters.city = name;
       remaining = remaining.slice(0, city.index).trimEnd();
+      if (!ceiling) {
+        ceiling = trailingBudget(remaining);
+        if (ceiling) remaining = ceiling.remaining;
+      }
     }
   }
+  if (ceiling) filters.maxPriceMinor = ceiling.maxPriceMinor;
 
   const act = remaining.replace(requestPrefix, '');
   const quoted = /^["“]([^"“”]{1,120})["”]$/u.exec(act)?.[1]?.trim();
