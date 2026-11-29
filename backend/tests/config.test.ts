@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readConfig } from '../shared/config.js';
+import { MediaStore } from '../shared/media-store.js';
 const valid = { AUTH_JWT_SECRET: '01'.repeat(32), AUTH_MAIL_KEY: '02'.repeat(32), PAYOUT_DATA_KEY: '03'.repeat(32), DATABASE_URL: 'postgresql://user:secret@localhost/db', REDIS_URL: 'redis://localhost:6379' };
 test('configuration rejects missing, malformed and unsafe settings without leaking secrets', () => {
   assert.throws(() => readConfig({}), /DATABASE_URL, REDIS_URL/);
@@ -30,4 +31,33 @@ test('Stripe requires paired test-mode configuration', () => {
   assert.equal(readConfig({ ...valid, ...stripe }).STRIPE_TEST_SECRET_KEY, stripe.STRIPE_TEST_SECRET_KEY);
   assert.throws(() => readConfig({ ...valid, ...stripe, STRIPE_TEST_SECRET_KEY: 'sk_live_fixture' }));
   assert.throws(() => readConfig({ ...valid, STRIPE_TEST_SECRET_KEY: 'sk_test_fixture' }));
+});
+
+test('production storage supports private R2 without changing the AWS encryption request', async () => {
+  const env = { ...valid, NODE_ENV: 'production', WEB_ORIGIN: 'https://stage.example' };
+  const endpoint = 'https://' + 'a'.repeat(32) + '.r2.cloudflarestorage.com';
+  assert.throws(() => readConfig(env), /MEDIA_DRIVER/);
+  for (const invalid of [undefined, endpoint.replace('https:', 'http:'), endpoint + '.example', endpoint + '/bucket', 'https://127.0.0.1']) {
+    assert.throws(() => readConfig({ ...env, MEDIA_DRIVER: 'r2', S3_ENDPOINT: invalid }), /S3_ENDPOINT/);
+  }
+  const cloud = readConfig({ ...env, MEDIA_DRIVER: 'r2', S3_ENDPOINT: endpoint });
+  for (const [config, expectedEncryption] of [[cloud, undefined], [readConfig({ ...env, MEDIA_DRIVER: 'aws' }), 'AES256']] as const) {
+    const media = new MediaStore(config);
+    try {
+      media.client.middlewareStack.add(() => async args => {
+        assert.deepEqual(args.input, {
+          Bucket: config.S3_BUCKET, Body: Buffer.from('sample'), Key: 'fixture', ContentType: 'text/plain',
+          CacheControl: 'private, no-store', ...(expectedEncryption ? { ServerSideEncryption: expectedEncryption } : {}),
+        });
+        return { response: {}, output: { $metadata: {} } };
+      }, { step: 'initialize', name: 'captureFixtureWrite' });
+      await media.put('fixture', Buffer.from('sample'), 'text/plain');
+      if (config.MEDIA_DRIVER === 'r2') {
+        assert.equal(await media.client.config.region(), 'auto');
+        assert.equal(media.client.config.forcePathStyle, true);
+      }
+    } finally {
+      media.close();
+    }
+  }
 });

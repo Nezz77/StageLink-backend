@@ -1,0 +1,9 @@
+{$STAGELINK_API_HOST} {
+	handle /api/v1/* {
+		reverse_proxy api:4000
+	}
+
+	handle {
+		respond "Not found" 404
+	}
+}

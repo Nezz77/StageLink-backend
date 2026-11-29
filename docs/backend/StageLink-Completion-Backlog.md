@@ -1,6 +1,6 @@
 # StageLink completion backlog
 
-Updated 28 November 2026. Scope comes from the final proposal, sections 4, 5 and 7, and the [interim report](https://chatgpt.com/library?file_id=libfile_52b19e94cb7c8191abf03766b2de8ca8&account_id=personal), sections 5.11, 6.4–6.8 and 7.6.
+Updated 29 November 2026. Scope comes from the final proposal, sections 4, 5 and 7, and the [interim report](https://chatgpt.com/library?file_id=libfile_52b19e94cb7c8191abf03766b2de8ca8&account_id=personal), sections 5.11, 6.4–6.8 and 7.6.
 
 ## Completed backend work
 
@@ -20,6 +20,8 @@ Full PayHere sandbox arbitration refunds and audited recovery are on `main`. Rec
 | Administration and operations | Provider verification history, support, dispute review, in-app notifications, email reminder queues, consent-based email campaigns, announcements, maintenance controls and sandbox analytics |
 
 ## Remaining work in order
+
+The customer catalog and shortlist are connected and verified locally. Their Figma screens and click-through states are available. This work advances the frontend track. The API deployment and hosted end-to-end checks remain prerequisites for release. [Frontend checkpoint](PROGRESS.md#29-november-frontend-connection).
 
 | Order | Task | Completion criteria |
 | --- | --- | --- |
