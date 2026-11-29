@@ -7,6 +7,7 @@ import { databaseNow } from '../../../shared/database-clock.js';
 import { PublicError } from '../auth/errors.js';
 import type { AuthService, Identity } from '../auth/service.js';
 import { publicGigFilter } from '../catalog/gigs.js';
+import { providerWithinRadius } from '../catalog/search.js';
 import { parse, schema, uuid } from '../payments/orders.js';
 import { ProfileService } from '../profiles/service.js';
 import { listingEmbeddingInput, requestEmbedding } from './embedding-client.js';
@@ -45,6 +46,9 @@ export async function rank(
     SELECT 1 FROM jsonb_array_elements_text(p.approved_snapshot->'details'->'genres') AS g(value)
     WHERE lower(trim(g.value)) IN (${Prisma.join(genres)})
   )` : Prisma.sql`false`;
+  const locationMatches = brief.matchLatitude !== null && brief.matchLongitude !== null && brief.matchRadiusKm !== null
+    ? providerWithinRadius(brief.matchLatitude.toNumber(), brief.matchLongitude.toNumber(), brief.matchRadiusKm)
+    : Prisma.sql`lower(trim(p.approved_snapshot->>'city')) = ${normalize(brief.city)}`;
   const date = brief.eventDate.toISOString().slice(0, 10);
   const rows = await tx.$queryRaw<z.infer<typeof result>[]>`
     WITH event_day AS (
@@ -60,7 +64,7 @@ export async function rank(
            round((
              CASE WHEN ${requestedGenre} THEN ${weights.genre} ELSE 0 END +
              ${weights.budget} * (1 - v.price_minor::numeric / ${brief.budgetMinor}) +
-             CASE WHEN lower(trim(p.approved_snapshot->>'city')) = ${normalize(brief.city)} THEN ${weights.location} ELSE 0 END +
+             CASE WHEN ${locationMatches} THEN ${weights.location} ELSE 0 END +
              ${weights.rating} * COALESCE(r.rating, 0) / 5
            )::numeric, 2)::double precision AS score
     FROM artist_gigs l

@@ -51,6 +51,15 @@ export function ApiCatalogQuery(type: 'gig' | 'rental') {
   })));
 }
 
+export function providerWithinRadius(latitude: number, longitude: number, radiusKm: number) {
+  return Prisma.sql`(p.approved_latitude IS NOT NULL AND p.approved_longitude IS NOT NULL AND
+    6371 * 2 * asin(sqrt(least(1.0,
+      power(sin(radians(p.approved_latitude::double precision - ${latitude}::double precision) / 2), 2) +
+      cos(radians(p.approved_latitude::double precision)) * cos(radians(${latitude}::double precision)) *
+      power(sin(radians(p.approved_longitude::double precision - ${longitude}::double precision) / 2), 2)
+    ))) <= ${radiusKm})`;
+}
+
 export async function searchPublished(tx: Prisma.TransactionClient, type: 'gig' | 'rental', query: unknown) {
   const parsed = (type === 'gig' ? gigQuery : rentalQuery).safeParse(query);
   if (!parsed.success) throw new PublicError(400, 'INVALID_CATALOG_QUERY', 'Check the search filters and provide latitude, longitude and radius together.');
@@ -88,12 +97,7 @@ export async function searchPublished(tx: Prisma.TransactionClient, type: 'gig' 
   }
   if ('kind' in filters && filters.kind !== undefined) clauses.push(Prisma.sql`l.kind = ${filters.kind}::"RentalKind"`);
   if (filters.lat !== undefined && filters.lng !== undefined && filters.radiusKm !== undefined) {
-    clauses.push(Prisma.sql`p.approved_latitude IS NOT NULL AND p.approved_longitude IS NOT NULL AND
-      6371 * 2 * asin(sqrt(least(1.0,
-        power(sin(radians(p.approved_latitude::double precision - ${filters.lat}::double precision) / 2), 2) +
-        cos(radians(p.approved_latitude::double precision)) * cos(radians(${filters.lat}::double precision)) *
-        power(sin(radians(p.approved_longitude::double precision - ${filters.lng}::double precision) / 2), 2)
-      ))) <= ${filters.radiusKm}`);
+    clauses.push(providerWithinRadius(filters.lat, filters.lng, filters.radiusKm));
   }
   const rows = await tx.$queryRaw<({ id: string } & z.infer<typeof ratingSummary>)[]>`
     SELECT l.id, reviews.average::double precision AS average, reviews.count

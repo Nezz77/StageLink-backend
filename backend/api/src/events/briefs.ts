@@ -7,6 +7,7 @@ import type { AuthService, Identity } from '../auth/service.js';
 import { PublicError } from '../auth/errors.js';
 import { ProfileService } from '../profiles/service.js';
 import { consumeDraft, draftReference } from './drafts.js';
+import { briefLocation } from './brief-location.js';
 
 const uuid = z.string().uuid();
 const revision = z.number().int().min(1).max(2_147_483_647);
@@ -20,12 +21,14 @@ const requirements = z.array(z.object({
 const fields = z.object({
   title: text(120), description: text(2000), eventDate: date, city: text(100),
   budgetMinor: z.number().int().min(1).max(2_147_483_647), currency: z.literal('LKR'),
-  requirements,
+  requirements, location: briefLocation.nullable().optional(),
 }).strict();
 const create = fields.extend({ draft: draftReference.optional() });
 const edit = fields.partial().extend({ revision }).refine(input => Object.keys(input).length > 1);
 const remove = z.object({ revision }).strict();
-const brief = fields.extend({ id: uuid, revision, createdAt: z.iso.datetime(), updatedAt: z.iso.datetime() });
+const brief = fields.extend({
+  id: uuid, revision, location: briefLocation.optional(), createdAt: z.iso.datetime(), updatedAt: z.iso.datetime(),
+});
 const page = z.object({ items: z.array(brief), nextCursor: uuid.nullable() });
 const deleted = z.object({ deleted: z.literal(true) });
 const schema = (value: z.ZodType) => z.toJSONSchema(value, { target: 'openapi-3.0' }) as SchemaObject;
@@ -42,7 +45,19 @@ function present(record: EventBrief) {
   return {
     id, title, description, city, budgetMinor, revision, currency: 'LKR' as const,
     eventDate: eventDate.toISOString().slice(0, 10), requirements: requirements.parse(record.requirements),
+    ...(record.matchLatitude !== null && record.matchLongitude !== null && record.matchRadiusKm !== null
+      ? { location: {
+        latitude: record.matchLatitude.toNumber(), longitude: record.matchLongitude.toNumber(), radiusKm: record.matchRadiusKm,
+      } } : {}),
     createdAt: createdAt.toISOString(), updatedAt: updatedAt.toISOString(),
+  };
+}
+
+function locationColumns(location: z.infer<typeof briefLocation> | null | undefined) {
+  return location === undefined ? {} : {
+    matchLatitude: location?.latitude ?? null,
+    matchLongitude: location?.longitude ?? null,
+    matchRadiusKm: location?.radiusKm ?? null,
   };
 }
 
@@ -114,10 +129,10 @@ export function makeEventBriefController(auth: AuthService) {
     @ApiBody({ schema: schema(create) })
     @ApiOkResponse({ schema: schema(brief) })
     create(@Req() req: Request, @Body() body: unknown) {
-      const { currency: _currency, eventDate, draft, ...details } = parse(create, body);
+      const { currency: _currency, eventDate, draft, location, ...details } = parse(create, body);
       return write(req, async (tx, ownerId) => {
         if (draft) await consumeDraft(tx, ownerId, draft, 'event_brief');
-        return present(await tx.eventBrief.create({ data: { ...details, ownerId, eventDate: new Date(eventDate) } }));
+        return present(await tx.eventBrief.create({ data: { ...details, ...locationColumns(location), ownerId, eventDate: new Date(eventDate) } }));
       });
     }
 
@@ -126,13 +141,16 @@ export function makeEventBriefController(auth: AuthService) {
     @ApiBody({ schema: schema(edit) })
     @ApiOkResponse({ schema: schema(brief) })
     update(@Req() req: Request, @Param('id') id: string, @Body() body: unknown) {
-      const { revision, currency: _currency, eventDate, ...details } = parse(edit, body);
+      const { revision, currency: _currency, eventDate, location, ...details } = parse(edit, body);
       const briefId = parse(uuid, id);
       return write(req, async (tx, ownerId) => {
         await currentVersion(tx, ownerId, briefId, revision);
         return present(await tx.eventBrief.update({
           where: { id: briefId },
-          data: { ...details, ...(eventDate ? { eventDate: new Date(eventDate) } : {}), revision: { increment: 1 }, updatedAt: new Date() },
+          data: {
+            ...details, ...locationColumns(location), ...(eventDate ? { eventDate: new Date(eventDate) } : {}),
+            revision: { increment: 1 }, updatedAt: new Date(),
+          },
         }));
       });
     }
