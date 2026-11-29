@@ -1,4 +1,44 @@
-# StageLink Backend — Free Hosting Guide
+# StageLink backend hosting
+
+## Small deployment on an Always Free VM
+
+An OCI Ampere A1 Always Free VM can run the StageLink API, worker, FastAPI service, PostgreSQL and Redis together. Use an Always Free-eligible image in the account's home region and allocate up to 2 OCPUs and 12 GB of memory. Availability depends on regional capacity. Oracle can reclaim idle instances, so keep recoverable backups. [Oracle Always Free resources](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm).
+
+Use a Linux VM with Docker and Docker Compose v2.24.4 or newer. Point the API hostname at the VM and allow HTTPS and HTTP for automatic certificate issuance. Restrict SSH access to the people operating the instance. [Caddy automatic HTTPS](https://caddyserver.com/docs/automatic-https).
+
+Configure a private Cloudflare R2 Standard bucket and bucket-scoped credentials. Use an SMTP provider with a verified sender. R2 and SMTP have usage limits independent of the VM. Leave optional AI, SMS and payment integrations disabled until the provider accounts and their limits are configured. [Cloudflare R2 pricing](https://developers.cloudflare.com/r2/pricing/) · [Resend free plan](https://resend.com/pricing).
+
+On the VM, check out the approved StageLink backend release and place its configuration in an owner-readable `infra/.env.hosted` file. Use these values as a template.
+
+```dotenv
+STAGELINK_API_HOST=api.example.com
+WEB_ORIGIN=https://stagelink-kohl.vercel.app
+POSTGRES_USER=stagelink
+POSTGRES_DB=stagelink
+POSTGRES_PASSWORD=<random hex password>
+AUTH_JWT_SECRET=<unique 32-byte hex secret>
+AUTH_MAIL_KEY=<unique 32-byte hex secret>
+PAYOUT_DATA_KEY=<unique 32-byte hex secret>
+S3_BUCKET=<private standard R2 bucket>
+S3_ENDPOINT=https://<cloudflare-account-id>.r2.cloudflarestorage.com
+AWS_ACCESS_KEY_ID=<bucket-scoped R2 access key ID>
+AWS_SECRET_ACCESS_KEY=<bucket-scoped R2 secret access key>
+SMTP_HOST=<SMTP host>
+SMTP_PORT=465
+SMTP_SECURE=true
+SMTP_FROM=<verified sender email>
+SMTP_USER=<SMTP username>
+SMTP_PASSWORD=<SMTP password>
+```
+
+Generate each hex secret separately with `openssl rand -hex 32`. Retain the database credentials and encryption keys across deployments. Keep the config and backups out of Git.
+
+```sh
+docker compose --env-file infra/.env.hosted -f infra/compose.backend.yml -f infra/compose.hosted.yml config --quiet
+docker compose --env-file infra/.env.hosted -f infra/compose.backend.yml -f infra/compose.hosted.yml up -d --build --wait
+```
+
+The database and Redis remain on the private container network. Caddy exposes only the API. Check the API's public `/api/v1/health/ready`, worker readiness, email delivery, and private storage before connecting Vercel. Run the hosted WebSocket check from the frontend address after deployment.
 
 ## Your stack needs
 
@@ -13,12 +53,9 @@
 
 ---
 
-## Best free option: Railway
+## Managed deployment on Railway
 
-Railway is the only platform that can run **all services for free** (\$5/month free credit, no credit card required) with Docker support and native PostgreSQL + Redis add-ons. Your project already has a `Dockerfile` — Railway can deploy it directly.
-
-> [!IMPORTANT]
-> \$5/month credit covers a small always-on API + worker + Postgres + Redis comfortably for a student/portfolio project.
+Railway supports the existing Docker builds, PostgreSQL and Redis. Review the plan and projected service usage before choosing this path. The free plan's credit is limited. [Railway plans](https://railway.com/pricing).
 
 ### Step-by-step: Deploy to Railway
 
@@ -55,8 +92,8 @@ DATABASE_URL=${{Postgres.DATABASE_URL}}
 # Redis — copy from Railway's Redis service variables
 REDIS_URL=${{Redis.REDIS_URL}}
 
-# Media — use Cloudflare R2 (free S3-compatible, see below)
-MEDIA_DRIVER=aws
+# Media — use a private Cloudflare R2 Standard bucket
+MEDIA_DRIVER=r2
 S3_BUCKET=stagelink-media
 S3_REGION=auto
 S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com
@@ -66,9 +103,10 @@ AWS_SECRET_ACCESS_KEY=<r2-secret-key>
 # SMTP — use Resend free tier (see below)
 SMTP_HOST=smtp.resend.com
 SMTP_PORT=465
+SMTP_SECURE=true
 SMTP_FROM=noreply@yourdomain.com
 SMTP_USER=resend
-SMTP_PASS=<resend-api-key>
+SMTP_PASSWORD=<resend-api-key>
 ```
 
 #### 5. Run migrations before the API starts
@@ -106,34 +144,18 @@ Railway gives each service a public URL like `https://stagelink-api-production.u
 
 ### SMTP Email — Resend (Free)
 - [resend.com](https://resend.com) → free tier: 3,000 emails/month
-- Get API key → use as `SMTP_PASS=re_xxxxx`, `SMTP_USER=resend`
+- Get API key → use as `SMTP_PASSWORD=re_xxxxx`, `SMTP_USER=resend`
 - `SMTP_HOST=smtp.resend.com`, `SMTP_PORT=465`
 
 ---
 
 ## Connect to Vercel
 
-Once Railway gives you a public URL:
+Deploy the API and worker first, run the migrations, and confirm the API and worker are ready. Use the API's public HTTPS origin as the frontend upstream.
 
-1. In your Vercel project → **Settings** → **Environment Variables**:
-   ```
-   NEXT_PUBLIC_API_URL=https://stagelink-api-production.up.railway.app
-   ```
-2. In Railway API service env vars:
-   ```
-   WEB_ORIGIN=https://your-app.vercel.app
-   ```
-3. Redeploy both.
+1. Set `WEB_ORIGIN` on the API to the exact HTTPS address people use for the frontend. For the current public frontend, that address is `https://stagelink-kohl.vercel.app`. For staging, use the stable staging frontend address and a separate API configuration.
+2. Use the frontend branch with StageLink's [same-origin Vercel routing](https://github.com/Nezz77/StageLink/pull/14). In the Vercel project's environment settings, set `VITE_STAGELINK_API_ORIGIN=same-origin` and `STAGELINK_API_UPSTREAM` to the API's HTTPS origin without a route suffix.
+3. Redeploy the API and frontend. Request `/api/v1/health/ready` through the frontend and confirm it returns the API's JSON readiness response. Sign in, reload the page, and change a saved item to verify that strict session cookies and protected writes work through the frontend's own origin.
 
----
-
-## Alternatives (fully free but with trade-offs)
-
-| Platform | Trade-off |
-|---|---|
-| **Render** | Free web services **sleep after 15 min** of inactivity (cold start ~30s). Free Postgres expires after 90 days. No free Redis — need Upstash. |
-| **Fly.io** | Free allowance: 3 VMs × 256 MB RAM. Requires credit card to verify. Good for Docker. Need Upstash for Redis. |
-| **Koyeb** | Free tier: 1 service, 512 MB RAM, 1 region. No managed Redis/Postgres — need external. |
-
-**Railway is the best fit** for this project because it natively supports PostgreSQL, Redis, and Docker with the least configuration.
+Keep provider webhook URLs pointed at the configured backend endpoints. Run the existing hosted WebSocket smoke check separately for booking and support chat. Successful REST routing verifies the account and catalog connection.
 

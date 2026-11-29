@@ -1,0 +1,54 @@
+x-hosted-node-environment: &hosted-node-environment
+  NODE_ENV: production
+  AUTH_RATE_PREFIX: stagelink-hosted-v1
+  WEB_ORIGIN: ${WEB_ORIGIN:?Set WEB_ORIGIN to the frontend HTTPS origin}
+  MEDIA_DRIVER: r2
+  S3_BUCKET: ${S3_BUCKET:?Set the private R2 bucket name}
+  S3_ENDPOINT: ${S3_ENDPOINT:?Set the private R2 account endpoint}
+  AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?Set the bucket-scoped R2 access key ID}
+  AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?Set the bucket-scoped R2 secret access key}
+  SMTP_HOST: ${SMTP_HOST:?Set the SMTP host}
+  SMTP_PORT: ${SMTP_PORT:-465}
+  SMTP_SECURE: ${SMTP_SECURE:-true}
+  SMTP_FROM: ${SMTP_FROM:?Set a verified sender email}
+  SMTP_USER: ${SMTP_USER:?Set the SMTP username}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:?Set the SMTP password}
+
+services:
+  postgres:
+    ports: !reset []
+    restart: unless-stopped
+  redis:
+    ports: !reset []
+    restart: unless-stopped
+  migrate:
+    environment: *hosted-node-environment
+  api:
+    ports: !reset []
+    environment: *hosted-node-environment
+  worker:
+    environment: *hosted-node-environment
+  ai:
+    restart: unless-stopped
+  storage:
+    profiles: [development]
+  mailpit:
+    profiles: [development]
+  caddy:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    environment:
+      STAGELINK_API_HOST: ${STAGELINK_API_HOST:?Set the hostname of the HTTPS backend}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile.stagelink:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      api: { condition: service_healthy }
+
+volumes:
+  caddy-data:
+  caddy-config:

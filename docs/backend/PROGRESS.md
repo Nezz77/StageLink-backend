@@ -1,6 +1,18 @@
 # StageLink backend checkpoint
 
-Updated 28 November 2026 against `main` in [Nezz77/StageLink-backend](https://github.com/Nezz77/StageLink-backend). The [completion backlog](StageLink-Completion-Backlog.md) tracks **116 of 127 backend checklist items complete (91.3%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+Updated 29 November 2026 against `main` in [Nezz77/StageLink-backend](https://github.com/Nezz77/StageLink-backend). The [completion backlog](StageLink-Completion-Backlog.md) tracks **116 of 127 backend checklist items complete (91.3%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+
+## 29 November frontend connection
+
+The backend main build at `bae02d5` passed the updated Node 24 workflow. Backend PRs #65–#71 remain under review. [GitHub run 46184188932](https://github.com/Nezz77/StageLink-backend/actions/runs/46184188932).
+
+The customer dashboard now reads published artist gigs and equipment from the API and persists saved items on the signed-in account. Local Chrome checks against the real API verified search, refresh persistence, removal, unavailable states, and separate customer accounts. GitHub and Vercel preview builds passed. [Catalog and saved items](https://github.com/Nezz77/StageLink/pull/13).
+
+The Vercel connection now supports forwarding API requests through the frontend origin. Local browser checks verified the readiness response, session restore and protected writes through the same origin. The public site still serves its standalone build and returned 404 on the API readiness route. The hosted API upstream and connected staging validation remain open. [Vercel routing](https://github.com/Nezz77/StageLink/pull/14) · [Hosting guide](HOSTING.md#connect-to-vercel).
+
+The Figma file has editable catalog and shortlist screens, matching wireframes, and a clickable save and remove flow. [StageLink prototype](https://www.figma.com/proto/T5OZJHgSNwPIXYwHnM85yj/StageLINK?page-id=60%3A1117&node-id=711-148053&starting-point-node-id=711%3A148053&scaling=scale-down).
+
+My Bookings loads customer booking records and server-confirmed milestone details. Local Chrome checks covered status filtering, opening the drawer, returning keyboard focus and a second account with an empty booking desk. The GitHub and Vercel preview checks passed. [Booking integration](https://github.com/Nezz77/StageLink/pull/15) · [Booking prototype](https://www.figma.com/proto/T5OZJHgSNwPIXYwHnM85yj/StageLINK?page-id=60%3A1117&node-id=713-226714&starting-point-node-id=713%3A226714&scaling=scale-down).
 
 ## 28 November verified build
 
