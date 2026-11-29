@@ -34267,6 +34267,32 @@
                               "additionalProperties": false
                             }
                           },
+                          "location": {
+                            "type": "object",
+                            "properties": {
+                              "latitude": {
+                                "type": "number",
+                                "minimum": -90,
+                                "maximum": 90
+                              },
+                              "longitude": {
+                                "type": "number",
+                                "minimum": -180,
+                                "maximum": 180
+                              },
+                              "radiusKm": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 500
+                              }
+                            },
+                            "required": [
+                              "latitude",
+                              "longitude",
+                              "radiusKm"
+                            ],
+                            "additionalProperties": false
+                          },
                           "id": {
                             "type": "string",
                             "format": "uuid",
@@ -34417,6 +34443,32 @@
                         "additionalProperties": false
                       }
                     },
+                    "location": {
+                      "type": "object",
+                      "properties": {
+                        "latitude": {
+                          "type": "number",
+                          "minimum": -90,
+                          "maximum": 90
+                        },
+                        "longitude": {
+                          "type": "number",
+                          "minimum": -180,
+                          "maximum": 180
+                        },
+                        "radiusKm": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 500
+                        }
+                      },
+                      "required": [
+                        "latitude",
+                        "longitude",
+                        "radiusKm"
+                      ],
+                      "additionalProperties": false
+                    },
                     "id": {
                       "type": "string",
                       "format": "uuid",
@@ -34550,6 +34602,33 @@
                       "additionalProperties": false
                     }
                   },
+                  "location": {
+                    "nullable": true,
+                    "type": "object",
+                    "properties": {
+                      "latitude": {
+                        "type": "number",
+                        "minimum": -90,
+                        "maximum": 90
+                      },
+                      "longitude": {
+                        "type": "number",
+                        "minimum": -180,
+                        "maximum": 180
+                      },
+                      "radiusKm": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 500
+                      }
+                    },
+                    "required": [
+                      "latitude",
+                      "longitude",
+                      "radiusKm"
+                    ],
+                    "additionalProperties": false
+                  },
                   "revision": {
                     "type": "integer",
                     "minimum": 1,
@@ -34635,6 +34714,32 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "location": {
+                      "type": "object",
+                      "properties": {
+                        "latitude": {
+                          "type": "number",
+                          "minimum": -90,
+                          "maximum": 90
+                        },
+                        "longitude": {
+                          "type": "number",
+                          "minimum": -180,
+                          "maximum": 180
+                        },
+                        "radiusKm": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 500
+                        }
+                      },
+                      "required": [
+                        "latitude",
+                        "longitude",
+                        "radiusKm"
+                      ],
+                      "additionalProperties": false
                     },
                     "id": {
                       "type": "string",
@@ -34828,6 +34933,33 @@
                       "additionalProperties": false
                     }
                   },
+                  "location": {
+                    "nullable": true,
+                    "type": "object",
+                    "properties": {
+                      "latitude": {
+                        "type": "number",
+                        "minimum": -90,
+                        "maximum": 90
+                      },
+                      "longitude": {
+                        "type": "number",
+                        "minimum": -180,
+                        "maximum": 180
+                      },
+                      "radiusKm": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 500
+                      }
+                    },
+                    "required": [
+                      "latitude",
+                      "longitude",
+                      "radiusKm"
+                    ],
+                    "additionalProperties": false
+                  },
                   "draft": {
                     "type": "object",
                     "properties": {
@@ -34939,6 +35071,32 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "location": {
+                      "type": "object",
+                      "properties": {
+                        "latitude": {
+                          "type": "number",
+                          "minimum": -90,
+                          "maximum": 90
+                        },
+                        "longitude": {
+                          "type": "number",
+                          "minimum": -180,
+                          "maximum": 180
+                        },
+                        "radiusKm": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 500
+                        }
+                      },
+                      "required": [
+                        "latitude",
+                        "longitude",
+                        "radiusKm"
+                      ],
+                      "additionalProperties": false
                     },
                     "id": {
                       "type": "string",
@@ -35314,6 +35472,33 @@
                                         "minimum": 1,
                                         "maximum": 2147483647
                                       },
+                                      "location": {
+                                        "nullable": true,
+                                        "type": "object",
+                                        "properties": {
+                                          "latitude": {
+                                            "type": "number",
+                                            "minimum": -90,
+                                            "maximum": 90
+                                          },
+                                          "longitude": {
+                                            "type": "number",
+                                            "minimum": -180,
+                                            "maximum": 180
+                                          },
+                                          "radiusKm": {
+                                            "type": "integer",
+                                            "minimum": 1,
+                                            "maximum": 500
+                                          }
+                                        },
+                                        "required": [
+                                          "latitude",
+                                          "longitude",
+                                          "radiusKm"
+                                        ],
+                                        "additionalProperties": false
+                                      },
                                       "requirements": {
                                         "maxItems": 25,
                                         "type": "array",
@@ -35491,6 +35676,33 @@
                                 "minimum": 1,
                                 "maximum": 2147483647
                               },
+                              "location": {
+                                "nullable": true,
+                                "type": "object",
+                                "properties": {
+                                  "latitude": {
+                                    "type": "number",
+                                    "minimum": -90,
+                                    "maximum": 90
+                                  },
+                                  "longitude": {
+                                    "type": "number",
+                                    "minimum": -180,
+                                    "maximum": 180
+                                  },
+                                  "radiusKm": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 500
+                                  }
+                                },
+                                "required": [
+                                  "latitude",
+                                  "longitude",
+                                  "radiusKm"
+                                ],
+                                "additionalProperties": false
+                              },
                               "requirements": {
                                 "maxItems": 25,
                                 "type": "array",
@@ -35622,6 +35834,33 @@
                                   "type": "integer",
                                   "minimum": 1,
                                   "maximum": 2147483647
+                                },
+                                "location": {
+                                  "nullable": true,
+                                  "type": "object",
+                                  "properties": {
+                                    "latitude": {
+                                      "type": "number",
+                                      "minimum": -90,
+                                      "maximum": 90
+                                    },
+                                    "longitude": {
+                                      "type": "number",
+                                      "minimum": -180,
+                                      "maximum": 180
+                                    },
+                                    "radiusKm": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 500
+                                    }
+                                  },
+                                  "required": [
+                                    "latitude",
+                                    "longitude",
+                                    "radiusKm"
+                                  ],
+                                  "additionalProperties": false
                                 },
                                 "requirements": {
                                   "maxItems": 25,

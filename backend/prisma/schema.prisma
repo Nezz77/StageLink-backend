@@ -563,6 +563,9 @@ model EventBrief {
   description String @db.VarChar(2000)
   eventDate DateTime @map("event_date") @db.Date
   city String @db.VarChar(100)
+  matchLatitude Decimal? @map("match_latitude") @db.Decimal(9,6)
+  matchLongitude Decimal? @map("match_longitude") @db.Decimal(9,6)
+  matchRadiusKm Int? @map("match_radius_km") @db.SmallInt
   budgetMinor Int @map("budget_minor")
   requirements Json @default("[]")
   revision Int @default(1)

@@ -15607,6 +15607,11 @@ export interface operations {
                                 description: string;
                                 quantity: number;
                             }[];
+                            location?: {
+                                latitude: number;
+                                longitude: number;
+                                radiusKm: number;
+                            };
                             /** Format: uuid */
                             id: string;
                             revision: number;
@@ -15653,6 +15658,11 @@ export interface operations {
                             description: string;
                             quantity: number;
                         }[];
+                        location?: {
+                            latitude: number;
+                            longitude: number;
+                            radiusKm: number;
+                        };
                         /** Format: uuid */
                         id: string;
                         revision: number;
@@ -15721,6 +15731,11 @@ export interface operations {
                         description: string;
                         quantity: number;
                     }[];
+                    location?: {
+                        latitude: number;
+                        longitude: number;
+                        radiusKm: number;
+                    } | null;
                     revision: number;
                 };
             };
@@ -15746,6 +15761,11 @@ export interface operations {
                             description: string;
                             quantity: number;
                         }[];
+                        location?: {
+                            latitude: number;
+                            longitude: number;
+                            radiusKm: number;
+                        };
                         /** Format: uuid */
                         id: string;
                         revision: number;
@@ -15782,6 +15802,11 @@ export interface operations {
                         description: string;
                         quantity: number;
                     }[];
+                    location?: {
+                        latitude: number;
+                        longitude: number;
+                        radiusKm: number;
+                    } | null;
                     draft?: {
                         /** Format: uuid */
                         id: string;
@@ -15812,6 +15837,11 @@ export interface operations {
                             description: string;
                             quantity: number;
                         }[];
+                        location?: {
+                            latitude: number;
+                            longitude: number;
+                            radiusKm: number;
+                        };
                         /** Format: uuid */
                         id: string;
                         revision: number;
@@ -15949,6 +15979,11 @@ export interface operations {
                                     /** Format: date */
                                     eventDate?: string;
                                     budgetMinor?: number;
+                                    location?: {
+                                        latitude: number;
+                                        longitude: number;
+                                        radiusKm: number;
+                                    } | null;
                                     requirements?: {
                                         /** @enum {string} */
                                         category: "artist" | "equipment" | "venue";
@@ -15996,6 +16031,11 @@ export interface operations {
                             /** Format: date */
                             eventDate?: string;
                             budgetMinor?: number;
+                            location?: {
+                                latitude: number;
+                                longitude: number;
+                                radiusKm: number;
+                            } | null;
                             requirements?: {
                                 /** @enum {string} */
                                 category: "artist" | "equipment" | "venue";
@@ -16032,6 +16072,11 @@ export interface operations {
                                 /** Format: date */
                                 eventDate?: string;
                                 budgetMinor?: number;
+                                location?: {
+                                    latitude: number;
+                                    longitude: number;
+                                    radiusKm: number;
+                                } | null;
                                 requirements?: {
                                     /** @enum {string} */
                                     category: "artist" | "equipment" | "venue";

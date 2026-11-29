@@ -151,9 +151,9 @@ test('semantic recommendations preserve eligibility, consent, provenance, and we
     await addBlackout(relevant.ownerId, '2080-02-28T14:00:00-05:00', '2080-02-28T14:30:00-05:00');
     const calendarExcluded = [blocked.id, closed.id, coveredHours.id, outsideEventDay.id];
 
-    async function request(headers: Record<string, string>, relative: string, command?: object) {
+    async function request(headers: Record<string, string>, relative: string, command?: object, method = command ? 'POST' : 'GET') {
       const response = await fetch(base + relative, {
-        method: command ? 'POST' : 'GET', headers, body: command ? JSON.stringify(command) : undefined,
+        method, headers, body: command ? JSON.stringify(command) : undefined,
       });
       return { status: response.status, data: await response.json() };
     }
@@ -268,6 +268,55 @@ test('semantic recommendations preserve eligibility, consent, provenance, and we
     assert.ok(usage.every(item => item.inputTokens === 8));
     const finishedAt = await databaseNow(deps.db);
     assert.ok(usage.every(item => item.createdAt <= finishedAt));
+
+    await deps.db.artistGig.update({ where: { id: relevant.id }, data: { status: 'published' } });
+    await deps.db.providerProfile.update({ where: { userId_kind: { userId: relevant.ownerId, kind: 'artist' } }, data: {
+      approvedLatitude: 6.93, approvedLongitude: 79.86,
+      approvedSnapshot: { city: 'Nearby municipality', details: { genres: ['Jazz'] } },
+    } });
+    await deps.db.providerProfile.update({ where: { userId_kind: { userId: cheap.ownerId, kind: 'artist' } }, data: {
+      approvedLatitude: 7.29, approvedLongitude: 80.63,
+    } });
+    await deps.db.providerProfile.update({ where: { userId_kind: { userId: stale.ownerId, kind: 'artist' } }, data: {
+      latitude: 6.93, longitude: 79.86,
+    } });
+    const location = { latitude: 6.9271, longitude: 79.8612, radiusKm: 3 };
+    const briefFields = {
+      title: brief.title, description: brief.description, eventDate: '2080-02-29', city: brief.city,
+      budgetMinor: brief.budgetMinor, currency: 'LKR', requirements: brief.requirements,
+    };
+    assert.equal((await request(owner, 'event-posts', { ...briefFields, location: { latitude: 6.93 } })).status, 400);
+    assert.equal((await request(owner, 'event-posts', { ...briefFields, location: { ...location, radiusKm: 501 } })).status, 400);
+    const draft = await request(owner, 'me/drafts/nearby-event', {
+      expected: null, payload: { kind: 'event_brief', fields: { title: brief.title, location } },
+    }, 'PUT');
+    assert.equal(draft.status, 200);
+    assert.deepEqual(draft.data.payload.fields.location, location);
+    const created = await request(owner, 'event-posts', { ...briefFields, location,
+      draft: { id: draft.data.id, revision: draft.data.revision, key: draft.data.key },
+    });
+    assert.equal(created.status, 200);
+    assert.deepEqual(created.data.location, location);
+    assert.equal((await request(owner, 'me/drafts/nearby-event')).status, 404);
+    const located = 'event-posts/' + created.data.id;
+    assert.deepEqual((await request(owner, located)).data.location, location);
+    assert.equal((await request(other, located)).status, 404);
+    assert.equal('location' in (await request(owner, 'event-posts/' + brief.id)).data, false);
+
+    const radiusCommand = { requestKey: randomUUID(), expectedRevision: created.data.revision };
+    const nearby = await request(owner, located + '/recommendations', radiusCommand);
+    assert.equal(nearby.status, 200);
+    assert.deepEqual(nearby.data.items.map((item: { gigId: string }) => item.gigId), [relevant.id, cheap.id, stale.id]);
+    assert.doesNotMatch(JSON.stringify(nearby.data), /latitude|longitude|6\.9271|79\.8612/);
+    const cleared = await request(owner, located, { revision: created.data.revision, location: null }, 'PATCH');
+    assert.equal(cleared.status, 200);
+    assert.equal('location' in cleared.data, false);
+    const cityRank = await request(owner, located + '/recommendations', { requestKey: randomUUID(), expectedRevision: cleared.data.revision });
+    assert.equal(cityRank.status, 200);
+    assert.deepEqual(cityRank.data.items.map((item: { gigId: string }) => item.gigId), [cheap.id, stale.id, relevant.id]);
+    const rerun = await request(owner, located + '/recommendations', { ...radiusCommand, expectedRevision: cleared.data.revision });
+    assert.equal(rerun.data.code, 'REQUEST_KEY_REUSED');
+    assert.deepEqual(await request(owner, 'recommendations/' + nearby.data.id), nearby);
   } finally {
     first.release();
     late.release();
