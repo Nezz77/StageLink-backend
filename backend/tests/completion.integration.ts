@@ -56,7 +56,7 @@ test('completion requires a paid advance, provider check-in and resolved overtim
     const [provider, customer, admin, outsider] = await Promise.all([
       fixture('artist'), fixture('customer'), fixture('admin'), fixture('customer'),
     ]);
-    const now = Date.now();
+    const now = (await databaseNow(deps.db)).getTime();
     const startsAt = new Date(now - 120_000);
     const booking = await deps.db.booking.create({ data: {
       providerId: provider.user.id, customerId: customer.user.id, requestKey: randomUUID(), requestDigest: '0'.repeat(64),
@@ -82,11 +82,16 @@ test('completion requires a paid advance, provider check-in and resolved overtim
     const advance = await deps.db.paymentOrder.create({ data: {
       bookingId, purpose: 'advance', amountMinor: 17_506, status: 'paid',
     } });
-    const arrival = await call(path + '/check-ins', checkedIn, provider);
+    await deps.db.booking.update({ where: { id: bookingId }, data: { startsAt: new Date(now + 60_000) } });
+    assert.equal((await serverClock(90_000, () => call(path + '/check-ins', checkedIn, provider))).data.code, 'CHECK_IN_WINDOW_CLOSED');
+    await deps.db.booking.update({ where: { id: bookingId }, data: { startsAt } });
+    const earlyClock = 5 * 60_000;
+    const arrival = await serverClock(earlyClock, () => call(path + '/check-ins', checkedIn, provider));
     assert.equal(arrival.status, 200);
     assert.equal(arrival.data.method, 'manual');
+    assert.ok(Date.parse(arrival.data.recordedAt) <= (await databaseNow(deps.db)).getTime());
     assert.deepEqual((await call(path + '/check-ins', checkedIn, provider)).data, arrival.data);
-    assert.equal((await call(path + '/completion', checkedIn, provider)).data.code, 'COMPLETION_NOT_ELIGIBLE');
+    assert.equal((await serverClock(earlyClock, () => call(path + '/completion', checkedIn, provider))).data.code, 'COMPLETION_NOT_ELIGIBLE');
 
     const terms = { requestKey: randomUUID(), amountMinor: 2_001, minutes: 1 };
     const proposed = await call(path + '/overtime', terms, provider);
@@ -102,7 +107,7 @@ test('completion requires a paid advance, provider check-in and resolved overtim
     assert.equal((await call(decisionPath, { decision: 'accepted' }, customer)).data.status, 'accepted');
     assert.equal((await call(decisionPath, { decision: 'accepted' }, customer)).status, 200);
     assert.equal((await call(decisionPath, { decision: 'declined' }, customer)).status, 409);
-    assert.equal((await call(path + '/completion', checkedIn, provider)).data.code, 'COMPLETION_NOT_ELIGIBLE');
+    assert.equal((await serverClock(earlyClock, () => call(path + '/completion', checkedIn, provider))).data.code, 'COMPLETION_NOT_ELIGIBLE');
     await deps.db.booking.update({ where: { id: bookingId }, data: { endsAt: new Date(now - 90_000) } });
     const report = await call(path + '/completion', checkedIn, provider);
     assert.equal(report.status, 200);
@@ -126,9 +131,10 @@ test('completion requires a paid advance, provider check-in and resolved overtim
     const verifyPath = 'admin/' + path + '/completion-verification';
     const evidence = { reason: 'Confirmed the service took place.' };
     assert.equal((await call(verifyPath, evidence, customer)).status, 403);
-    const verified = await call(verifyPath, evidence, admin);
+    const verified = await serverClock(earlyClock, () => call(verifyPath, evidence, admin));
     assert.equal(verified.status, 200);
     assert.ok(verified.data.verifiedAt);
+    assert.ok(Date.parse(verified.data.verifiedAt) <= (await databaseNow(deps.db)).getTime());
     const journey = await call(path + '/journey', undefined, customer);
     assert.equal(journey.data.completion.verifiedAt, verified.data.verifiedAt);
     assert.equal(journey.data.completion.verificationReason, undefined);
