@@ -1,4 +1,5 @@
 import { notifyUsers } from '../../../shared/notifications.js';
+import { databaseNow } from '../../../shared/database-clock.js';
 import { Body, Controller, Get, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
@@ -141,7 +142,7 @@ export function makeCompletionController(auth: AuthService) {
         providerOnly(booking, actorId);
         const existing = await tx.bookingCheckIn.findUnique({ where: { bookingId: booking.id } });
         if (existing) return presentCheckIn(existing);
-        const now = new Date();
+        const now = await databaseNow(tx);
         if (now < booking.startsAt || now >= booking.endsAt) {
           throw new PublicError(409, 'CHECK_IN_WINDOW_CLOSED', 'Check-in is available during the scheduled booking.');
         }
@@ -169,7 +170,7 @@ export function makeCompletionController(auth: AuthService) {
           }
           return presentOvertime(existing);
         }
-        const now = new Date();
+        const now = await databaseNow(tx);
         const arrival = await tx.bookingCheckIn.findUnique({ where: { bookingId: booking.id } });
         const report = await tx.bookingCompletion.findUnique({ where: { bookingId: booking.id } });
         if (booking.targetKind !== 'gig' || now < booking.startsAt || !arrival || report) overtimeClosed();
@@ -226,7 +227,7 @@ export function makeCompletionController(auth: AuthService) {
         if (row.decision) throw new PublicError(409, 'OVERTIME_DECIDED', 'This overtime proposal already has a decision.');
         if (input.decision === 'accepted') await requireAdvance(tx, booking);
         return presentOvertime(await tx.overtimeProposal.update({
-          where: { id: row.id }, data: { decision: input.decision, decidedBy: actorId, decidedAt: new Date() },
+          where: { id: row.id }, data: { decision: input.decision, decidedBy: actorId, decidedAt: await databaseNow(tx) },
         }));
       });
     }
@@ -242,7 +243,7 @@ export function makeCompletionController(auth: AuthService) {
         providerOnly(booking, actorId);
         const existing = await tx.bookingCompletion.findUnique({ where: { bookingId: booking.id } });
         if (existing) return presentCompletion(existing);
-        const now = new Date();
+        const now = await databaseNow(tx);
         const arrival = await tx.bookingCheckIn.findUnique({ where: { bookingId: booking.id } });
         if (!arrival || now < booking.endsAt) {
           throw new PublicError(409, 'COMPLETION_NOT_ELIGIBLE', 'A check-in and the end of the scheduled booking are required.');
@@ -284,7 +285,7 @@ export function makeCompletionController(auth: AuthService) {
         if (report.verifiedAt) return presentCompletion(report);
         return presentCompletion(await tx.bookingCompletion.update({
           where: { bookingId: booking.id },
-          data: { verifiedAt: new Date(), verifiedBy: actorId, verificationReason: reason },
+          data: { verifiedAt: await databaseNow(tx), verifiedBy: actorId, verificationReason: reason },
         }));
       }, true);
     }
