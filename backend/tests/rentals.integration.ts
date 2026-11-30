@@ -462,10 +462,43 @@ test('renter owns revisions and public browse only shows approved published equi
     assert.equal((await call(documentPath + '/download', undefined, winnerCustomer)).status, 409);
     await deps.db.bookingDocument.update({ where: { id: invoice.id }, data: { status: 'failed' } });
     assert.equal((await call(documentPath + '/render-retry', {}, winnerCustomer)).data.status, 'pending');
-    await processBookingDocuments(deps.db, store);
+    const priorLeaseId = randomUUID();
+    const liveLeaseUntil = new Date((await databaseNow(deps.db)).getTime() + 120_000);
+    await deps.db.bookingDocument.update({
+      where: { id: invoice.id }, data: { leaseId: priorLeaseId, leaseUntil: liveLeaseUntil },
+    });
+    const leaseDurations: number[] = [];
+    const originalPut = store.put.bind(store);
+    const captureDocumentWrites = t.mock.method(store, 'put', async (key: string, bytes: Buffer, mime: string) => {
+      if (key.startsWith('booking-documents/' + invoice.id + '/')) {
+        renderedDocuments.push(key);
+        const claim = await deps.db.bookingDocument.findUniqueOrThrow({ where: { id: invoice.id } });
+        leaseDurations.push((claim.leaseUntil?.getTime() ?? 0) - (await databaseNow(deps.db)).getTime());
+      }
+      await originalPut(key, bytes, mime);
+    });
+    try {
+      await serverClock(fastClock, () => processBookingDocuments(deps.db, store));
+      const stillLeased = await deps.db.bookingDocument.findUniqueOrThrow({ where: { id: invoice.id } });
+      assert.equal(stillLeased.status, 'pending');
+      assert.equal(stillLeased.leaseId, priorLeaseId);
+      assert.deepEqual(leaseDurations, []);
+
+      await deps.db.bookingDocument.update({
+        where: { id: invoice.id }, data: { leaseUntil: new Date((await databaseNow(deps.db)).getTime() - 1_000) },
+      });
+      await serverClock(-fastClock, () => Promise.all([
+        processBookingDocuments(deps.db, store), processBookingDocuments(deps.db, store),
+      ]));
+      assert.equal(leaseDurations.length, 1);
+      assert.ok(leaseDurations[0]! > 0 && leaseDurations[0]! <= 60_000, 'a replacement lease starts at PostgreSQL time');
+    } finally {
+      captureDocumentWrites.mock.restore();
+    }
     const rendered = await deps.db.bookingDocument.findUniqueOrThrow({ where: { id: invoice.id } });
+    assert.equal(rendered.status, 'ready');
     assert.ok(rendered.renderId);
-    renderedDocuments.push(documentKey(rendered.id, rendered.renderId));
+    assert.ok(renderedDocuments.includes(documentKey(rendered.id, rendered.renderId)));
     const pdf = await fetch(base + '/api/v1/' + documentPath + '/download', {
       headers: { Authorization: 'Bearer ' + winnerCustomer.accessToken },
     });

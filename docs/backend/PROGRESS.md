@@ -1,10 +1,16 @@
 # StageLink backend checkpoint
 
-Updated 29 November 2026 against `main` in [Nezz77/StageLink-backend](https://github.com/Nezz77/StageLink-backend). The [completion backlog](StageLink-Completion-Backlog.md) tracks **116 of 127 backend checklist items complete (91.3%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+Updated 30 November 2026 against `main` in [Nezz77/StageLink-backend](https://github.com/Nezz77/StageLink-backend). The [completion backlog](StageLink-Completion-Backlog.md) tracks **116 of 127 backend checklist items complete (91.3%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+
+## 30 November backend build
+
+Backend PRs #65–#72 merged into `main`, including the free-tier hosting configuration. The merged build at `baf6d57` passed the backend workflow. [GitHub run 46247641374](https://github.com/Nezz77/StageLink-backend/actions/runs/46247641374).
+
+The booking document worker claims pending PDF renders atomically using PostgreSQL time. The rental integration suite reproduced premature rendering under a fast worker clock and now verifies that an active claim survives, an expired claim is recovered under a slow clock, and concurrent workers write one PDF.
 
 ## 29 November frontend connection
 
-The backend main build at `bae02d5` passed the updated Node 24 workflow. Backend PRs #65–#71 remain under review. [GitHub run 46184188932](https://github.com/Nezz77/StageLink-backend/actions/runs/46184188932).
+The backend main build at `bae02d5` passed the updated Node 24 workflow. [GitHub run 46184188932](https://github.com/Nezz77/StageLink-backend/actions/runs/46184188932).
 
 The customer dashboard now reads published artist gigs and equipment from the API and persists saved items on the signed-in account. Local Chrome checks against the real API verified search, refresh persistence, removal, unavailable states, and separate customer accounts. GitHub and Vercel preview builds passed. [Catalog and saved items](https://github.com/Nezz77/StageLink/pull/13).
 

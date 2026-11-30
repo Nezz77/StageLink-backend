@@ -153,14 +153,20 @@ export function renderBookingDocument(record: Pick<BookingDocument, 'id' | 'kind
 }
 
 export async function processBookingDocuments(db: Resources['db'], store: MediaStore) {
-  const now = new Date();
-  const available = { status: 'pending' as const, OR: [{ leaseUntil: null }, { leaseUntil: { lte: now } }] };
-  const rows = await db.bookingDocument.findMany({ where: available, orderBy: { createdAt: 'asc' }, take: 4 });
-  for (const row of rows) {
+  for (let processed = 0; processed < 4; processed++) {
     const leaseId = randomUUID();
-    const leaseUntil = new Date(Date.now() + 60_000);
-    const claimed = await db.bookingDocument.updateMany({ where: { id: row.id, ...available }, data: { leaseId, leaseUntil } });
-    if (!claimed.count) continue;
+    const [row] = await db.$queryRaw<Pick<BookingDocument, 'id' | 'bookingId' | 'kind' | 'snapshot'>[]>`
+      WITH pending AS (
+        SELECT id FROM booking_documents
+        WHERE status = 'pending' AND (lease_until IS NULL OR lease_until <= clock_timestamp())
+        ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
+      )
+      UPDATE booking_documents d
+      SET lease_id = ${leaseId}::uuid, lease_until = clock_timestamp() + INTERVAL '60 seconds'
+      FROM pending WHERE d.id = pending.id
+      RETURNING d.id, d.booking_id AS "bookingId", d.kind, d.snapshot
+    `;
+    if (!row) break;
     let status: 'ready' | 'failed' = 'ready';
     try {
       await store.put(documentKey(row.id, leaseId), renderBookingDocument(row), 'application/pdf');
@@ -171,6 +177,5 @@ export async function processBookingDocuments(db: Resources['db'], store: MediaS
       where: { id: row.id, leaseId }, data: { status, leaseId: null, leaseUntil: null, renderId: status === 'ready' ? leaseId : null },
     });
     if (status === 'ready' && !saved.count) await store.remove(documentKey(row.id, leaseId));
-
   }
 }
