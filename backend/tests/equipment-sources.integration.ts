@@ -91,6 +91,17 @@ test('equipment lookup retains approved sources, matches exact models and hides 
     assert.deepEqual(await request(renter, search, { ...input, manufacturer: 'Fixture Audio', model: 'X-12' }), matched);
     assert.equal((await request(renter, search, { ...input, model: 'X-12 MKII' })).status, 409);
 
+    const fullLabel = { requestKey: randomUUID(), model: '  fixture   AUDIO X-12  ' };
+    const fromLabel = await request(renter, search, fullLabel);
+    assert.equal(fromLabel.status, 200);
+    assert.deepEqual(fromLabel.data.suggestion, snapshot, 'The equipment title resolves to the same cited source');
+    assert.deepEqual(await request(renter, search, { ...fullLabel, model: 'Fixture Audio x-12' }), fromLabel);
+    const mismatchedManufacturer = await request(renter, search, {
+      ...fullLabel, requestKey: randomUUID(), manufacturer: 'Another brand',
+    });
+    assert.equal(mismatchedManufacturer.data.suggestion.match, 'unknown');
+    assert.deepEqual(mismatchedManufacturer.data.suggestion.specs, {});
+
     const unknown = await request(renter, search, { requestKey: randomUUID(), model: 'X-12 MKII' });
     assert.deepEqual(unknown.data.suggestion, {
       match: 'unknown', manufacturer: null, model: 'X-12 MKII', specs: {}, source: null,
@@ -101,6 +112,22 @@ test('equipment lookup retains approved sources, matches exact models and hides 
     const ambiguous = await request(renter, search, { requestKey: randomUUID(), model: source.model });
     assert.equal(ambiguous.data.suggestion.match, 'ambiguous');
     assert.deepEqual(ambiguous.data.suggestion.specs, {});
+    const overlappingLabel = await request(admin, catalog, { ...source, manufacturer: 'Fixture', model: 'Audio X-12' });
+    assert.equal(overlappingLabel.status, 200);
+    sourceIds.push(overlappingLabel.data.id);
+    const ambiguousLabel = await request(renter, search, { ...fullLabel, requestKey: randomUUID() });
+    assert.equal(ambiguousLabel.data.suggestion.match, 'ambiguous');
+    assert.deepEqual(ambiguousLabel.data.suggestion.specs, {});
+    assert.equal(ambiguousLabel.data.suggestion.source, null);
+    const narrowedLabel = await request(renter, search, {
+      ...fullLabel, requestKey: randomUUID(), manufacturer: 'Fixture Audio',
+    });
+    assert.deepEqual(narrowedLabel.data.suggestion, snapshot);
+    const extraDescription = await request(renter, search, {
+      requestKey: randomUUID(), model: 'Fixture Audio X-12 speaker for hire',
+    });
+    assert.equal(extraDescription.data.suggestion.match, 'unknown');
+    assert.deepEqual(extraDescription.data.suggestion.specs, {});
 
     const retired = await request(admin, catalog + '/' + approved.data.id + '/retire', { reason: 'Reference was withdrawn.' });
     assert.equal(retired.status, 200);
@@ -108,6 +135,7 @@ test('equipment lookup retains approved sources, matches exact models and hides 
     const withdrawn = await request(renter, lookup);
     assert.deepEqual(withdrawn.data.suggestion, { ...snapshot, match: 'withdrawn', specs: {} });
     assert.deepEqual(await request(renter, search, input), withdrawn);
+    assert.deepEqual((await request(renter, search, fullLabel)).data.suggestion, withdrawn.data.suggestion);
 
     const replacement = await request(admin, catalog, { ...source, specs: { specWeight: '14.50' }, locator: 'Page 10' });
     assert.equal(replacement.status, 200);
@@ -176,6 +204,10 @@ test('equipment lookup retains approved sources, matches exact models and hides 
     }
     const original = await request(renter, search, { requestKey: randomUUID(), manufacturer: 'Yamaha', model: 'DXR15' });
     const mkII = await request(renter, search, { requestKey: randomUUID(), manufacturer: 'Yamaha', model: 'DXR15mkII' });
+    const brandedOriginal = await request(renter, search, { requestKey: randomUUID(), model: 'Yamaha DXR15' });
+    const brandedMkII = await request(renter, search, { requestKey: randomUUID(), model: 'Yamaha DXR15mkII' });
+    assert.deepEqual(brandedOriginal.data.suggestion, original.data.suggestion);
+    assert.deepEqual(brandedMkII.data.suggestion, mkII.data.suggestion);
     assert.equal(original.data.suggestion.specs.specSpl, '133');
     assert.equal(mkII.data.suggestion.specs.specSpl, '134');
     assert.notEqual(original.data.suggestion.source.id, mkII.data.suggestion.source.id);
