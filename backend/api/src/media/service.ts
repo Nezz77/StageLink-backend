@@ -7,10 +7,13 @@ import {AuthService,type Identity} from '../auth/service.js';
 import {ProfileService} from '../profiles/service.js';
 import {PublicError,unauthorized} from '../auth/errors.js';
 import {MediaStore,originalKey,derivativeKey} from '../../../shared/media-store.js';
+import {databaseNow} from '../../../shared/database-clock.js';
 import * as S from './schemas.js';
 const missing=()=>new PublicError(404,'NOT_FOUND','This media is not available.');
 const conflict=()=>new PublicError(409,'MEDIA_CONFLICT','This item changed or is in use. Refresh the library and try again.');
 const storageError=()=>new PublicError(503,'MEDIA_STORAGE_UNAVAILABLE','File storage is temporarily unavailable. Try again shortly.');
+const uploadWindowMs = 3_600_000;
+const cleanupDelayMs = 24 * uploadWindowMs;
 let activeUploads=0,activeDownloads=0;
 export class MediaService {
  readonly profiles:ProfileService;
@@ -29,7 +32,8 @@ export class MediaService {
    if(['portfolio','equipment','inspection'].includes(input.purpose))this.profiles.providerRole(actor,input.purpose==='portfolio'?undefined:'renter');
    const aggregate=await tx.asset.aggregate({where:{ownerId:i.user.id,status:{not:'purged'}},_count:true,_sum:{bytes:true}});
    if(aggregate._count>=100||(aggregate._sum.bytes??0)+input.bytes>500*1024*1024)throw new PublicError(409,'MEDIA_QUOTA_REACHED','Your media library is full. Remove unused files and allow cleanup to finish.');
-   return tx.asset.create({data:{ownerId:i.user.id,...input,expiresAt:new Date(Date.now()+3600000)}});
+   const now = await databaseNow(tx);
+   return tx.asset.create({data:{ownerId:i.user.id,...input,expiresAt:new Date(now.getTime()+uploadWindowMs)}});
   });return this.view(a);
  }
  async upload(i:Identity,id:string,req:Request,csrf:string|undefined){
@@ -37,7 +41,17 @@ export class MediaService {
   if(activeUploads>=2)throw new PublicError(429,'UPLOAD_BUSY','Other uploads are in progress. Try again shortly.');
   const lease=randomUUID();let claimed=false;activeUploads++;
   try{
-   const a=await this.db.$transaction(async tx=>{await this.profiles.actor(tx,i);await tx.$queryRaw`SELECT id FROM assets WHERE id=${id}::uuid FOR UPDATE`;const a=await tx.asset.findUnique({where:{id}});if(!a||a.ownerId!==i.user.id)throw missing();if(a.status!=='pending'||a.expiresAt<new Date())throw conflict();await tx.asset.update({where:{id},data:{status:'uploading',leaseOwner:lease,expiresAt:new Date(Date.now()+3600000)}});return a;});claimed=true;
+   const a = await this.db.$transaction(async tx => {
+    await this.profiles.actor(tx,i);
+    await tx.$queryRaw`SELECT id FROM assets WHERE id=${id}::uuid FOR UPDATE`;
+    const asset = await tx.asset.findUnique({where:{id}});
+    if (!asset || asset.ownerId !== i.user.id) throw missing();
+    const now = await databaseNow(tx);
+    if (asset.status !== 'pending' || asset.expiresAt <= now) throw conflict();
+    await tx.asset.update({where:{id},data:{status:'uploading',leaseOwner:lease,expiresAt:new Date(now.getTime()+uploadWindowMs)}});
+    return asset;
+   });
+   claimed = true;
    if(Number(req.get('Content-Length'))!==a.bytes)throw new PublicError(400,'UPLOAD_SIZE_MISMATCH','The file size changed. Start a new upload.');
    const chunks:Buffer[]=[];let bytes=0;
    const timeout=setTimeout(()=>req.destroy(),30000);
@@ -48,14 +62,39 @@ export class MediaService {
    const result=await this.db.asset.updateMany({where:{id,ownerId:i.user.id,status:'uploading',leaseOwner:lease},data:{status:'staged',leaseOwner:null,leaseUntil:null}});
    if(!result.count)throw conflict();
    return{message:'File received. Finalize the upload to start validation.'};
-  }catch(error){if(claimed)await this.db.asset.updateMany({where:{id,status:'uploading',leaseOwner:lease},data:{status:'rejected',reason:'Upload did not complete. Start a new upload.',deleteAfter:new Date(Date.now()+86400000),leaseOwner:null}});throw error;}
+  }catch(error){
+   if (claimed) {
+    const now = await databaseNow(this.db);
+    await this.db.asset.updateMany({
+     where:{id,status:'uploading',leaseOwner:lease},
+     data:{status:'rejected',reason:'Upload did not complete. Start a new upload.',deleteAfter:new Date(now.getTime()+cleanupDelayMs),leaseOwner:null},
+    });
+   }
+   throw error;
+  }
   finally{activeUploads--;}
  }
- async finalize(i:Identity,id:string,csrf:string|undefined){this.profiles.checkCsrf(i,csrf);await this.db.$transaction(async tx=>{await this.profiles.actor(tx,i);await tx.$queryRaw`SELECT id FROM assets WHERE id=${id}::uuid FOR UPDATE`;const a=await tx.asset.findUnique({where:{id}});if(!a||a.ownerId!==i.user.id)throw missing();if(!['staged','uploaded','processing','ready'].includes(a.status))throw conflict();if(a.status==='staged'){if(a.expiresAt<new Date())throw conflict();await tx.$executeRaw`UPDATE assets SET status='uploaded', available_at=now() WHERE id=${id}::uuid`;}});return{message:'Validation is queued. This file stays private until it is ready.'};}
+ async finalize(i:Identity,id:string,csrf:string|undefined){
+  this.profiles.checkCsrf(i,csrf);
+  await this.db.$transaction(async tx => {
+   await this.profiles.actor(tx,i);
+   await tx.$queryRaw`SELECT id FROM assets WHERE id=${id}::uuid FOR UPDATE`;
+   const asset = await tx.asset.findUnique({where:{id}});
+   if (!asset || asset.ownerId !== i.user.id) throw missing();
+   if (!['staged','uploaded','processing','ready'].includes(asset.status)) throw conflict();
+   if (asset.status === 'staged') {
+    const now = await databaseNow(tx);
+    if (asset.expiresAt <= now) throw conflict();
+    await tx.asset.update({where:{id},data:{status:'uploaded',availableAt:now}});
+   }
+  });
+  return{message:'Validation is queued. This file stays private until it is ready.'};
+ }
  async remove(i:Identity,id:string,csrf:string|undefined){this.profiles.checkCsrf(i,csrf);await this.db.$transaction(async tx=>{
   await this.profiles.actor(tx,i);await tx.$queryRaw`SELECT id FROM assets WHERE id=${id}::uuid FOR UPDATE`;const a=await tx.asset.findUnique({where:{id}});if(!a||a.ownerId!==i.user.id)throw missing();
-  if(['uploading','uploaded','processing'].includes(a.status)||await tx.avatarBinding.count({where:{assetId:id}})||await tx.portfolioItem.count({where:{assetId:id}})||await tx.bookingMessageAttachment.count({where:{assetId:id}})||await tx.bookingDisputeAttachment.count({where:{assetId:id}})||await tx.supportAttachment.count({where:{assetId:id}})||await tx.verificationDocument.count({where:{assetId:id}})||await tx.equipmentInspectionPhoto.count({where:{assetId:id}})||await tx.bookingReviewPhoto.count({where:{assetId:id}})||await tx.assetHold.count({where:{assetId:id,until:{gt:new Date()}}}))throw conflict();
-  if(!['deleted','purged'].includes(a.status))await tx.asset.update({where:{id},data:{status:'deleted',deleteAfter:new Date(Date.now()+86400000)}});
+  const now = await databaseNow(tx);
+  if(['uploading','uploaded','processing'].includes(a.status)||await tx.avatarBinding.count({where:{assetId:id}})||await tx.portfolioItem.count({where:{assetId:id}})||await tx.bookingMessageAttachment.count({where:{assetId:id}})||await tx.bookingDisputeAttachment.count({where:{assetId:id}})||await tx.supportAttachment.count({where:{assetId:id}})||await tx.verificationDocument.count({where:{assetId:id}})||await tx.equipmentInspectionPhoto.count({where:{assetId:id}})||await tx.bookingReviewPhoto.count({where:{assetId:id}})||await tx.assetHold.count({where:{assetId:id,until:{gt:now}}}))throw conflict();
+  if(!['deleted','purged'].includes(a.status))await tx.asset.update({where:{id},data:{status:'deleted',deleteAfter:new Date(now.getTime()+cleanupDelayMs)}});
  });return{message:'File removed. Unreferenced stored bytes are scheduled for cleanup in 24 hours.'};}
  async avatar(i:Identity,assetId:string|null,csrf:string|undefined){this.profiles.checkCsrf(i,csrf);await this.db.$transaction(async tx=>{await this.profiles.actor(tx,i);if(!assetId){await tx.avatarBinding.deleteMany({where:{ownerId:i.user.id}});return;}await this.readyAsset(tx,i.user.id,assetId,['avatar']);await tx.avatarBinding.upsert({where:{ownerId:i.user.id},create:{ownerId:i.user.id,assetId},update:{assetId}});});return{message:assetId?'Profile photo saved.':'Profile photo removed.'};}
  private async readyAsset(tx:Prisma.TransactionClient,ownerId:string,assetId:string,purposes:string[]){await tx.$queryRaw`SELECT id FROM assets WHERE id=${assetId}::uuid FOR UPDATE`;const a=await tx.asset.findUnique({where:{id:assetId}});if(!a||a.ownerId!==ownerId||a.status!=='ready'||!purposes.includes(a.purpose))throw missing();return a;}
