@@ -276,7 +276,7 @@ Administrators can read the current revision using `GET /api/v1/admin/payouts/:i
 
 ## Booking documents
 
-List documents at `GET /api/v1/bookings/:id/documents`, preview a snapshot at `GET /api/v1/documents/:id`, and download the worker-rendered PDF at `GET /api/v1/documents/:id/download`. The worker must be running with access to the private object store. A failed render can be queued again with `POST /api/v1/documents/:id/render-retry`.
+List documents at `GET /api/v1/bookings/:id/documents`, preview a snapshot at `GET /api/v1/documents/:id`, and download the worker-rendered PDF at `GET /api/v1/documents/:id/download`. The worker claims each render for 60 seconds using PostgreSQL time. Another worker can recover an expired claim, and only the worker holding the current claim can publish its PDF. The worker needs access to the private object store. A failed render can be queued again with `POST /api/v1/documents/:id/render-retry`.
 
 Booking participants can see the invoice. The customer can see capture and refund receipts. The provider can see their payout reservation, bank settlement and settlement reversal statements. Authorized administrators can access each type. These are sandbox documents. Production issuance needs confirmed issuer details and gateway outcomes.
 
