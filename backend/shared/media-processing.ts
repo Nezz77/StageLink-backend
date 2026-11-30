@@ -9,6 +9,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import type {Resources} from './resources.js';
 import type {Asset,Prisma} from '../generated/prisma/client.js';
 import {MediaStore,originalKey,derivativeKey} from './media-store.js';
+import {databaseNow} from './database-clock.js';
 const exec=promisify(execFile);
 export class InvalidMedia extends Error {}
 export type Derived={variants:Record<string,{mime:string;bytes:Buffer}>;metadata:Record<string,number|number[]>};
@@ -149,8 +150,8 @@ export async function deriveMedia(input:Buffer,mime:string,purpose?:Asset['purpo
 }
 export async function processMediaBatch(deps:Resources,store:MediaStore){
  await deps.db.$executeRaw`UPDATE assets SET status='rejected', reason='Processing was interrupted too many times. Upload the file again.', lease_owner=NULL, lease_until=NULL, delete_after=now()+interval '24 hours' WHERE status='processing' AND attempts>=5 AND lease_until<now()`;
- const lease=randomUUID();const clock=await deps.db.$queryRaw<Array<{now:Date}>>`SELECT clock_timestamp() AS now`;const now=clock[0]!.now;
- const rows=await deps.db.$queryRaw<Asset[]>`UPDATE assets SET status='processing',lease_owner=${lease}::uuid,lease_until=now()+interval '3 minutes',attempts=attempts+1 WHERE id=(SELECT id FROM assets WHERE (status='uploaded' OR (status='processing' AND lease_until<now())) AND available_at<=now() AND attempts<5 ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id`;
+ const lease=randomUUID();
+ const rows=await deps.db.$queryRaw<{id:string}[]>`UPDATE assets SET status='processing',lease_owner=${lease}::uuid,lease_until=now()+interval '3 minutes',attempts=attempts+1 WHERE id=(SELECT id FROM assets WHERE (status='uploaded' OR (status='processing' AND lease_until<now())) AND available_at<=now() AND attempts<5 ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id`;
  if(!rows[0])return false;const asset=await deps.db.asset.findUniqueOrThrow({where:{id:rows[0].id}});
  try{
   const original=await store.get(originalKey(asset.id));
@@ -160,23 +161,36 @@ export async function processMediaBatch(deps:Resources,store:MediaStore){
   await deps.db.asset.updateMany({where:{id:asset.id,status:'processing',leaseOwner:lease},data:{status:'ready',variants,metadata:derived.metadata,leaseOwner:null,leaseUntil:null,reason:null}});
  }catch(error){
   const rejected=error instanceof InvalidMedia||asset.attempts>=5;
-  await deps.db.asset.updateMany({where:{id:asset.id,status:'processing',leaseOwner:lease},data:{status:rejected?'rejected':'uploaded',reason:error instanceof InvalidMedia?error.message:rejected?'Storage processing failed. Upload the file again.':null,availableAt:new Date(now.getTime()+Math.min(60000,1000*2**asset.attempts)),leaseOwner:null,leaseUntil:null,...(rejected?{deleteAfter:new Date(Date.now()+86400000)}:{})}});
+  const now = await databaseNow(deps.db);
+  await deps.db.asset.updateMany({
+   where:{id:asset.id,status:'processing',leaseOwner:lease},
+   data:{
+    status:rejected?'rejected':'uploaded',
+    reason:error instanceof InvalidMedia?error.message:rejected?'Storage processing failed. Upload the file again.':null,
+    availableAt:new Date(now.getTime()+Math.min(60_000,1_000*2**asset.attempts)),
+    leaseOwner:null,leaseUntil:null,
+    ...(rejected?{deleteAfter:new Date(now.getTime()+86_400_000)}:{}),
+   },
+  });
  }
  return true;
 }
 // An internal caller must first authorize the owning business record, then hold in the same transaction.
 export async function holdAsset(tx:Prisma.TransactionClient,ownerId:string,assetId:string,reference:string,until:Date){
  await tx.$queryRaw`SELECT id FROM assets WHERE id=${assetId}::uuid FOR UPDATE`;
- const asset=await tx.asset.findUnique({where:{id:assetId}});if(!asset||asset.ownerId!==ownerId||asset.status!=='ready'||until<=new Date())throw Error('Asset cannot be retained');
+ const asset=await tx.asset.findUnique({where:{id:assetId}});
+ if(!asset||asset.ownerId!==ownerId||asset.status!=='ready'||until<=await databaseNow(tx))throw Error('Asset cannot be retained');
  return tx.assetHold.create({data:{assetId,reference,until}});
 }
 export async function cleanupMediaBatch(deps:Resources,store:MediaStore){
- const candidates=await deps.db.asset.findMany({where:{OR:[{status:{in:['pending','uploading','staged']},expiresAt:{lt:new Date()}},{status:{in:['deleted','rejected']},deleteAfter:{lt:new Date()}}]},take:5,orderBy:{createdAt:'asc'}});
+ const now = await databaseNow(deps.db);
+ const candidates=await deps.db.asset.findMany({where:{OR:[{status:{in:['pending','uploading','staged']},expiresAt:{lte:now}},{status:{in:['deleted','rejected']},deleteAfter:{lte:now}}]},take:5,orderBy:{createdAt:'asc'}});
  for(const candidate of candidates)await deps.db.$transaction(async tx=>{
   await tx.$queryRaw`SELECT id FROM assets WHERE id=${candidate.id}::uuid FOR UPDATE`;
   const a=await tx.asset.findUniqueOrThrow({where:{id:candidate.id}});
-  if(!(['pending','uploading','staged'].includes(a.status)&&a.expiresAt<new Date()||['deleted','rejected'].includes(a.status)&&a.deleteAfter&&a.deleteAfter<new Date()))return;
-  if(await tx.assetHold.count({where:{assetId:a.id,until:{gt:new Date()}}})||await tx.portfolioItem.count({where:{assetId:a.id}})||await tx.avatarBinding.count({where:{assetId:a.id}})||await tx.bookingMessageAttachment.count({where:{assetId:a.id}})||await tx.bookingDisputeAttachment.count({where:{assetId:a.id}})||await tx.supportAttachment.count({where:{assetId:a.id}})||await tx.verificationDocument.count({where:{assetId:a.id}})||await tx.equipmentInspectionPhoto.count({where:{assetId:a.id}})||await tx.bookingReviewPhoto.count({where:{assetId:a.id}}))return;
+  const checkedAt = await databaseNow(tx);
+  if(!(['pending','uploading','staged'].includes(a.status)&&a.expiresAt<=checkedAt||['deleted','rejected'].includes(a.status)&&a.deleteAfter&&a.deleteAfter<=checkedAt))return;
+  if(await tx.assetHold.count({where:{assetId:a.id,until:{gt:checkedAt}}})||await tx.portfolioItem.count({where:{assetId:a.id}})||await tx.avatarBinding.count({where:{assetId:a.id}})||await tx.bookingMessageAttachment.count({where:{assetId:a.id}})||await tx.bookingDisputeAttachment.count({where:{assetId:a.id}})||await tx.supportAttachment.count({where:{assetId:a.id}})||await tx.verificationDocument.count({where:{assetId:a.id}})||await tx.equipmentInspectionPhoto.count({where:{assetId:a.id}})||await tx.bookingReviewPhoto.count({where:{assetId:a.id}}))return;
   for(const keyofasset of [originalKey(a.id),...['display','preview','poster'].map(v=>derivativeKey(a.id,v))])await store.remove(keyofasset);
   await tx.asset.update({where:{id:a.id},data:{status:'purged',variants:{},metadata:{},reason:null,leaseOwner:null,leaseUntil:null}});
  },{timeout:60000});
