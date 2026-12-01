@@ -101,7 +101,7 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] P14 Stripe test execution and reconciliation of the approved customer share of a rental deposit.
 - [x] P14 PayHere sandbox execution and reconciliation of full rental card deposit refunds for resolved claims with a zero deduction.
 - [x] P14 Separate Stripe test payout reservations, transfers, bank settlement and reversal accounting for approved rental deductions.
-- [ ] P13 Production document issuance.
+- [ ] P13 Production document issuance. The sandbox invoice render and download passed on the Mac preview. [Preview checks](HOSTING.md#1-december-2026-preview-checks).
 - [ ] P14 Hosted rental deposit refund and Stripe deduction payout verification, PayHere partial refund support and evidence, and PayHere deduction settlement.
 - [x] P14 Dedicated PayHere sandbox probe for a partial refund request and sanitized payment status evidence.
 - [x] P15 AI service status, revisioned matching weights and persisted usage queries.
@@ -122,7 +122,7 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [ ] P15 Live model smoke test and ranking evaluation against a representative catalog and event briefs.
 - [x] P15 Manufacturer reference bundle with original and mkII Yamaha DXS and DXR references, QSC K.2 speakers, administrator preview, digest-based approval and safeguards for duplicate, conflicting and retired entries. [Bundle guide](Equipment-Reference-Bundle.md).
 - [x] P15 Read-only equipment reference coverage report for published rental listings and versioned manufacturer/model reviews.
-- [ ] P15 Approve the bundled references on staging and expand coverage against the rental catalog.
+- [ ] P15 Approve the bundled references on staging and expand coverage against the rental catalog. The Mac preview verified approval and coverage with a disposable listing. Its published equipment catalog was empty. [Preview checks](HOSTING.md#1-december-2026-preview-checks).
 - [x] P16 Private provider verification submissions, administrative review and resubmission history.
 - [x] P16 Role-specific provider identity approval for sandbox payout and arbitration reservations.
 - [x] P16 Support tickets, member/staff replies, private notes, assignments and reopen history.
@@ -164,7 +164,7 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] P18 PostgreSQL test backup and restore drill compares data, sequences, constraints, indexes, triggers and routines in CI.
 - [x] P18 Dependency patches for Node and FastAPI runtime packages are merged and covered by the current test and container builds. [PR #43](https://github.com/Nezz77/StageLink-backend/pull/43).
 - [x] P18 Worker scans and queued outbox jobs defer processing while the database has an incompatible or unfinished migration.
-- [ ] P18 Live financial totals for supported workflows and release verification for security, accessibility, backup and rollback.
+- [ ] P18 Live financial totals for supported workflows and release verification for security, accessibility, backup and rollback. PostgreSQL restore and API and worker readiness passed on the Mac preview. [Preview checks](HOSTING.md#1-december-2026-preview-checks).
 - [x] P18 API and worker readiness use the build's migration version and reject unfinished migrations or a different database version.
 - [x] P18 Deployment and rollback readiness check verifies both services against the expected build and exercises the live endpoints in integration tests.
 

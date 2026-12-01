@@ -159,3 +159,23 @@ Deploy the API and worker first, run the migrations, and confirm the API and wor
 
 Keep provider webhook URLs pointed at the configured backend endpoints. Run the existing hosted WebSocket smoke check separately for booking and support chat. Successful REST routing verifies the account and catalog connection.
 
+
+## Verify the Mac-hosted preview
+
+Run the PostgreSQL restore drill from the backend repository root while the preview is idle.
+
+```sh
+docker exec -i stagelink-local-vercel-postgres-1 bash -s -- --local-preview < backend/scripts/check-postgres-restore.sh
+```
+
+The preview mode reads `stagelink_vercel`, restores a temporary archive into a scratch database, compares the restored rows and schema, and removes both temporary copies. The default CI mode continues to select `stagelink_test`. A failed comparison can indicate that a preview write occurred during the drill. Pick an idle window and retry. Private media, encryption keys and a deployment rollback require their own recovery checks.
+
+### 1 December 2026 preview checks
+
+- The public HTTPS API and the private worker passed the readiness check for build `a177d6b`.
+- A temporary renter published one equipment unit. A customer held it, retried the request successfully, and exchanged a quotation and counteroffer with the renter. The hold prevented a competing booking. Both participants could read the accepted agreement, and its artifact matched its recorded digest. A separate account was denied access.
+- The worker generated the sandbox invoice. Both participants downloaded the same uncached PDF through the HTTPS ingress. The other account was denied.
+- All 23 bundled equipment references passed the approval and repeat-approval checks. The coverage tool matched the test listing to the approved Yamaha DXR15 source. The preview had zero published equipment listings before the test, so catalog coverage remains pending.
+- The temporary accounts, listing, booking, approved fixture references and invoice were removed. The restore drill matched the preview's table contents, sequences, constraints, indexes, triggers and routines. The scratch database was removed.
+
+The booking checks used real API requests through the Mac preview ingress with disposable participants. Browser booking and payment provider verification remain open.

@@ -1,14 +1,22 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Run inside the dedicated PostgreSQL test container after migrations and tests finish.
-if [[ ${POSTGRES_DB:-} != stagelink_test || ${POSTGRES_USER:-} != stagelink ]]; then
-  printf '%s\n' 'This drill requires the StageLink PostgreSQL test container.' >&2
+# The default mode runs after migrations and tests finish in the CI database.
+case "$#:${1:-}" in
+  0:) source_db=stagelink_test ;;
+  1:--local-preview) source_db=stagelink_vercel ;;
+  *)
+    printf '%s\n' 'Usage: bash -s -- [--local-preview]' >&2
+    exit 1
+    ;;
+esac
+
+if [[ ${POSTGRES_DB:-} != "$source_db" || ${POSTGRES_USER:-} != stagelink ]]; then
+  printf 'This mode requires the StageLink PostgreSQL container for %s.\n' "$source_db" >&2
   exit 1
 fi
 
 connection=(--host=/var/run/postgresql --username=stagelink --no-password)
-source_db=stagelink_test
 umask 077
 workdir=$(mktemp -d /tmp/stagelink-postgres-restore.XXXXXXXX)
 restore_db="stagelink_restore_${workdir##*.}_test"
