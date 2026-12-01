@@ -103,11 +103,19 @@ function present(row: EquipmentSpecSource) {
 export async function sourcedEquipmentSuggestion(
   tx: Prisma.TransactionClient, input: z.infer<typeof equipmentLookup>,
 ): Promise<z.infer<typeof equipmentSuggestion>> {
+  const modelKey = equipmentKey(input.model);
+  const manufacturerKey = input.manufacturer ? equipmentKey(input.manufacturer) : undefined;
+  const identities: Prisma.EquipmentSpecSourceWhereInput[] = [
+    { modelKey, ...(manufacturerKey ? { manufacturerKey } : {}) },
+  ];
+  // A label can contain spaces in both the manufacturer and the model.
+  for (let boundary = modelKey.indexOf(' '); boundary !== -1; boundary = modelKey.indexOf(' ', boundary + 1)) {
+    const prefix = modelKey.slice(0, boundary);
+    if (manufacturerKey && prefix !== manufacturerKey) continue;
+    identities.push({ manufacturerKey: prefix, modelKey: modelKey.slice(boundary + 1) });
+  }
   const rows = await tx.equipmentSpecSource.findMany({
-    where: {
-      modelKey: equipmentKey(input.model), retiredAt: null,
-      ...(input.manufacturer ? { manufacturerKey: equipmentKey(input.manufacturer) } : {}),
-    },
+    where: { retiredAt: null, OR: identities },
     orderBy: { id: 'asc' }, take: 2,
   });
   if (rows.length !== 1) {
