@@ -1,4 +1,7 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, open } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { z } from 'zod';
 import { makePayHereSandboxClient } from '../shared/payments/reconciliation.js';
 
@@ -10,6 +13,7 @@ const settings = z.object({
   STAGELINK_PROBE_PAYHERE_PAYMENT_ID: z.string().regex(/^\d{1,120}$/),
   STAGELINK_PROBE_PAYHERE_CAPTURE_MINOR: minor,
   STAGELINK_PROBE_PAYHERE_REFUND_MINOR: minor,
+  STAGELINK_PROBE_STATE_DIR: z.string().trim().min(1).optional(),
 });
 
 class ProbeConfigError extends Error {}
@@ -24,9 +28,27 @@ export function payHerePartialRefundProbeConfig(env: NodeJS.ProcessEnv) {
     PAYHERE_SANDBOX_RETRIEVAL_APP_ID: appId, PAYHERE_SANDBOX_RETRIEVAL_APP_SECRET: appSecret,
     STAGELINK_PROBE_PAYHERE_ORDER_ID: orderId, STAGELINK_PROBE_PAYHERE_PAYMENT_ID: paymentId,
     STAGELINK_PROBE_PAYHERE_CAPTURE_MINOR: captureMinor, STAGELINK_PROBE_PAYHERE_REFUND_MINOR: refundMinor,
+    STAGELINK_PROBE_STATE_DIR: stateDir = join(homedir(), '.stagelink', 'payhere-sandbox-probes'),
   } = result.data;
   if (refundMinor >= captureMinor) throw new ProbeConfigError('Use a partial amount below the original sandbox capture.');
-  return { appId, appSecret, orderId, paymentId, captureMinor, refundMinor };
+  return { appId, appSecret, orderId, paymentId, captureMinor, refundMinor, stateDir };
+}
+
+async function reserveSubmission(stateDir: string, paymentId: string, requestId: string) {
+  await mkdir(stateDir, { recursive: true, mode: 0o700 });
+  const key = createHash('sha256').update(paymentId).digest('hex');
+  const marker = await open(join(stateDir, key + '.attempt'), 'wx', 0o600).catch(error => {
+    if (error.code === 'EEXIST') return null;
+    throw error;
+  });
+  if (!marker) return false;
+  try {
+    await marker.writeFile(requestId + '\n');
+    await marker.sync();
+  } finally {
+    await marker.close();
+  }
+  return true;
 }
 
 export async function runPayHerePartialRefundProbe(
@@ -45,7 +67,12 @@ export async function runPayHerePartialRefundProbe(
     return { ...evidence, passed: false, submission: null };
   }
   if (mode === 'observe') return { ...evidence, passed: true, submission: null };
-  const submission = await client.refund(config.paymentId, randomUUID(), config.refundMinor);
+  const requestId = randomUUID();
+  // A missing response leaves the local marker in place because PayHere may already have accepted the refund.
+  if (!await reserveSubmission(config.stateDir, config.paymentId, requestId)) {
+    return { ...evidence, passed: false, submission: null, submissionBlocked: 'previous_attempt' as const };
+  }
+  const submission = await client.refund(config.paymentId, requestId, config.refundMinor);
   return { ...evidence, passed: submission.status === 'pending', submission };
 }
 
