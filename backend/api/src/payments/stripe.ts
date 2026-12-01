@@ -9,6 +9,7 @@ import { checkoutExpiry, lockBooking, paidAdvance, paymentBlocked } from '../boo
 import { PublicError } from '../auth/errors.js';
 import type { AuthService } from '../auth/service.js';
 import { lockPaymentOrder, recordCapture, updatePaymentStatus } from './capture.js';
+import { stripeCheckoutDeadline, stripeCheckoutLifetimeMs } from './checkout-timing.js';
 import { parse, paymentAccess, readOrder, schema, uuid } from './orders.js';
 import { reconcileStripeTransferEvent } from './stripe-transfer-events.js';
 
@@ -19,8 +20,6 @@ const eventTypes = new Set([
   'checkout.session.completed', 'checkout.session.expired',
   'checkout.session.async_payment_succeeded', 'checkout.session.async_payment_failed',
 ]);
-const checkoutLifetimeMs = 35 * 60_000;
-const minimumLifetimeMs = 30 * 60_000;
 
 function settings(config: Config) {
   const { STRIPE_TEST_SECRET_KEY: key, STRIPE_TEST_WEBHOOK_SECRET: signingSecret } = config;
@@ -64,15 +63,15 @@ export function makeStripeController(auth: AuthService) {
         });
         if (order.payhereAttempt) throw new PublicError(409, 'CHECKOUT_GATEWAY_SELECTED', 'This order already has a PayHere checkout.');
         const now = await databaseNow(tx);
-        const deadline = await checkoutExpiry(tx, order.booking, order.purpose, now, checkoutLifetimeMs);
+        const deadline = await checkoutExpiry(tx, order.booking, order.purpose, now, stripeCheckoutLifetimeMs);
         if (!deadline || !['open', 'pending'].includes(order.status)) checkoutUnavailable();
         if (order.stripeAttempt) {
           if (order.stripeAttempt.expiresAt <= now) checkoutUnavailable();
           return { attempt: order.stripeAttempt, amountMinor: order.amountMinor, bookingId: booking.id };
         }
 
-        const expiresAt = new Date(Math.floor(deadline.getTime() / 1000) * 1000);
-        if (expiresAt.getTime() - now.getTime() <= minimumLifetimeMs + 8000) checkoutUnavailable();
+        const expiresAt = stripeCheckoutDeadline(deadline, now);
+        if (!expiresAt) checkoutUnavailable();
         const redirect = new URL(auth.config.WEB_ORIGIN);
         redirect.searchParams.set('paymentOrder', orderId);
         const attempt = await tx.stripeAttempt.create({
@@ -99,7 +98,7 @@ export function makeStripeController(auth: AuthService) {
         }
         const now = await databaseNow(tx);
         const available = current.order.status === 'pending' && session.status === 'open' &&
-          current.expiresAt > now && await checkoutExpiry(tx, current.order.booking, current.order.purpose, now, checkoutLifetimeMs);
+          current.expiresAt > now && await checkoutExpiry(tx, current.order.booking, current.order.purpose, now, stripeCheckoutLifetimeMs);
         const url = available ? session.url : null;
         if (current.sessionId !== session.id || current.checkoutUrl !== url) {
           await tx.stripeAttempt.update({

@@ -13,3 +13,9 @@ Partial PayHere refunds, PayHere provider payouts, manual bank payouts, producti
 For hosted merchant evidence, use the existing verified-administrator Stripe capability check and staging payment smoke workflow. Consult [Stripe key modes](https://docs.stripe.com/keys) and [PayHere sandbox testing](https://support.payhere.lk/sandbox-and-testing) when configuring test accounts. Frontend payment-option wiring and corresponding Figma flows remain pending.
 
 Validation covers default configuration, independent account requirements, administrator visibility, disabled and revoked sessions, credential omission and historical full PayHere refund configuration. The HTTP test rejects external network requests and verifies that the payment order count does not change.
+
+## Checkout options for an order
+
+The booking customer can read `GET /api/v1/payment-orders/{id}/checkout-options` before showing checkout controls. The response identifies the selected gateway when an attempt already exists. For each gateway, it returns `available`, `attemptExpiresAt`, and `unavailableReasons`. Those reasons cover account and configuration requirements, booking or order ineligibility, a different gateway already selected, an expired attempt, and too little time to create a new Stripe session.
+
+This read uses PostgreSQL time and does not start checkout, return a checkout URL, or contact a provider. The session creation endpoints recheck eligibility when the customer proceeds. Merchant and currency acceptance still require provider verification.

@@ -65,22 +65,25 @@ test('checkout deadlines and PayHere capture timing follow PostgreSQL across API
     }
     const customerId = await member('customer');
     const providerId = await member('artist');
-    const session = await deps.db.authSession.create({ data: {
-      userId: customerId, activeRole: 'customer', expiresAt: new Date(Date.now() + 600_000),
-    } });
-    const accessToken = await new SignJWT({ sid: session.id }).setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
-      .setSubject(customerId).setIssuer('stagelink-api').setAudience('stagelink-web')
-      .setIssuedAt(Math.floor(Date.now() / 1000) - 180).setExpirationTime('10m')
-      .sign(Buffer.from(config.AUTH_JWT_SECRET, 'hex'));
-    const headers = {
-      Authorization: 'Bearer ' + accessToken, Origin: config.WEB_ORIGIN,
-      'Content-Type': 'application/json', 'X-CSRF-Token': csrfFor(config.AUTH_JWT_SECRET, session.id),
-    };
-    async function request(path: string, body?: object) {
+    async function authHeaders(userId: string, activeRole: 'customer' | 'artist') {
+      const session = await deps.db.authSession.create({ data: {
+        userId, activeRole, expiresAt: new Date(Date.now() + 600_000),
+      } });
+      const accessToken = await new SignJWT({ sid: session.id }).setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
+        .setSubject(userId).setIssuer('stagelink-api').setAudience('stagelink-web')
+        .setIssuedAt(Math.floor(Date.now() / 1000) - 180).setExpirationTime('10m')
+        .sign(Buffer.from(config.AUTH_JWT_SECRET, 'hex'));
+      return {
+        Authorization: 'Bearer ' + accessToken, Origin: config.WEB_ORIGIN,
+        'Content-Type': 'application/json', 'X-CSRF-Token': csrfFor(config.AUTH_JWT_SECRET, session.id),
+      };
+    }
+    const customerHeaders = await authHeaders(customerId, 'customer');
+    async function request(path: string, body?: object, headers = customerHeaders) {
       const response = await fetch(base + path, {
         headers, method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined,
       });
-      return { status: response.status, body: await response.json() };
+      return { status: response.status, body: await response.json(), cacheControl: response.headers.get('cache-control') };
     }
     async function bookingAt(offsetMs: number) {
       const now = await databaseNow(deps.db);
@@ -104,6 +107,7 @@ test('checkout deadlines and PayHere capture timing follow PostgreSQL across API
     }
     const orderPath = (bookingId: string) => 'bookings/' + bookingId + '/payment-orders';
     const paymentPath = (orderId: string) => 'payment-orders/' + orderId;
+    const optionsPath = (orderId: string) => paymentPath(orderId) + '/checkout-options';
     const order = async (bookingId: string, purpose: 'advance' | 'deposit') => {
       const result = await request(orderPath(bookingId), { purpose });
       assert.equal(result.status, 200, JSON.stringify(result.body));
@@ -124,14 +128,38 @@ test('checkout deadlines and PayHere capture timing follow PostgreSQL across API
     const payhere = await serverClock(120_000, async () => {
       const advance = await order(near.id, 'advance');
       const deposit = await order(near.id, 'deposit');
+      const options = await request(optionsPath(advance));
+      assert.equal(options.status, 200);
+      assert.equal(options.cacheControl, 'private, no-store');
+      assert.equal(options.body.selectedGateway, null);
+      assert.deepEqual(options.body.gateways, [
+        { gateway: 'stripe', available: false, attemptExpiresAt: null, unavailableReasons: ['INSUFFICIENT_CHECKOUT_TIME'] },
+        { gateway: 'payhere', available: true, attemptExpiresAt: null, unavailableReasons: [] },
+      ]);
+      assert.equal(await deps.db.payHereAttempt.count({ where: { orderId: advance } }), 0);
+      assert.equal(await deps.db.stripeAttempt.count({ where: { orderId: advance } }), 0);
+      const providerHeaders = await authHeaders(providerId, 'artist');
+      const otherCustomerHeaders = await authHeaders(await member('customer'), 'customer');
+      assert.equal((await request(optionsPath(advance), undefined, providerHeaders)).status, 404);
+      assert.equal((await request(optionsPath(advance), undefined, otherCustomerHeaders)).status, 404);
       const advanceCheckout = await request(paymentPath(advance) + '/sessions', billing);
       const depositCheckout = await request(paymentPath(deposit) + '/sessions', billing);
       assert.equal(advanceCheckout.status, 200);
       assert.equal(depositCheckout.status, 200);
       assert.equal(advanceCheckout.body.expiresAt, near.startsAt.toISOString());
       assert.equal(depositCheckout.body.expiresAt, near.startsAt.toISOString());
+      const locked = (await request(optionsPath(deposit))).body;
+      assert.equal(locked.selectedGateway, 'payhere');
+      assert.deepEqual(locked.gateways[1], {
+        gateway: 'payhere', available: true, attemptExpiresAt: depositCheckout.body.expiresAt, unavailableReasons: [],
+      });
+      assert.equal(locked.gateways[0].available, false);
+      assert.ok(locked.gateways[0].unavailableReasons.includes('CHECKOUT_GATEWAY_SELECTED'));
       await notify(advanceCheckout.body.fields, '320025071279');
       assert.equal((await request(paymentPath(advance))).body.status, 'paid');
+      assert.ok((await request(optionsPath(advance))).body.gateways.every(
+        (option: { available: boolean; unavailableReasons: string[] }) => !option.available && option.unavailableReasons.includes('CHECKOUT_NOT_ELIGIBLE'),
+      ));
       return { deposit, fields: depositCheckout.body.fields };
     });
     const now = await databaseNow(deps.db);
@@ -140,6 +168,8 @@ test('checkout deadlines and PayHere capture timing follow PostgreSQL across API
       data: { createdAt: new Date(now.getTime() - 30_000), expiresAt: new Date(now.getTime() - 1000) },
     });
     await serverClock(-120_000, async () => {
+      const expired = (await request(optionsPath(payhere.deposit))).body;
+      assert.deepEqual(expired.gateways[1].unavailableReasons, ['CHECKOUT_EXPIRED']);
       assert.equal((await request(paymentPath(payhere.deposit) + '/sessions', billing)).body.code, 'CHECKOUT_EXPIRED');
       await notify(payhere.fields, '320025071280');
       await notify(payhere.fields, '320025071280');
@@ -157,11 +187,19 @@ test('checkout deadlines and PayHere capture timing follow PostgreSQL across API
     const stripeBooking = await bookingAt(31 * 60_000);
     const stripeOrder = await order(stripeBooking.id, 'advance');
     const stripePath = paymentPath(stripeOrder) + '/sessions/stripe';
+    const freshStripeOptions = (await request(optionsPath(stripeOrder))).body;
+    assert.ok(freshStripeOptions.gateways.every((option: { available: boolean }) => option.available));
     const stripe = await serverClock(120_000, () => request(stripePath, {}));
     assert.equal(stripe.status, 200);
     assert.deepEqual(stripeExpiries, [Math.floor(stripeBooking.startsAt.getTime() / 1000)]);
     assert.equal(stripe.body.expiresAt, new Date(stripeExpiries[0]! * 1000).toISOString());
     assert.deepEqual(await request(stripePath, {}), stripe);
+    const selectedStripe = (await request(optionsPath(stripeOrder))).body;
+    assert.equal(selectedStripe.selectedGateway, 'stripe');
+    assert.deepEqual(selectedStripe.gateways[0], {
+      gateway: 'stripe', available: true, attemptExpiresAt: stripe.body.expiresAt, unavailableReasons: [],
+    });
+    assert.deepEqual(selectedStripe.gateways[1].unavailableReasons, ['CHECKOUT_GATEWAY_SELECTED']);
     assert.equal(stripeExpiries.length, 1);
 
     const stripeDeposit = await order(stripeBooking.id, 'deposit');
