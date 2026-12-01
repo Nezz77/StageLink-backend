@@ -1,6 +1,18 @@
 # StageLink backend checkpoint
 
-Updated 1 December 2026 against `main` in [Nezz77/StageLink-backend](https://github.com/Nezz77/StageLink-backend). The [completion backlog](StageLink-Completion-Backlog.md) tracks **118 of 127 backend checklist items complete (92.9%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+Updated 2 December 2026 against `main` and the pull requests below. The [completion backlog](StageLink-Completion-Backlog.md) tracks **118 of 127 backend checklist items complete (92.9%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+
+## 2 December payment and communications integration
+
+| Workflow | Verified evidence |
+| --- | --- |
+| Server-priced amounts due | An isolated PostgreSQL test verified advance, deposit and final balance amounts, no duplicate order options, expiry and access denial for other accounts. GitHub Node and Python checks passed. [Backend PR #94](https://github.com/Nezz77/StageLink-backend/pull/94) |
+| Customer payment drawer | Local browser tests verified gateway availability and retry, requests to both sandbox session endpoints, server-confirmed payment status on return, and creation of a prepared advance order. The frontend changes are in separate branches. [Payment options #16](https://github.com/Nezz77/StageLink/pull/16) · [Sandbox checkout #17](https://github.com/Nezz77/StageLink/pull/17) · [Order preparation #18](https://github.com/Nezz77/StageLink/pull/18) |
+| Private booking PDFs | The local browser downloaded a disposable invoice through the authenticated PDF action, retried a failed receipt, and returned focus after closing the preview. [Frontend PR #19](https://github.com/Nezz77/StageLink/pull/19) |
+| Administrator email and SMS reminders | Local browser checks covered queue counts and filters, email retry, and the saved reason for SMS cancellation. [Frontend PR #20](https://github.com/Nezz77/StageLink/pull/20) |
+| Administrator promotional SMS | Local browser checks covered paused delivery, draft creation, a new audience review after consent changed, scheduling in Sri Lanka time, and audited cancellation. [Frontend PR #21](https://github.com/Nezz77/StageLink/pull/21) |
+
+Each frontend PR links to Figma designs, wireframes, and prototype states. The protected preview still needs an integrated run with the relevant branches. Payment and communication browser tests used disposable responses. Provider callbacks, delivery receipts, and live settlement evidence remain open.
 
 ## 1 December staging equipment reference coverage
 

@@ -1,6 +1,6 @@
 # Promotional SMS campaigns
 
-Implemented 21 November 2026. Backend only; member preferences and administrator campaign screens still need frontend and Figma wiring. No real SMS was sent during development.
+StageLink supports consent-based promotional SMS campaigns. The connected administrator System page covers draft creation, opted-in audience review, scheduling in Sri Lanka time, delivery counts and cancellation. The frontend pull request includes the matching Figma flows. Hosted SMS delivery remains pending. [Frontend PR #21](https://github.com/Nezz77/StageLink/pull/21).
 
 ## Configuration
 
@@ -36,4 +36,4 @@ The adapter uses text.lk's documented [single-message submission](https://text.l
 
 Unit checks cover default-off settings, independent provider enablement, basic-alphabet restrictions and the complete message budget. The isolated PostgreSQL integration covers administrator/CSRF/origin checks, frozen audience changes, account-scoped consent, booking-only exclusion, idempotent drafts/schedules, duplicate worker claims, cancellation, opt-out, shared verification submission budget, uncertain/failed sends without retries, delivery reconciliation, expiry, disabled accounts and a skewed application clock. Fixtures delete their own campaign, delivery and account rows.
 
-Local checks passed: 61 Node unit tests, 30 integration scenarios, migration deploy repeated safely, TypeScript build and generated API contracts. Hosted delivery is a separate pending check.
+Local backend checks passed 61 Node unit tests, 30 integration scenarios, a repeated migration deploy, TypeScript and contract generation. Local browser checks used disposable campaigns and verified paused delivery, audience changes, scheduling and cancellation. Hosted delivery remains pending.

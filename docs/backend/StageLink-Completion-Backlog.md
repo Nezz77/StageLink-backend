@@ -1,6 +1,6 @@
 # StageLink completion backlog
 
-Updated 1 December 2026. Scope comes from the final proposal, sections 4, 5 and 7, and the [interim report](https://chatgpt.com/library?file_id=libfile_52b19e94cb7c8191abf03766b2de8ca8&account_id=personal), sections 5.11, 6.4–6.8 and 7.6.
+Updated 2 December 2026. Scope comes from the final proposal, sections 4, 5 and 7, and the [interim report](https://chatgpt.com/library?file_id=libfile_52b19e94cb7c8191abf03766b2de8ca8&account_id=personal), sections 5.11, 6.4–6.8 and 7.6.
 
 ## Completed backend work
 
@@ -62,7 +62,7 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] P11 Verified-administrator recovery for confirmed missing sandbox captures and expired Stripe Checkout sessions. Recovery preserves the audit record and deduplicates later webhooks.
 - [x] P11 Read-only Stripe test capability checks for platform LKR and candidate connected destinations.
 - [x] P11 Read-only staging payment smoke command for Stripe and PayHere capture reconciliation, LKR and Connect capability evidence, and recorded checkout recovery.
-- [ ] P11 Verify real PayHere and Stripe sandbox callbacks, retrieval and audited recovery. Confirm Stripe merchant LKR support and Connect eligibility.
+- [ ] P11 Verify real PayHere and Stripe sandbox callbacks, retrieval and audited recovery. Confirm Stripe merchant LKR support and Connect eligibility. The customer checkout UI and server-priced order preparation passed local checks. [Integration evidence](PROGRESS.md#2-december-payment-and-communications-integration).
 - [x] P12 provider check-in, counterparty overtime decisions, completion reporting and admin verification.
 - [x] P12 final balance from the accepted agreement and approved overtime, with sandbox checkout after reported completion.
 - [x] P12 cancellation, refund request review and atomic refund fund reservation.
@@ -100,7 +100,7 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] P14 Stripe test execution and reconciliation of the approved customer share of a rental deposit.
 - [x] P14 PayHere sandbox execution and reconciliation of full rental card deposit refunds for resolved claims with a zero deduction.
 - [x] P14 Separate Stripe test payout reservations, transfers, bank settlement and reversal accounting for approved rental deductions.
-- [ ] P13 Production document issuance. The sandbox invoice render and download passed on the Mac preview. [Preview checks](HOSTING.md#1-december-2026-preview-checks).
+- [ ] P13 Production document issuance. Sandbox rendering and download passed on the Mac preview. The customer PDF controls passed local browser checks. [Preview checks](HOSTING.md#1-december-2026-preview-checks) · [Frontend PR #19](https://github.com/Nezz77/StageLink/pull/19).
 - [ ] P14 Hosted rental deposit refund and Stripe deduction payout verification, PayHere partial refund support and evidence, and PayHere deduction settlement.
 - [x] P14 Dedicated PayHere sandbox probe for a partial refund request and sanitized payment status evidence.
 - [x] P15 AI service status, revisioned matching weights and persisted usage queries.
@@ -156,7 +156,7 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] P17 Administrator SMTP connection readiness and staging communication checks without sending messages.
 - [x] P17 SMTP transport smoke command with test inbox receipt verified against Mailpit.
 - [x] P17 Read-only staging SMS evidence checker for contact verification, booking reminders and promotional campaign delivery.
-- [ ] P17 Hosted SMTP and SMS delivery, hosted member SMS browser checks, administrator reminder and campaign interfaces, and Figma updates. Both encrypted SMTP modes passed local relay authentication checks. [Mac preview relay setup](HOSTING.md#use-an-smtp-relay-on-the-mac-preview).
+- [ ] P17 Hosted SMTP and SMS delivery, hosted member SMS browser checks, and administrator reminder and campaign integration. Both encrypted SMTP modes passed local relay authentication checks. The admin email/SMS queues and promotional SMS campaigns passed local browser tests with matching Figma flows. [Relay setup](HOSTING.md#use-an-smtp-relay-on-the-mac-preview) · [Reminders #20](https://github.com/Nezz77/StageLink/pull/20) · [SMS campaigns #21](https://github.com/Nezz77/StageLink/pull/21).
 - [x] P18 Administrator and provider analytics from booking records and posted sandbox journals.
 - [x] P18 Stripe test and PayHere sandbox refund settlements in administrator and provider analytics, with daily totals.
 - [x] P18 Net Stripe test bank payout and platform fee analytics by UTC day and period, scoped by role and inclusive of posted reversals.
