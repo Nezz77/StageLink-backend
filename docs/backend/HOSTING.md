@@ -191,7 +191,7 @@ The preview mode reads `stagelink_vercel`, restores a temporary archive into a s
 - The public HTTPS API and the private worker passed the readiness check for build `a177d6b`.
 - A temporary renter published one equipment unit. A customer held it, retried the request successfully, and exchanged a quotation and counteroffer with the renter. The hold prevented a competing booking. Both participants could read the accepted agreement, and its artifact matched its recorded digest. A separate account was denied access.
 - The worker generated the sandbox invoice. Both participants downloaded the same uncached PDF through the HTTPS ingress. The other account was denied.
-- All 23 bundled equipment references passed the approval and repeat-approval checks. The coverage tool matched the test listing to the approved Yamaha DXR15 source. The preview had zero published equipment listings before the test, so catalog coverage remains pending.
+- All 23 bundled equipment references passed the initial approval and repeat-approval rehearsal. A later run approved the references and covered every published sample in the staging equipment storefront. [Staging coverage evidence](Equipment-Reference-Bundle.md#1-december-staging-coverage)
 - The temporary accounts, listing, booking, approved fixture references and invoice were removed. The restore drill matched the preview's table contents, sequences, constraints, indexes, triggers and routines. The scratch database was removed.
 
 The booking checks used real API requests through the Mac preview ingress with disposable participants. Browser booking and payment provider verification remain open.

@@ -52,8 +52,8 @@ const qscK2Speaker = (model: string, specSpl: string, lowFrequency: number, spec
 });
 
 export const equipmentReferenceBundle = {
-  version: '2026-11-29.1',
-  reviewedOn: '2026-11-29',
+  version: '2026-12-01.1',
+  reviewedOn: '2026-12-01',
   entries: [
     speaker('DXR15mkII', '134', '49 Hz - 20 kHz (-10 dB)', '21.8'),
     speaker('DXR12mkII', '134', '52 Hz - 20 kHz (-10 dB)', '18.6'),
@@ -91,6 +91,20 @@ export const equipmentReferenceBundle = {
       url: 'https://www.shure.com/en-US/docs/guide/SM57', title: 'Shure SM57 User Guide',
       locator: 'Specifications: Frequency Response',
       notes: 'Published weight is 0.284 kg. The listing weight field supports two decimal places.',
+    },
+    {
+      manufacturer: 'Shure', model: 'BETA 58A', specs: { specFrequency: '50 Hz - 16 kHz' },
+      url: 'https://content-files.shure.com/Pubs/BETA58A/beta58a-specification-sheet-english.pdf',
+      title: 'Shure Beta 58A Product Specifications', locator: 'Page 1, Specifications, Frequency Response',
+      notes: 'Published net weight is 0.278 kg. The listing weight field supports two decimal places.',
+    },
+    {
+      manufacturer: 'Yamaha', model: 'MG10XU',
+      specs: { specFrequency: '20 Hz - 48 kHz (+0.5/-1.0 dB, input to stereo out)', specWeight: '2.1' },
+      url: 'https://usa.yamaha.com/files/download/other_assets/2/1507032/mg10x_en_ts_a0.pdf',
+      title: 'Yamaha MG10XU, MG10X and MG10 Technical Specifications',
+      locator: 'Page 1, Frequency Response and Net Weight (MG10XU)',
+      notes: 'Frequency response is referenced to nominal output at 1 kHz with gain at minimum. Weight is in kg.',
     },
     dbrSpeaker('DBR10', '129', 55, '10.5'),
     dbrSpeaker('DBR12', '131', 52, '15.8'),
