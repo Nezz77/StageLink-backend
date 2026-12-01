@@ -1,10 +1,10 @@
 # StageLink completion backlog
 
-Updated 29 November 2026. Scope comes from the final proposal, sections 4, 5 and 7, and the [interim report](https://chatgpt.com/library?file_id=libfile_52b19e94cb7c8191abf03766b2de8ca8&account_id=personal), sections 5.11, 6.4–6.8 and 7.6.
+Updated 1 December 2026. Scope comes from the final proposal, sections 4, 5 and 7, and the [interim report](https://chatgpt.com/library?file_id=libfile_52b19e94cb7c8191abf03766b2de8ca8&account_id=personal), sections 5.11, 6.4–6.8 and 7.6.
 
 ## Completed backend work
 
-**116 of 127 backend build checklist items are complete (91.3%).** The count uses the checkboxes in [Backend build order](#backend-build-order), excluding four frontend-only entries. Each item counts once. Hosted and release gates retain their own acceptance criteria.
+**117 of 127 backend build checklist items are complete (92.1%).** The count uses the checkboxes in [Backend build order](#backend-build-order), excluding four frontend-only entries. Each item counts once. Hosted and release gates retain their own acceptance criteria.
 
 The `main` build at `b5abf9a` passed 90 Node unit tests, 44 integration tests, 21 Python tests, the PostgreSQL restore drill, contract regeneration, and both container builds. [GitHub run 46133760621](https://github.com/Nezz77/StageLink-backend/actions/runs/46133760621) · [Build history](PROGRESS.md)
 
@@ -21,7 +21,7 @@ Full PayHere sandbox arbitration refunds and audited recovery are on `main`. Rec
 
 ## Remaining work in order
 
-The customer catalog and shortlist are connected and verified locally. Their Figma screens and click-through states are available. This work advances the frontend track. The API deployment and hosted end-to-end checks remain prerequisites for release. [Frontend checkpoint](PROGRESS.md#29-november-frontend-connection).
+The protected Vercel preview connects to the Mac-hosted backend. The customer catalog and shortlist have Figma screens and click-through states. Booking chat passed its hosted WebSocket check. Further frontend integration and hosted end-to-end checks remain open. [Frontend checkpoint](PROGRESS.md#29-november-frontend-connection) · [Hosted chat evidence](PROGRESS.md#1-december-hosted-websocket-verification).
 
 | Order | Task | Completion criteria |
 | --- | --- | --- |
@@ -29,7 +29,7 @@ The customer catalog and shortlist are connected and verified locally. Their Fig
 | 2 | Hosted payment verification, P11–P16 | Verify PayHere and Stripe test callbacks, retrieval and audited recovery with merchant accounts. Confirm Stripe LKR and Connect eligibility. Verify sandbox refunds, transfers, rental deductions and arbitration settlements with the supported routes. |
 | 3 | Remaining payment implementation, P12–P16 | Establish exact provider evidence for partial PayHere refunds, then implement supported reconciliation. Complete PayHere deduction, provider payout and fee settlement and manual bank payouts. Issue production documents and report live financial totals after confirming live settlements. |
 | 4 | AI and private evidence, P15–P16 | Smoke test hosted models, evaluate ranking against representative listings and event briefs, and verify private PDF access on staging storage. |
-| 5 | Hosted communication, P10 and P17 | Verify SMTP and SMS delivery, WebSocket upgrades and reconnect through the hosted proxy. Verify member SMS enrollment, replacement, consent, opt-out and delivery history on the hosted frontend. Update the corresponding Figma flows. |
+| 5 | Hosted communication, P17 | Verify SMTP and SMS delivery. Verify member SMS enrollment, replacement, consent, opt-out and delivery history on the hosted frontend. Update the corresponding Figma flows. |
 | 6 | Frontend and release, all phases | Connect account settings, marketplace bookings, support, payments and staff operations to the API. Update their Figma flows. Run staging end-to-end, access control, accessibility, load, backup restore and rollback checks. |
 
 ## Backend build order
@@ -53,7 +53,7 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] P10 private image attachments with validated derivatives, participant-only access, and retention while referenced.
 - [x] P10 Participant-scoped Socket.IO booking chat across API replicas, including typing signals, read receipts and socket session revocation.
 - [x] P10 Staging smoke command for WebSocket upgrade, reconnect, missed-message recovery and resumed delivery.
-- [ ] P10 Verify the WebSocket upgrade and reconnect paths on the hosted proxy.
+- [x] P10 Hosted booking chat WebSocket upgrade, reconnect and missed-message recovery verified through the Mac preview ingress. [Evidence](PROGRESS.md#1-december-hosted-websocket-verification).
 - [x] P11 financial journal foundation. Balanced immutable postings, duplicate command protection, and atomic available-to-reserved fund transfers.
 - [x] P11 server-priced advance and deposit orders with participant-only status reads.
 - [x] P11 Account-scoped payment configuration capabilities, explicit sandbox and unsupported-route flags, and sanitized administrator execution settings. [Contract guide](Payment-Capabilities.md).
@@ -143,7 +143,7 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] P16 Stripe test provider arbitration payouts and associated fees, including destination repair, bank settlement and reversal accounting.
 - [x] P16 Stripe test fee settlement for awards with no provider payment, with provider evidence checks, reversal accounting, participant status and analytics.
 - [x] P16 PayHere sandbox customer arbitration refunds for full captured card-payment allocations, with reconciliation, shared reserve settlement and participant status.
-- [ ] P16 Hosted verification PDF access, hosted arbitration execution verification, partial PayHere refund reconciliation, and PayHere provider payout and fee execution.
+- [ ] P16 Hosted verification PDF access, hosted arbitration execution verification, partial PayHere refund reconciliation, and PayHere provider payout and fee execution. [Private PDF access passed on the Mac preview](PROGRESS.md#1-december-hosted-verification-pdf-check).
 - [x] P17 Maintenance-safe member SMS opt-out, transactional queue invalidation and consent audit records for number revocation.
 - [x] P17 Member web SMS preferences with backend sign-in and maintenance-safe opt-out. [Frontend PR](https://github.com/Nezz77/StageLink/pull/1).
 - [x] P17 Member web SMS enrollment, replacement, separate booking and promotional opt-ins, and contact removal. [Frontend PR](https://github.com/Nezz77/StageLink/pull/4).
