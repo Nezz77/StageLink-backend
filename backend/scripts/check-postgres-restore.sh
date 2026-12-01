@@ -38,9 +38,20 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 snapshot() {
-  psql "${connection[@]}" --dbname="$1" -XAtq -v ON_ERROR_STOP=1 <<'SQL'
+  STAGELINK_RESTORE_ARCHIVE="$workdir/archive.dump" \
+    psql "${connection[@]}" --dbname="$1" -XAtq -v ON_ERROR_STOP=1 -v capture_archive="${2:-false}" <<'SQL'
 BEGIN ISOLATION LEVEL REPEATABLE READ;
 SET LOCAL TIME ZONE 'UTC';
+
+-- Keep this transaction open while pg_dump imports its snapshot.
+\if :capture_archive
+SELECT pg_catalog.pg_export_snapshot() AS snapshot_id \gset
+\setenv STAGELINK_RESTORE_SNAPSHOT :snapshot_id
+\! pg_dump --host=/var/run/postgresql --username=stagelink --no-password --dbname="$POSTGRES_DB" --snapshot="$STAGELINK_RESTORE_SNAPSHOT" --format=custom --file="$STAGELINK_RESTORE_ARCHIVE"
+\if :SHELL_ERROR
+DO $$ BEGIN RAISE EXCEPTION 'Could not create the PostgreSQL restore archive'; END $$;
+\endif
+\endif
 
 SELECT format(
   $query$SELECT %L, count(*), md5(coalesce(string_agg(fingerprint, '' ORDER BY fingerprint), ''))
@@ -102,8 +113,7 @@ if [[ $migrations -eq 0 ]]; then
   exit 1
 fi
 
-snapshot "$source_db" > "$workdir/source.snapshot"
-pg_dump "${connection[@]}" --dbname="$source_db" --format=custom --file="$workdir/archive.dump"
+snapshot "$source_db" true > "$workdir/source.snapshot"
 createdb "${connection[@]}" --maintenance-db=postgres --template=template0 "$restore_db"
 created=true
 pg_restore "${connection[@]}" --dbname="$restore_db" --single-transaction --no-owner --no-privileges "$workdir/archive.dump"

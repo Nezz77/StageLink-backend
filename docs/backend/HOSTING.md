@@ -178,13 +178,13 @@ First run the [administrator communication check](README.md#communication-readin
 
 ## Verify the Mac-hosted preview
 
-Run the PostgreSQL restore drill from the backend repository root while the preview is idle.
+Run the PostgreSQL restore drill from the backend repository root. Choose a quiet window for the sequence checks and run it between deployments.
 
 ```sh
 docker exec -i stagelink-local-vercel-postgres-1 bash -s -- --local-preview < backend/scripts/check-postgres-restore.sh
 ```
 
-The preview mode reads `stagelink_vercel`, restores a temporary archive into a scratch database, compares the restored rows and schema, and removes both temporary copies. The default CI mode continues to select `stagelink_test`. A failed comparison can indicate that a preview write occurred during the drill. Pick an idle window and retry. Private media, encryption keys and a deployment rollback require their own recovery checks.
+The preview mode reads `stagelink_vercel`, restores a temporary archive into a scratch database, compares the restored rows and schema, and removes both temporary copies. The default CI mode uses `stagelink_test`. The dump and row checks use one exported PostgreSQL snapshot, so commits after the snapshot are excluded from both. Sequence counters can advance outside the snapshot. If a sequence differs, pause writes that advance it and repeat the drill. Private media, encryption keys and a deployment rollback require their own recovery checks. [PostgreSQL snapshot synchronization](https://www.postgresql.org/docs/17/functions-admin.html#FUNCTIONS-SNAPSHOT-SYNCHRONIZATION) · [PostgreSQL sequence behavior](https://www.postgresql.org/docs/17/transaction-iso.html)
 
 ### 1 December 2026 preview checks
 
