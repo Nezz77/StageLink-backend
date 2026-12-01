@@ -128,3 +128,43 @@ test('staging capture validates unique request keys and stops on mismatched brie
   assert.equal(calls, 1);
   assert.deepEqual(report, { captured: false, failedCase: pair.key, stage: 'create_weighted', httpStatus: 200 });
 });
+
+test('weighted-only capture scores the saved baseline without opting into a model', async () => {
+  const { semanticRequestKey: _unused, ...weightedCase } = captureCase;
+  const settings = { ...captureSettings, plan: { version: 1, mode: 'weighted', cases: [weightedCase] } };
+  let requests = 0;
+  const report = await captureRecommendationEvaluation(settings, async (url, options) => {
+    requests++;
+    const path = new URL(String(url)).pathname;
+    if (requests === 1) {
+      assert.equal(path, '/api/v1/event-posts/' + weightedCase.briefId + '/recommendations');
+      assert.equal(options?.method, 'POST');
+      assert.deepEqual(JSON.parse(String(options?.body)), {
+        expectedRevision: weightedCase.briefRevision, genres: ['Jazz'], requestKey: weightedCase.weightedRequestKey,
+        useSemantic: false,
+      });
+    } else {
+      assert.equal(path, '/api/v1/recommendations/' + pair.weighted.id);
+      assert.equal(options?.body, undefined);
+    }
+    return Response.json(pair.weighted);
+  });
+  assert.equal(requests, 2);
+  assert.ok(report.captured && 'mode' in report.evaluation);
+  assert.equal(report.evaluation.complete, true);
+  assert.deepEqual(report.evaluation.counts, { total: 1, scored: 1, excluded: 0 });
+  assert.deepEqual(report.evaluation.mean.weighted, evaluate(pair).mean.weighted);
+  assert.doesNotMatch(JSON.stringify(report), /00000000-0000-4000|staging\.session\.fixture/);
+
+  for (const [reason, items] of [
+    ['listing_revision_changed', [{ ...item(1), currentVersion: false }]],
+    ['unjudged_result', [item(99)]],
+  ] as const) {
+    const partial = await captureRecommendationEvaluation(settings, async (_url, options) =>
+      Response.json(options?.body ? pair.weighted : { ...pair.weighted, items }));
+    assert.ok(partial.captured && 'mode' in partial.evaluation);
+    assert.equal(partial.evaluation.complete, false);
+    assert.deepEqual(partial.evaluation.cases, [{ key: weightedCase.key, status: 'excluded', reason }]);
+    assert.equal(partial.evaluation.mean.weighted, null);
+  }
+});

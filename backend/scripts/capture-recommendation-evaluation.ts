@@ -1,12 +1,39 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
-import { caseKey, evaluateRecommendations, evaluationModel, judgments, recommendationRun } from './evaluate-recommendations.js';
+import {
+  caseKey, evaluateRecommendations, evaluateWeightedRecommendations, evaluationModel, judgments, recommendationRun,
+} from './evaluate-recommendations.js';
 
 const httpsOrigin = z.url({ protocol: /^https$/ }).refine(raw => {
   const { origin } = new URL(raw);
   return raw === origin || raw === origin + '/';
 }).transform(raw => new URL(raw).origin);
 const uuid = z.uuid().transform(value => value.toLowerCase());
+const weightedCase = z.object({
+  key: caseKey,
+  briefId: uuid,
+  briefRevision: z.number().int().positive().max(2_147_483_647),
+  genres: z.array(z.string().trim().min(1).max(40)).max(10).optional(),
+  weightedRequestKey: uuid,
+  judgments,
+}).strict();
+const pairedCase = weightedCase.extend({ semanticRequestKey: uuid });
+const pairedPlan = z.object({
+  version: z.literal(1),
+  expectedModel: evaluationModel,
+  cases: z.array(pairedCase).min(1).max(5).refine(cases => {
+    const requestKeys = cases.flatMap(item => [item.weightedRequestKey, item.semanticRequestKey]);
+    return new Set(cases.map(item => item.key)).size === cases.length && new Set(requestKeys).size === requestKeys.length;
+  }, 'Use distinct case keys and request keys.'),
+}).strict();
+const weightedPlan = z.object({
+  version: z.literal(1),
+  mode: z.literal('weighted'),
+  cases: z.array(weightedCase).min(1).max(5).refine(cases =>
+    new Set(cases.map(item => item.key)).size === cases.length &&
+    new Set(cases.map(item => item.weightedRequestKey)).size === cases.length,
+  'Use distinct case keys and request keys.'),
+}).strict();
 const settings = z.object({
   origin: httpsOrigin,
   webOrigin: httpsOrigin,
@@ -14,22 +41,7 @@ const settings = z.object({
     accessToken: z.string().max(2048).regex(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/),
     csrfToken: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
   }).strict(),
-  plan: z.object({
-    version: z.literal(1),
-    expectedModel: evaluationModel,
-    cases: z.array(z.object({
-      key: caseKey,
-      briefId: uuid,
-      briefRevision: z.number().int().positive().max(2_147_483_647),
-      genres: z.array(z.string().trim().min(1).max(40)).max(10).optional(),
-      weightedRequestKey: uuid,
-      semanticRequestKey: uuid,
-      judgments,
-    }).strict()).min(1).max(5).refine(cases => {
-      const requestKeys = cases.flatMap(item => [item.weightedRequestKey, item.semanticRequestKey]);
-      return new Set(cases.map(item => item.key)).size === cases.length && new Set(requestKeys).size === requestKeys.length;
-    }, 'Use distinct case keys and request keys.'),
-  }).strict(),
+  plan: z.union([pairedPlan, weightedPlan]),
 });
 
 export async function captureRecommendationEvaluation(raw: unknown, send = fetch) {
@@ -67,25 +79,35 @@ export async function captureRecommendationEvaluation(raw: unknown, send = fetch
         body: JSON.stringify({ ...command, requestKey: item.weightedRequestKey, useSemantic: false }),
       });
       if (baseline.method !== 'weighted_catalog_v1') throw new Error('WEIGHTED_RECOMMENDATION_REQUIRED');
-      stage = 'create_semantic';
-      const hybrid = await request(path, {
-        method: 'POST', headers: commandHeaders,
-        body: JSON.stringify({ ...command, requestKey: item.semanticRequestKey, useSemantic: true }),
-      });
+      let hybrid: z.infer<typeof recommendationRun> | undefined;
+      if ('semanticRequestKey' in item) {
+        stage = 'create_semantic';
+        hybrid = await request(path, {
+          method: 'POST', headers: commandHeaders,
+          body: JSON.stringify({ ...command, requestKey: item.semanticRequestKey, useSemantic: true }),
+        });
+      }
       stage = 'read_weighted';
       const weighted = await request('/api/v1/recommendations/' + baseline.id, { headers: authorization });
       if (weighted.id !== baseline.id || weighted.method !== 'weighted_catalog_v1') throw new Error('RECOMMENDATION_RUN_MISMATCH');
-      stage = 'read_semantic';
-      const semantic = await request('/api/v1/recommendations/' + hybrid.id, { headers: authorization });
-      if (semantic.id !== hybrid.id) throw new Error('RECOMMENDATION_RUN_MISMATCH');
-      cases.push({ key: item.key, judgments: item.judgments, weighted, semantic });
+      const captured = { key: item.key, judgments: item.judgments, weighted };
+      if (hybrid) {
+        stage = 'read_semantic';
+        const semantic = await request('/api/v1/recommendations/' + hybrid.id, { headers: authorization });
+        if (semantic.id !== hybrid.id) throw new Error('RECOMMENDATION_RUN_MISMATCH');
+        cases.push({ ...captured, semantic });
+      } else {
+        cases.push(captured);
+      }
     } catch {
       return { captured: false as const, failedCase: item.key, stage, httpStatus };
     }
   }
   return {
     captured: true as const,
-    evaluation: evaluateRecommendations({ version: 1, expectedModel: config.plan.expectedModel, cases }),
+    evaluation: 'mode' in config.plan
+      ? evaluateWeightedRecommendations({ version: 1, mode: config.plan.mode, cases })
+      : evaluateRecommendations({ version: 1, expectedModel: config.plan.expectedModel, cases }),
   };
 }
 

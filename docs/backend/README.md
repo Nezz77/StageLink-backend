@@ -364,6 +364,10 @@ The API applies the same budget, publication, provider approval and calendar che
 
 Semantic calls are limited to five per customer per 24 hours and `AI_SEMANTIC_DAILY_LIMIT` across customers (default 20). The feature defaults to off. The deterministic `semantic-ranking.test.ts` evaluation compares reciprocal ranks on three labeled synthetic briefs. Representative catalog evaluation and a live model smoke test remain part of staging verification.
 
+### Weighted ranking evaluation
+
+Use `recommendations:capture` with a plan containing `version: 1` and `mode: "weighted"` to evaluate the weighted ranker without an embedding model. Include the case's `weightedRequestKey` and relevance judgments using the case format below. Omit `expectedModel` and `semanticRequestKey`. The command captures and rereads only weighted results, then reports top-three reciprocal rank, nDCG and judged recall. It excludes cases with stale or unjudged results.
+
 ### Paired ranking evaluation
 
 For each staging brief, capture one weighted run and one run with `useSemantic: true`. Use separate request keys and keep the brief revision, requested genres, published catalog and matching weights fixed. Save both responses from `GET /api/v1/recommendations/:id`. Label results before inspecting how the two rankers ordered them.

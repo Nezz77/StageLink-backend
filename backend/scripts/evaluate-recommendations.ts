@@ -18,14 +18,21 @@ export const caseKey = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/);
 export const judgments = z.array(z.object({ gigId: uuid, relevance: z.number().int().min(0).max(3) }).strict()).min(1).max(500)
   .refine(rows => new Set(rows.map(row => row.gigId)).size === rows.length && rows.some(row => row.relevance > 0));
 export const evaluationModel = z.enum(['text-embedding-3-small', 'text-embedding-3-large']);
-const scenario = z.object({
+const weightedScenario = z.object({
   key: caseKey, judgments,
   weighted: recommendationRun.extend({ method: z.literal('weighted_catalog_v1') }),
-  semantic: recommendationRun,
 }).strict();
+const scenario = weightedScenario.extend({
+  semantic: recommendationRun,
+});
 const manifest = z.object({
   version: z.literal(1), expectedModel: evaluationModel,
   cases: z.array(scenario).min(1).max(500).refine(cases => new Set(cases.map(row => row.key)).size === cases.length),
+}).strict();
+const weightedManifest = z.object({
+  version: z.literal(1),
+  mode: z.literal('weighted'),
+  cases: z.array(weightedScenario).min(1).max(500).refine(cases => new Set(cases.map(row => row.key)).size === cases.length),
 }).strict();
 
 type Scenario = z.infer<typeof scenario>;
@@ -106,6 +113,28 @@ export function evaluateRecommendations(raw: unknown) {
       unchanged: compared.filter(row => row.ndcgChange === 'unchanged').length,
     },
     mean: { weighted: mean(compared.map(row => row.weighted)), semantic: mean(compared.map(row => row.semantic)) },
+    cases: results,
+  };
+}
+
+export function evaluateWeightedRecommendations(raw: unknown) {
+  const { cases } = weightedManifest.parse(raw);
+  const results = cases.map(({ key, judgments, weighted }) => {
+    const labels = new Map(judgments.map(row => [row.gigId, row.relevance]));
+    if (weighted.items.some(row => !row.currentVersion)) {
+      return { key, status: 'excluded' as const, reason: 'listing_revision_changed' };
+    }
+    if (weighted.items.some(row => !labels.has(row.gigId))) {
+      return { key, status: 'excluded' as const, reason: 'unjudged_result' };
+    }
+    return { key, status: 'scored' as const, weighted: metrics(weighted.items, labels) };
+  });
+  const scored = results.filter(row => row.status === 'scored');
+  return {
+    mode: 'weighted' as const,
+    complete: scored.length === cases.length,
+    counts: { total: cases.length, scored: scored.length, excluded: cases.length - scored.length },
+    mean: { weighted: mean(scored.map(row => row.weighted)) },
     cases: results,
   };
 }
