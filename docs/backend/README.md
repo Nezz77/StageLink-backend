@@ -101,6 +101,14 @@ A synthetic customer signed in on the preview build. The candidate accepted the 
 
 The test used local storage, synthetic data and the same keys throughout. It covered rollback between builds with a shared migration version. Production storage, key recovery and rollback across schema changes need separate verification. The test containers, volumes and archive were removed after validation.
 
+### Local catalog load and booking contention
+
+On 1 December 2026, build `a90bd85` ran two API replicas against isolated PostgreSQL and Redis containers. The catalog contained 48 synthetic equipment listings under a storefront approved through the normal API. Both replicas served 160 browse, search and category-filter requests at eight concurrent requests. All returned HTTP 200. Median response time was 5.2 ms, p95 was 10.5 ms, and the slowest response took 18.0 ms.
+
+Twelve customer sessions attempted to hold the same last equipment unit at once. One request returned HTTP 200 and the other eleven returned HTTP 409 with `RESERVATION_UNAVAILABLE`. Retrying the successful request on the other replica returned the same booking. PostgreSQL held one reservation, and the availability route reported one reserved unit and zero available units.
+
+These timings cover direct requests on a private Docker network with synthetic data. The run establishes local behavior for that workload. Hosted capacity and latency still need verification. The scratch containers, database volume and network were removed after the run.
+
 ## Controlled administrator creation
 
 There is no public administrator signup or default password. With database configuration loaded, an operator can create a new administrator using the compiled CLI. Pipe a 12–128 character password from a protected source, such as an approved password manager's stdout, into:
