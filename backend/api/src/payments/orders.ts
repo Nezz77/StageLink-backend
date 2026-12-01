@@ -1,14 +1,16 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiParam, ApiTags, type SchemaObject } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { z } from 'zod';
 import type { PaymentOrder, Prisma } from '../../../generated/prisma/client.js';
 import { databaseNow } from '../../../shared/database-clock.js';
+import { checkoutAccountReason, checkoutGatewayCapabilities } from '../../../shared/payments/capabilities.js';
 import type { AuthService, Identity } from '../auth/service.js';
 import { PublicError } from '../auth/errors.js';
-import { agreementAmounts, lockBooking, paidAdvance, paymentBlocked } from '../bookings/lifecycle.js';
+import { agreementAmounts, checkoutExpiry, lockBooking, paidAdvance, paymentBlocked } from '../bookings/lifecycle.js';
 import { member } from '../bookings/requests.js';
 import { ProfileService } from '../profiles/service.js';
+import { stripeCheckoutDeadline, stripeCheckoutLifetimeMs } from './checkout-timing.js';
 
 export const uuid = z.string().uuid();
 const purpose = z.enum(['advance', 'balance', 'deposit']);
@@ -19,6 +21,19 @@ const order = z.object({
   status: z.enum(['open', 'pending', 'failed', 'cancelled', 'paid', 'review']), createdAt: z.iso.datetime(),
 });
 const page = z.object({ items: z.array(order) });
+const gateway = z.enum(['stripe', 'payhere']);
+const checkoutReason = z.enum([
+  ...checkoutAccountReason.options, 'CHECKOUT_NOT_ELIGIBLE', 'CHECKOUT_GATEWAY_SELECTED',
+  'CHECKOUT_EXPIRED', 'INSUFFICIENT_CHECKOUT_TIME',
+]);
+const checkoutOptions = z.object({
+  checkedAt: z.iso.datetime(),
+  selectedGateway: gateway.nullable(),
+  gateways: z.array(z.object({
+    gateway, available: z.boolean(), attemptExpiresAt: z.iso.datetime().nullable(),
+    unavailableReasons: z.array(checkoutReason),
+  })),
+});
 export const schema = (value: z.ZodType) => z.toJSONSchema(value, { target: 'openapi-3.0' }) as SchemaObject;
 
 export function parse<T>(type: z.ZodType<T>, value: unknown): T {
@@ -127,6 +142,48 @@ export function makePaymentOrdersController(auth: AuthService) {
       const { user } = await access.identity(req);
       const { booking: _booking, ...record } = await readOrder(db, parse(uuid, id), user.id);
       return presentOrder(record);
+    }
+
+    @Get('payment-orders/:id/checkout-options')
+    @Header('Cache-Control', 'private, no-store')
+    @ApiParam({ name: 'id', format: 'uuid' })
+    @ApiOkResponse({ schema: schema(checkoutOptions) })
+    async getCheckoutOptions(@Req() req: Request, @Param('id') id: string) {
+      const { user } = await access.identity(req);
+      const orderId = parse(uuid, id);
+      const capabilities = checkoutGatewayCapabilities(auth.config, {
+        customerMembership: user.roles.includes('customer'), emailVerified: Boolean(user.emailVerifiedAt),
+      });
+      return db.$transaction(async tx => {
+        const record = await tx.paymentOrder.findFirst({
+          where: { id: orderId, booking: { customerId: user.id } },
+          include: {
+            booking: { select: { id: true, agreedAt: true, startsAt: true } },
+            stripeAttempt: { select: { expiresAt: true } },
+            payhereAttempt: { select: { expiresAt: true } },
+          },
+        });
+        if (!record) throw new PublicError(404, 'PAYMENT_ORDER_NOT_FOUND', 'This payment order is unavailable.');
+        const now = await databaseNow(tx);
+        const deadline = ['open', 'pending'].includes(record.status)
+          ? await checkoutExpiry(tx, record.booking, record.purpose, now, stripeCheckoutLifetimeMs) : null;
+        const attempts = { stripe: record.stripeAttempt, payhere: record.payhereAttempt };
+        const selected = capabilities.filter(({ gateway }) => attempts[gateway]);
+        return {
+          checkedAt: now.toISOString(),
+          selectedGateway: selected.length === 1 ? selected[0]!.gateway : null,
+          gateways: capabilities.map(({ gateway, unavailableReasons }) => {
+            const reasons: z.infer<typeof checkoutReason>[] = [...unavailableReasons];
+            const attempt = attempts[gateway];
+            const otherAttempt = attempts[gateway === 'stripe' ? 'payhere' : 'stripe'];
+            if (otherAttempt) reasons.push('CHECKOUT_GATEWAY_SELECTED');
+            if (!deadline) reasons.push('CHECKOUT_NOT_ELIGIBLE');
+            else if (attempt && attempt.expiresAt <= now) reasons.push('CHECKOUT_EXPIRED');
+            else if (!attempt && gateway === 'stripe' && !stripeCheckoutDeadline(deadline, now)) reasons.push('INSUFFICIENT_CHECKOUT_TIME');
+            return { gateway, available: reasons.length === 0, attemptExpiresAt: attempt?.expiresAt.toISOString() ?? null, unavailableReasons: reasons };
+          }),
+        };
+      }, { isolationLevel: 'RepeatableRead' });
     }
   }
   return PaymentOrdersController;

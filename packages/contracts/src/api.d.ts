@@ -3269,6 +3269,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/payment-orders/{id}/checkout-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PaymentOrdersController_getCheckoutOptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/payments/capabilities": {
         parameters: {
             query?: never;
@@ -20355,6 +20371,40 @@ export interface operations {
                         status: "open" | "pending" | "failed" | "cancelled" | "paid" | "review";
                         /** Format: date-time */
                         createdAt: string;
+                    };
+                };
+            };
+        };
+    };
+    PaymentOrdersController_getCheckoutOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: date-time */
+                        checkedAt: string;
+                        /** @enum {string|null} */
+                        selectedGateway: "stripe" | "payhere" | null;
+                        gateways: {
+                            /** @enum {string} */
+                            gateway: "stripe" | "payhere";
+                            available: boolean;
+                            /** Format: date-time */
+                            attemptExpiresAt: string | null;
+                            unavailableReasons: ("GATEWAY_NOT_CONFIGURED" | "EMAIL_VERIFICATION_REQUIRED" | "CUSTOMER_MEMBERSHIP_REQUIRED" | "CHECKOUT_NOT_ELIGIBLE" | "CHECKOUT_GATEWAY_SELECTED" | "CHECKOUT_EXPIRED" | "INSUFFICIENT_CHECKOUT_TIME")[];
+                        }[];
                     };
                 };
             };

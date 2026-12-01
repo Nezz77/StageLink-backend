@@ -51013,6 +51013,109 @@
         ]
       }
     },
+    "/api/v1/payment-orders/{id}/checkout-options": {
+      "get": {
+        "operationId": "PaymentOrdersController_getCheckoutOptions",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "checkedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "selectedGateway": {
+                      "nullable": true,
+                      "type": "string",
+                      "enum": [
+                        "stripe",
+                        "payhere"
+                      ]
+                    },
+                    "gateways": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "gateway": {
+                            "type": "string",
+                            "enum": [
+                              "stripe",
+                              "payhere"
+                            ]
+                          },
+                          "available": {
+                            "type": "boolean"
+                          },
+                          "attemptExpiresAt": {
+                            "nullable": true,
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          "unavailableReasons": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "GATEWAY_NOT_CONFIGURED",
+                                "EMAIL_VERIFICATION_REQUIRED",
+                                "CUSTOMER_MEMBERSHIP_REQUIRED",
+                                "CHECKOUT_NOT_ELIGIBLE",
+                                "CHECKOUT_GATEWAY_SELECTED",
+                                "CHECKOUT_EXPIRED",
+                                "INSUFFICIENT_CHECKOUT_TIME"
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "gateway",
+                          "available",
+                          "attemptExpiresAt",
+                          "unavailableReasons"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "checkedAt",
+                    "selectedGateway",
+                    "gateways"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Payment orders"
+        ]
+      }
+    },
     "/api/v1/payments/capabilities": {
       "get": {
         "operationId": "PaymentCapabilitiesController_read",
