@@ -159,6 +159,12 @@ Deploy the API and worker first, run the migrations, and confirm the API and wor
 
 Keep provider webhook URLs pointed at the configured backend endpoints. Run the existing hosted WebSocket smoke check separately for booking and support chat. Successful REST routing verifies the account and catalog connection.
 
+### Forward client addresses for rate limits
+
+On a deployment with a known reverse-proxy chain, set `TRUSTED_PROXY_IPS` to the comma-separated IP addresses of the forwarding proxies you control. Configure the ingress to replace client-supplied `X-Forwarded-For`, `X-Forwarded-Host` and `X-Forwarded-Proto` with values it has verified. Expose the API through that proxy and verify the client address from the deployed route. An empty setting uses the socket peer for rate limiting.
+
+For the Mac tunnel and Vercel setup, verify the forwarding behavior at both services and Caddy before filling this setting. Changes to a proxy address require updating the list and recreating the API. [Express proxy configuration](https://expressjs.com/en/guide/behind-proxies/)
+
 ## Use an SMTP relay on the Mac preview
 
 The regular local Compose setup delivers email to Mailpit. To test delivery through an SMTP provider, append `backend/infra/compose.smtp-relay.yml` to the Compose file list in the Mac preview runbook. Add `SMTP_HOST`, `SMTP_FROM`, `SMTP_USER` and `SMTP_PASSWORD` to the preview environment file. Use a dedicated staging sender and recipient inboxes you control.
