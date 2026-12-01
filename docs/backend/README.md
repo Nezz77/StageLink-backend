@@ -71,7 +71,7 @@ The HTTP tests listen on a temporary loopback port.
 
 Account email verification, email changes and password recovery use PostgreSQL time for code issuance, expiry and consumption. The mail worker uses that clock for leases, retry delays and delivery timestamps. Expired or exhausted mail jobs release their lease and discard their sealed payload.
 
-The integration script and CI run a PostgreSQL backup and restore drill after the suites finish. The drill archives the migrated test database, restores it in one transaction into a fresh database, and compares table row counts and checksums, sequence state, constraints and indexes. It removes the temporary database and archive on exit. To repeat it with the test stack idle, run from the repository root:
+The integration script and CI run a PostgreSQL backup and restore drill after the suites finish. The drill uses one exported snapshot for the archive and source row checks. It restores the archive in one transaction into a fresh database and compares table row counts and checksums, sequence state, constraints, indexes, triggers and routines. It removes the temporary database and archive on exit. Repeat it from the repository root between migrations, preferably while sequence activity is idle.
 
 ```sh
 docker compose -f infra/compose.test.yml exec -T postgres bash -s < backend/scripts/check-postgres-restore.sh
