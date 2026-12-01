@@ -4,7 +4,7 @@ Backend changes go through feature branches and pull requests into `main` in [Ne
 
 ## Current status
 
-On 28 November 2026, **116 of 127 backend build checklist items were complete (91.3%)**. The verified `main` build at `b5abf9a` passed 90 Node unit tests, 44 integration tests, 21 Python tests, the PostgreSQL restore drill, contract validation, and both container builds. Hosted provider checks, remaining frontend integration, and release sign-off are open. [GitHub build](https://github.com/Nezz77/StageLink-backend/actions/runs/46133760621) · [Completion checklist](docs/backend/StageLink-Completion-Backlog.md)
+As of 1 December 2026, **117 of 127 backend build checklist items are complete (92.1%)**. Booking chat passed WebSocket and reconnect checks through the hosted preview ingress. The verified `main` build at `b5abf9a` passed 90 Node unit tests, 44 integration tests, 21 Python tests, the PostgreSQL restore drill, contract validation, and both container builds. Hosted provider checks, remaining frontend integration, and release sign-off are open. [GitHub build](https://github.com/Nezz77/StageLink-backend/actions/runs/46133760621) · [Completion checklist](docs/backend/StageLink-Completion-Backlog.md)
 
 StageLink uses a layered architecture. The core is a modular NestJS REST API, with a separate BullMQ worker process and an internal FastAPI service. Prisma connects the Node services to PostgreSQL, Redis backs the queue and rate limiting, and an S3 adapter stores media. The private FastAPI service exposes health checks and supports opt-in model previews, artist writing suggestions and public gig embeddings.
 

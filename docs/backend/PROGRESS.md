@@ -1,6 +1,12 @@
 # StageLink backend checkpoint
 
-Updated 30 November 2026 against `main` in [Nezz77/StageLink-backend](https://github.com/Nezz77/StageLink-backend). The [completion backlog](StageLink-Completion-Backlog.md) tracks **116 of 127 backend checklist items complete (91.3%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+Updated 1 December 2026 against `main` in [Nezz77/StageLink-backend](https://github.com/Nezz77/StageLink-backend). The [completion backlog](StageLink-Completion-Backlog.md) tracks **117 of 127 backend checklist items complete (92.1%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+
+## 1 December hosted WebSocket verification
+
+The Mac-hosted preview at `a177d6b` passed all seven booking chat checks through the public Cloudflare HTTPS tunnel and Caddy. Two authenticated booking participants connected by WebSocket, joined the booking, and received the first message signal. One participant disconnected while the other sent a message. After reconnecting and rejoining, the returning participant retrieved the missed message over the authenticated history endpoint and received the next live signal.
+
+The test used the preview's configured Vercel origin and the backend ingress directly. The temporary users, booking and messages were removed after the run. Browser integration for booking chat remains open. [Smoke command](../../backend/scripts/chat-websocket-smoke.ts).
 
 ## 30 November backend build
 
