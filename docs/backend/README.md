@@ -99,7 +99,11 @@ On 1 December 2026, the API and worker ran the preview build at `a177d6b`, upgra
 
 A synthetic customer signed in on the preview build. The candidate accepted the existing session, saved a profile edit, and processed an uploaded private image. The restored preview build read the edit and served the same image with that session. A second rehearsal archived a stopped local S3Mock volume and restored it into a fresh scratch volume. The restored original upload and processed image matched their pre-backup SHA-256 checksums.
 
-The test used local storage, synthetic data and the same keys throughout. It covered rollback between builds with a shared migration version. Production storage, key recovery and rollback across schema changes need separate verification. The test containers, volumes and archive were removed after validation.
+The test used local storage, synthetic data and the same keys throughout. It covered rollback between builds with a shared migration version. The test containers, volumes and archive were removed after validation.
+
+A separate rehearsal upgraded `bae02d5` to `e5b8af5` across migration `20261129020000_event_brief_matching_radius`. The old API and worker returned 503 from readiness on the migrated database, and the old worker left a pending outbox event unprocessed. The new build passed readiness, processed the event, and read and wrote event briefs, including the new matching radius.
+
+Restoring the pre-upgrade archive to a fresh test database with fresh Redis brought the old API and worker back to readiness with the expected build fingerprint. The restored API accepted the original test session and updated the original event brief. The restored worker processed the pending event once in the restored database. A brief created after the archive was absent as expected. The rehearsal used synthetic data. In a hosted recovery, reconcile provider activity since the backup before resuming external delivery because a restored queue can contain work that already ran. Production storage, key recovery and that reconciliation remain open.
 
 ### Local catalog load and booking contention
 

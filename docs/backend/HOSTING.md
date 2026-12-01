@@ -40,6 +40,8 @@ docker compose --env-file infra/.env.hosted -f infra/compose.backend.yml -f infr
 
 The database and Redis remain on the private container network. Caddy exposes only the API. Check the API's public `/api/v1/health/ready`, worker readiness, email delivery, and private storage before connecting Vercel. Run the hosted WebSocket check from the frontend address after deployment.
 
+Caddy checks API readiness every 10 seconds and removes an unready API from routing after a failed check. With one API configured, requests return HTTP 503 until it passes another check. Stop incoming traffic and drain the API and worker before applying or restoring migrations. The periodic check can take one interval plus its timeout to detect an outage. Use the [release readiness check](README.md#check-readiness-after-deployment-or-rollback) before reopening traffic. [Caddy active health checks](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#active-health-checks)
+
 ## Your stack needs
 
 | Service | Used for |

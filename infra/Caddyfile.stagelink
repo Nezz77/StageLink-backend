@@ -1,6 +1,10 @@
 {$STAGELINK_API_HOST} {
 	handle /api/v1/* {
-		reverse_proxy api:4000
+		reverse_proxy api:4000 {
+			health_uri /api/v1/health/ready
+			health_interval 10s
+			health_timeout 4s
+		}
 	}
 
 	handle {
