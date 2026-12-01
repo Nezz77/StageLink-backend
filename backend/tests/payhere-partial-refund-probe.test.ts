@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test, type TestContext } from 'node:test';
 import { payHerePartialRefundProbeConfig, runPayHerePartialRefundProbe } from '../scripts/payhere-partial-refund-probe.js';
 
 const env = {
@@ -11,6 +14,12 @@ const env = {
   STAGELINK_PROBE_PAYHERE_REFUND_MINOR: '10050',
 };
 const config = payHerePartialRefundProbeConfig(env);
+
+async function probeState(t: TestContext) {
+  const stateDir = await mkdtemp(join(tmpdir(), 'stagelink-payhere-probe-'));
+  t.after(() => rm(stateDir, { recursive: true, force: true }));
+  return { ...config, stateDir };
+}
 
 function fixture(options: { payment?: Record<string, unknown>; scope?: string; submissionLost?: boolean } = {}) {
   const calls: string[] = [];
@@ -51,26 +60,67 @@ test('PayHere probe observes a sandbox card test payment and reports field names
   assert.doesNotMatch(JSON.stringify(report), /Private|Masked|test-bearer|test-app-secret|538015026987/);
 });
 
-test('PayHere probe submits the exact partial amount for the matching captured sandbox card once', async () => {
+test('PayHere probe submits the exact partial amount for the matching captured sandbox card once', async t => {
   for (const submissionLost of [false, true]) {
+    const settings = await probeState(t);
     const { calls, send } = fixture({ submissionLost });
-    const report = await runPayHerePartialRefundProbe(config, 'submit', send);
+    const report = await runPayHerePartialRefundProbe(settings, 'submit', send);
     assert.equal(report.passed, !submissionLost);
     assert.deepEqual(report.submission, submissionLost
       ? { status: 'uncertain', providerRefundId: null }
       : { status: 'pending', providerRefundId: '560034010257' });
     assert.deepEqual(calls, ['POST /merchant/v1/oauth/token', 'GET /merchant/v1/payment/search', 'POST /merchant/v1/payment/refund']);
+
+    const retry = await runPayHerePartialRefundProbe({ ...settings, refundMinor: 11000 }, 'submit', send);
+    assert.equal(retry.passed, false);
+    assert.ok('submissionBlocked' in retry);
+    assert.equal(retry.submissionBlocked, 'previous_attempt');
+    assert.equal(retry.submission, null);
+    assert.equal(calls.filter(call => call.endsWith('/payment/refund')).length, 1);
+    const observed = await runPayHerePartialRefundProbe(settings, 'observe', send);
+    assert.equal(observed.passed, true);
+    assert.equal(calls.filter(call => call.endsWith('/payment/refund')).length, 1);
   }
 });
 
-test('PayHere probe rejects an ineligible capture, unexpected payment or non-sandbox token before submitting', async () => {
+test('concurrent PayHere probes reserve one local submission for the payment', async t => {
+  const settings = await probeState(t);
+  const { calls, send } = fixture();
+  const results = await Promise.all([
+    runPayHerePartialRefundProbe(settings, 'submit', send),
+    runPayHerePartialRefundProbe(settings, 'submit', send),
+  ]);
+  assert.equal(results.filter(result => result.passed).length, 1);
+  assert.equal(results.filter(result => 'submissionBlocked' in result &&
+    result.submissionBlocked === 'previous_attempt').length, 1);
+  assert.equal(calls.filter(call => call.endsWith('/payment/refund')).length, 1);
+  const markers = await readdir(settings.stateDir);
+  assert.equal(markers.length, 1);
+  assert.match(markers[0]!, /^[a-f0-9]{64}\.attempt$/);
+  const marker = await readFile(join(settings.stateDir, markers[0]!), 'utf8');
+  assert.match(marker, /^[a-f0-9-]{36}\n$/);
+  assert.doesNotMatch(marker, /test-app-secret|538015026987/);
+});
+
+test('PayHere probe requires a saved submission marker before sending a refund', async t => {
+  const settings = await probeState(t);
+  const file = join(settings.stateDir, 'not-a-directory');
+  await writeFile(file, '');
+  const { calls, send } = fixture();
+  await assert.rejects(runPayHerePartialRefundProbe({ ...settings, stateDir: file }, 'submit', send));
+  assert.ok(!calls.some(call => call.endsWith('/payment/refund')));
+});
+
+test('PayHere probe rejects an ineligible capture, unexpected payment or non-sandbox token before submitting', async t => {
+  const settings = await probeState(t);
   for (const options of [
     { payment: { payment_id: '12345' } }, { payment: { amount: '700.00' } }, { payment: { status: 'REFUNDED' } },
     { payment: { payment_method: { method: 'ezcash' } } }, { scope: 'LIVE' },
   ]) {
     const { calls, send } = fixture(options);
-    assert.equal((await runPayHerePartialRefundProbe(config, 'submit', send)).passed, false);
+    assert.equal((await runPayHerePartialRefundProbe(settings, 'submit', send)).passed, false);
     assert.ok(!calls.some(call => call.endsWith('/payment/refund')));
   }
+  assert.deepEqual(await readdir(settings.stateDir), []);
   assert.throws(() => payHerePartialRefundProbeConfig({ ...env, STAGELINK_PROBE_PAYHERE_REFUND_MINOR: '50000' }));
 });
