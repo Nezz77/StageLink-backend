@@ -69,3 +69,43 @@ test('equipment coverage rejects duplicate identity reviews and a non-advancing 
     return Response.json({ items: [], nextCursor: null });
   }), /published equipment page did not advance/);
 });
+
+test('equipment coverage hints require one exact full label and preserve manual review', async () => {
+  const report = await runEquipmentReferenceCoverage(config, [
+    confirmed(6, 'CHAUVET DJ', 'Intimidator Spot 160'), confirmed(8, 'Shure', 'SM58'),
+  ], async input => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/rentals')) return Response.json({
+      items: [
+        rental(1, ' YAMAHA  dxr15 '), rental(2, 'QSC K10.2'), rental(3, 'Shure SM57'),
+        rental(4, 'Example Audio X2'), rental(5, 'Yamaha DXR15mk3'),
+        rental(6, 'CHAUVET DJ Intimidator Spot 160 ILS', 2),
+        rental(7, 'Yamaha DXR15 for rental'), rental(8, 'Yamaha DXR15'), rental(9, 'DXR15'),
+      ],
+      nextCursor: null,
+    });
+    return Response.json({
+      items: [
+        reference(101, 'Yamaha', 'DXR15', retiredAt), reference(102, 'yamaha', 'dxr15'),
+        reference(103, 'Shure', 'SM57', retiredAt), reference(104, 'Example Audio', 'X2'),
+        reference(105, 'Example', 'Audio X2'), reference(106, 'Shure', 'SM58'),
+      ],
+      nextCursor: null,
+    });
+  });
+  assert.deepEqual(report.counts, { covered: 1, retired: 0, needs_source: 0, needs_review: 7, listing_changed: 1 });
+  assert.deepEqual(report.referenceGaps, []);
+  assert.deepEqual(report.listings.filter(row => 'reviewHint' in row).map(row => ({
+    id: row.id, version: row.version, status: row.status, identity: row.identity, hint: row.reviewHint,
+  })), [
+    { id: id(1), version: 1, status: 'needs_review', identity: null,
+      hint: { manufacturer: 'Yamaha', model: 'DXR15', referenceStatus: 'covered', inBundle: true } },
+    { id: id(2), version: 1, status: 'needs_review', identity: null,
+      hint: { manufacturer: 'QSC', model: 'K10.2', referenceStatus: 'needs_source', inBundle: true } },
+    { id: id(3), version: 1, status: 'needs_review', identity: null,
+      hint: { manufacturer: 'Shure', model: 'SM57', referenceStatus: 'retired', inBundle: true } },
+    { id: id(6), version: 2, status: 'listing_changed', identity: null,
+      hint: { manufacturer: 'CHAUVET DJ', model: 'Intimidator Spot 160 ILS', referenceStatus: 'needs_source', inBundle: true } },
+  ]);
+  assert.deepEqual(report.listings.find(row => row.id === id(8))?.identity, { manufacturer: 'Shure', model: 'SM58' });
+});

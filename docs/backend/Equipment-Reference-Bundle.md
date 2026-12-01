@@ -63,6 +63,8 @@ Confirm the manufacturer and exact model against the rental inventory. Save the 
 
 The command matches reviewed identities using the same exact manufacturer and model normalization as equipment lookup. Listings with no confirmed identity need review. A different published version requires a fresh review. The report counts approved, retired and missing reference coverage and ranks uncovered models by the number of affected listings. The `inBundle` field indicates a reviewed model in the bundled reference set. The command uses read-only API requests and leaves approval to the administrator.
 
+On an unreviewed or changed listing, `reviewHint` gives a candidate when the whole published title matches one exact manufacturer and model from the approved-source records or the bundle. The hint shows the source status and bundle membership. Confirm the hardware and the displayed listing version before adding it to the reviewed file. Hints keep their original review status and leave coverage totals unchanged.
+
 ## Validation
 
 The integration scenario exercises administrator access, verification, Origin and CSRF checks, stale digests, invalid selections, atomic conflicts, retirement preservation and concurrent approval. It checks all bundle models and confirms separate references for the original and mkII DXR15 and DXS15. Retiring the DXR15mkII reference leaves the original available. An unreviewed DXS15 mk3 returns an unknown match.
