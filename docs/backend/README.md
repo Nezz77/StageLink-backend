@@ -156,16 +156,19 @@ Run `npm run build` from `backend/`, then run `npm run --silent payments:smoke` 
 | Setting | Value |
 | --- | --- |
 | `STAGELINK_SMOKE_ORIGIN` | HTTPS origin of the staging API, such as `https://staging-api.example.com` |
+| `STAGELINK_SMOKE_GATEWAY` | `both` (default), `stripe` or `payhere` |
 | `STAGELINK_SMOKE_STRIPE_ORDER_ID` | ID of a paid Stripe test order with a recorded capture |
 | `STAGELINK_SMOKE_PAYHERE_ORDER_ID` | ID of a paid PayHere sandbox order with a recorded capture |
-| `STAGELINK_SMOKE_STRIPE_ACCOUNT_ID` | Candidate Stripe test connected account ID |
+| `STAGELINK_SMOKE_STRIPE_ACCOUNT_ID` | Stripe test connected account ID, required for `both` and optional for `stripe` |
 | `STAGELINK_SMOKE_RECOVERY_ORDER_ID` | Optional ID of a separate sandbox order with an audited capture recovery |
 | `STAGELINK_SMOKE_PAYHERE_REFUND_EXECUTION_ID` | Optional ID of a PayHere sandbox full refund execution with a recorded recovery |
 | `STAGELINK_SMOKE_PAYHERE_REFUND_AMOUNT_MINOR` | Expected positive integer refund amount in minor LKR units, required with the refund execution ID |
 | `STAGELINK_SMOKE_STRIPE_PAYOUT_ORDER_ID` | Optional StageLink payout order ID with a recorded Stripe test bank settlement |
 | `STAGELINK_SMOKE_STRIPE_BANK_PAYOUT_ID` | Stripe bank payout ID beginning with `po_`, required with the StageLink payout order ID |
 
-The command reads API readiness, checks both payment orders against fresh provider evidence, and reports the Stripe platform and connected account capabilities relevant to LKR. It reports available LKR balance as a boolean. The optional checkout recovery fixture verifies a recorded capture recovery with a journal.
+The command reads API readiness and reconciles the orders for the selected gateways against fresh provider evidence. Use `stripe` or `payhere` with that provider's paid order when setting up the sandboxes separately. Stripe checkout can be checked before Connect onboarding. Supply a connected account ID to also check Stripe LKR and Connect capabilities. The combined mode requires that evidence and both orders.
+
+Connect checks report available LKR balance as a boolean. The optional checkout recovery fixture verifies a recorded capture recovery and journal for the selected gateway. In combined mode the recovery may be from either provider.
 
 The optional PayHere refund fixture checks the recorded recovery against the expected execution and amount. The Stripe bank payout fixture compares fresh paid payout evidence with the stored settlement for the same transfer and balance transaction. A missing or reversed journal needs review. Prepare the sandbox transactions and recoveries in staging before running these checks. The command makes GET requests only and reports sanitized results without credentials, IDs, amounts or response bodies. Any requested check that fails or needs review produces a nonzero exit status.
 

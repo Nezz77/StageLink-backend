@@ -10,9 +10,10 @@ const httpsOrigin = z.url({ protocol: /^https$/ }).refine(raw => {
 });
 const settings = z.object({
   STAGELINK_SMOKE_ORIGIN: httpsOrigin,
-  STAGELINK_SMOKE_STRIPE_ORDER_ID: z.uuid(),
-  STAGELINK_SMOKE_PAYHERE_ORDER_ID: z.uuid(),
-  STAGELINK_SMOKE_STRIPE_ACCOUNT_ID: stripeAccountId,
+  STAGELINK_SMOKE_GATEWAY: z.enum(['both', 'stripe', 'payhere']).default('both'),
+  STAGELINK_SMOKE_STRIPE_ORDER_ID: z.uuid().optional(),
+  STAGELINK_SMOKE_PAYHERE_ORDER_ID: z.uuid().optional(),
+  STAGELINK_SMOKE_STRIPE_ACCOUNT_ID: stripeAccountId.optional(),
   STAGELINK_SMOKE_RECOVERY_ORDER_ID: z.uuid().optional(),
   STAGELINK_SMOKE_PAYHERE_REFUND_EXECUTION_ID: z.uuid().optional(),
   STAGELINK_SMOKE_PAYHERE_REFUND_AMOUNT_MINOR: z.string().regex(/^[1-9][0-9]{0,9}$/)
@@ -63,27 +64,39 @@ export function paymentSmokeConfig(env: NodeJS.ProcessEnv, token: string) {
   const access = bearer.safeParse(token.trim());
   if (!access.success) throw new SmokeConfigError('Supply a StageLink administrator access token through stdin.');
   const {
-    STAGELINK_SMOKE_ORIGIN: origin, STAGELINK_SMOKE_STRIPE_ORDER_ID: stripeOrder,
-    STAGELINK_SMOKE_PAYHERE_ORDER_ID: payHereOrder, STAGELINK_SMOKE_STRIPE_ACCOUNT_ID: connectedAccountId,
+    STAGELINK_SMOKE_ORIGIN: origin, STAGELINK_SMOKE_GATEWAY: gateway,
+    STAGELINK_SMOKE_STRIPE_ORDER_ID: configuredStripeOrder, STAGELINK_SMOKE_PAYHERE_ORDER_ID: configuredPayHereOrder,
+    STAGELINK_SMOKE_STRIPE_ACCOUNT_ID: configuredAccount,
     STAGELINK_SMOKE_RECOVERY_ORDER_ID: recoveryOrder,
     STAGELINK_SMOKE_PAYHERE_REFUND_EXECUTION_ID: refundExecutionId, STAGELINK_SMOKE_PAYHERE_REFUND_AMOUNT_MINOR: refundAmount,
     STAGELINK_SMOKE_STRIPE_PAYOUT_ORDER_ID: payoutOrderId, STAGELINK_SMOKE_STRIPE_BANK_PAYOUT_ID: bankPayoutId,
   } = result.data;
-  const orderIds = [stripeOrder, payHereOrder, ...(recoveryOrder ? [recoveryOrder] : [])].map(id => id.toLowerCase());
+  const stripeOrder = gateway !== 'payhere' ? configuredStripeOrder?.toLowerCase() : undefined;
+  const payHereOrder = gateway !== 'stripe' ? configuredPayHereOrder?.toLowerCase() : undefined;
+  const connectedAccountId = gateway !== 'payhere' ? configuredAccount : undefined;
+  const missing: string[] = [];
+  if (gateway !== 'payhere' && !stripeOrder) missing.push('STAGELINK_SMOKE_STRIPE_ORDER_ID');
+  if (gateway !== 'stripe' && !payHereOrder) missing.push('STAGELINK_SMOKE_PAYHERE_ORDER_ID');
+  if (gateway === 'both' && !connectedAccountId) missing.push('STAGELINK_SMOKE_STRIPE_ACCOUNT_ID');
+  if (missing.length) throw new SmokeConfigError('Check payment smoke settings: ' + missing.join(', '));
+
+  const orderIds = [stripeOrder, payHereOrder, recoveryOrder?.toLowerCase()].filter(id => id !== undefined);
   if (new Set(orderIds).size !== orderIds.length) {
     throw new SmokeConfigError('Use distinct sandbox orders for the checkout and recovery fixtures.');
   }
-  if (Boolean(refundExecutionId) !== Boolean(refundAmount)) {
+  if (gateway !== 'stripe' && Boolean(refundExecutionId) !== Boolean(refundAmount)) {
     throw new SmokeConfigError('Supply both the PayHere refund execution ID and the expected refund amount in minor units.');
   }
-  if (Boolean(payoutOrderId) !== Boolean(bankPayoutId)) {
+  if (gateway !== 'payhere' && Boolean(payoutOrderId) !== Boolean(bankPayoutId)) {
     throw new SmokeConfigError('Supply both the StageLink payout order ID and the Stripe bank payout ID.');
   }
   return {
-    origin: new URL(origin).origin, token: access.data, connectedAccountId,
-    stripeOrder: stripeOrder.toLowerCase(), payHereOrder: payHereOrder.toLowerCase(), recoveryOrder: recoveryOrder?.toLowerCase(),
-    payHereRefund: refundExecutionId && refundAmount ? { executionId: refundExecutionId.toLowerCase(), amountMinor: refundAmount } : undefined,
-    stripeBankPayout: payoutOrderId && bankPayoutId ? { payoutOrderId: payoutOrderId.toLowerCase(), bankPayoutId } : undefined,
+    origin: new URL(origin).origin, token: access.data, gateway, connectedAccountId,
+    stripeOrder, payHereOrder, recoveryOrder: recoveryOrder?.toLowerCase(),
+    payHereRefund: gateway !== 'stripe' && refundExecutionId && refundAmount
+      ? { executionId: refundExecutionId.toLowerCase(), amountMinor: refundAmount } : undefined,
+    stripeBankPayout: gateway !== 'payhere' && payoutOrderId && bankPayoutId
+      ? { payoutOrderId: payoutOrderId.toLowerCase(), bankPayoutId } : undefined,
   };
 }
 
@@ -122,13 +135,13 @@ export async function runPaymentSmoke(config: ReturnType<typeof paymentSmokeConf
     } };
   }
 
-  async function checkStripe(): Promise<Check> {
+  async function checkStripe(accountId: string): Promise<Check> {
     const check = 'stripe_lkr_and_connect_evidence';
-    const query = new URLSearchParams({ connectedAccountId: config.connectedAccountId });
+    const query = new URLSearchParams({ connectedAccountId: accountId });
     const result = await read('admin/payments/stripe-capabilities?' + query, stripeCapabilities.extend({ checkedAt: z.iso.datetime() }));
     if ('failure' in result) return unavailable(check, result);
     const { status, platform, connectedAccount } = result.value;
-    const matchesAccount = connectedAccount?.id === config.connectedAccountId;
+    const matchesAccount = connectedAccount?.id === accountId;
     const evidence = {
       providerStatus: status,
       matchesAccount,
@@ -152,7 +165,8 @@ export async function runPaymentSmoke(config: ReturnType<typeof paymentSmokeConf
     const check = 'checkout_capture_recovery_audit';
     const result = await read(`admin/payment-orders/${orderId}/reconciliation/recoveries`, recoveries);
     if ('failure' in result) return unavailable(check, result);
-    const recorded = result.value.items.some(row => row.orderId === orderId && row.outcome === 'captured' && row.journalId !== null);
+    const recorded = result.value.items.some(row => row.orderId === orderId && row.outcome === 'captured' && row.journalId !== null &&
+      (config.gateway === 'both' || row.gateway === config.gateway));
     return { check, status: recorded ? 'pass' : 'review', evidence: { recorded } };
   }
 
@@ -195,9 +209,11 @@ export async function runPaymentSmoke(config: ReturnType<typeof paymentSmokeConf
 
   const readiness = await read('health/ready', ready, false);
   if ('failure' in readiness) return { passed: false, checks: [unavailable('api_readiness', readiness)] };
-  const { payHereRefund, stripeBankPayout } = config;
+  const { stripeOrder, payHereOrder, connectedAccountId, payHereRefund, stripeBankPayout } = config;
   const checks: Check[] = [{ check: 'api_readiness', status: 'pass' }, ...await Promise.all([
-    checkOrder('stripe', config.stripeOrder), checkOrder('payhere', config.payHereOrder), checkStripe(),
+    ...(stripeOrder ? [checkOrder('stripe', stripeOrder)] : []),
+    ...(payHereOrder ? [checkOrder('payhere', payHereOrder)] : []),
+    ...(connectedAccountId ? [checkStripe(connectedAccountId)] : []),
     ...(config.recoveryOrder ? [checkRecovery(config.recoveryOrder)] : []),
     ...(payHereRefund ? [checkPayHereRefund(payHereRefund.executionId, payHereRefund.amountMinor)] : []),
     ...(stripeBankPayout ? [checkBankPayout(stripeBankPayout.payoutOrderId, stripeBankPayout.bankPayoutId)] : []),

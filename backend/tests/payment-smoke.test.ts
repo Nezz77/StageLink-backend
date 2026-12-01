@@ -11,6 +11,8 @@ const env = {
 };
 const token = 'test.admin.signature';
 const config = paymentSmokeConfig(env, token);
+const stripeOrder = env.STAGELINK_SMOKE_STRIPE_ORDER_ID;
+const payHereOrder = env.STAGELINK_SMOKE_PAYHERE_ORDER_ID;
 const checkedAt = '2026-11-20T16:30:00.000Z';
 const readiness = { status: 'ready', dependencies: { postgres: 'up', redis: 'up' }, schemaVersion: 'fixture-migration' };
 const order = (orderId: string, gateway: 'stripe' | 'payhere') => ({
@@ -47,9 +49,9 @@ test('payment smoke confirms matching fixtures and returns only selected evidenc
       orderId: config.recoveryOrder, gateway: 'payhere', outcome: 'captured', observedAt: checkedAt,
       journalId: '18ff5d5f-33d8-42a1-8a10-ee254c8c0f01', reason: 'private operator reason',
     }] });
-    if (url.pathname.includes(config.stripeOrder)) return Response.json(order(config.stripeOrder, 'stripe'));
-    assert.ok(url.pathname.includes(config.payHereOrder));
-    return Response.json(order(config.payHereOrder, 'payhere'));
+    if (url.pathname.includes(stripeOrder)) return Response.json(order(stripeOrder, 'stripe'));
+    assert.ok(url.pathname.includes(payHereOrder));
+    return Response.json(order(payHereOrder, 'payhere'));
   });
   assert.equal(paths.length, 5);
   assert.equal(paths[0], '/api/v1/health/ready');
@@ -66,7 +68,7 @@ test('payment smoke flags mismatched orders, missing country evidence and invali
       ...capabilities, connectedAccount: { ...capabilities.connectedAccount, destinationCountryListed: null },
     });
     if (pathname.endsWith('/recoveries')) return Response.json({ error: 'withheld response body' });
-    if (pathname.includes(config.stripeOrder)) return Response.json(order(config.stripeOrder, 'payhere'));
+    if (pathname.includes(stripeOrder)) return Response.json(order(stripeOrder, 'payhere'));
     return Response.json({ code: 'withheld provider response' }, { status: 403 });
   });
   assert.equal(report.passed, false);
@@ -87,7 +89,7 @@ test('a failed readiness request stops before sending credentials', async () => 
   assert.deepEqual(report, { passed: false, checks: [{ check: 'api_readiness', status: 'unavailable', failure: 'request_failed' }] });
   assert.throws(() => paymentSmokeConfig({ ...env, STAGELINK_SMOKE_ORIGIN: 'http://staging.example.test' }, token), /STAGELINK_SMOKE_ORIGIN/);
   assert.throws(() => paymentSmokeConfig({ ...env, STAGELINK_SMOKE_ORIGIN: 'https://user@staging.example.test' }, token), /STAGELINK_SMOKE_ORIGIN/);
-  assert.throws(() => paymentSmokeConfig({ ...env, STAGELINK_SMOKE_PAYHERE_ORDER_ID: config.stripeOrder }, token), /distinct sandbox orders/);
+  assert.throws(() => paymentSmokeConfig({ ...env, STAGELINK_SMOKE_PAYHERE_ORDER_ID: stripeOrder }, token), /distinct sandbox orders/);
 });
 
 const settlementEnv = {
@@ -143,9 +145,9 @@ function settlementFixture(
       sequence.push('journal');
       return Response.json({ settlements: [stored] });
     }
-    if (pathname.includes(config.stripeOrder)) return Response.json(order(config.stripeOrder, 'stripe'));
-    assert.ok(pathname.includes(config.payHereOrder));
-    return Response.json(order(config.payHereOrder, 'payhere'));
+    if (pathname.includes(stripeOrder)) return Response.json(order(stripeOrder, 'stripe'));
+    assert.ok(pathname.includes(payHereOrder));
+    return Response.json(order(payHereOrder, 'payhere'));
   };
 }
 
@@ -191,4 +193,51 @@ test('optional settlement fixtures must include both fields and an exact integer
     /bank payout ID/);
   assert.throws(() => paymentSmokeConfig({ ...settlementEnv, STAGELINK_SMOKE_PAYHERE_REFUND_AMOUNT_MINOR: '100.50' }, token),
     /STAGELINK_SMOKE_PAYHERE_REFUND_AMOUNT_MINOR/);
+});
+
+test('a selected provider checkout can be checked without the other merchant or a Stripe Connect fixture', async () => {
+  for (const [gateway, setting, id] of [
+    ['stripe', 'STAGELINK_SMOKE_STRIPE_ORDER_ID', stripeOrder],
+    ['payhere', 'STAGELINK_SMOKE_PAYHERE_ORDER_ID', payHereOrder],
+  ] as const) {
+    const scopedEnv = { STAGELINK_SMOKE_ORIGIN: env.STAGELINK_SMOKE_ORIGIN, STAGELINK_SMOKE_GATEWAY: gateway };
+    assert.throws(() => paymentSmokeConfig(scopedEnv, token), new RegExp(setting));
+    const scope = paymentSmokeConfig({ ...scopedEnv, [setting]: id }, token);
+    const requested: string[] = [];
+    const report = await runPaymentSmoke(scope, async (input, init) => {
+      const path = new URL(String(input)).pathname;
+      requested.push(path);
+      assert.equal(init?.method, 'GET');
+      if (path.endsWith('/health/ready')) return Response.json(readiness);
+      assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer ' + token);
+      return Response.json(order(id, gateway));
+    });
+    assert.deepEqual(requested, ['/api/v1/health/ready', '/api/v1/admin/payment-orders/' + id + '/reconciliation']);
+    assert.equal(report.passed, true);
+    assert.deepEqual(report.checks.map(check => check.check), ['api_readiness', gateway + '_capture_reconciliation']);
+  }
+  assert.throws(() => paymentSmokeConfig({ ...env, STAGELINK_SMOKE_STRIPE_ACCOUNT_ID: undefined }, token),
+    /STAGELINK_SMOKE_STRIPE_ACCOUNT_ID/);
+});
+
+test('a PayHere-only check requires the recovery evidence to belong to PayHere', async () => {
+  const scope = paymentSmokeConfig({ ...settlementEnv, STAGELINK_SMOKE_GATEWAY: 'payhere' }, token);
+  for (const gateway of ['stripe', 'payhere']) {
+    const requested: string[] = [];
+    const report = await runPaymentSmoke(scope, async input => {
+      const path = new URL(String(input)).pathname;
+      requested.push(path);
+      if (path.endsWith('/health/ready')) return Response.json(readiness);
+      if (path.endsWith('/recoveries')) return Response.json({ items: [{
+        orderId: scope.recoveryOrder, gateway, outcome: 'captured', observedAt: checkedAt, journalId,
+      }] });
+      if (path.endsWith('/recovery')) return Response.json({ recovery: refundAudit });
+      if (path.endsWith(payHereOrder + '/reconciliation')) return Response.json(order(payHereOrder, 'payhere'));
+      return new Response(null, { status: 404 });
+    });
+    assert.equal(report.passed, gateway === 'payhere');
+    assert.equal(requested.length, 4);
+    assert.ok(requested.every(path => !path.includes('/stripe-')));
+    assert.deepEqual(report.checks.map(check => check.status), ['pass', 'pass', gateway === 'payhere' ? 'pass' : 'review', 'pass']);
+  }
 });
