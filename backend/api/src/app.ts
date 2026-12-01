@@ -4,7 +4,7 @@ import type { ArgumentsHost, INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { ApiOkResponse, ApiProperty, ApiResponse, DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { randomUUID } from 'node:crypto';
-import type { Request, Response, NextFunction } from 'express';
+import type { Application, Request, Response, NextFunction } from 'express';
 import type { Config } from '../../shared/config.js';
 import { closeResources, readiness, resources, type Resources } from '../../shared/resources.js';
 import { log } from '../../shared/log.js';
@@ -128,7 +128,9 @@ export async function createApp(config: Config, dependencies: Resources = resour
     async onApplicationShutdown() { mediaStore.close(); await closeResources(dependencies); }
   }
   const app = await NestFactory.create(AppModule, { logger: false, rawBody: true });
-  app.getHttpAdapter().getInstance().disable('x-powered-by');
+  const http: Application = app.getHttpAdapter().getInstance();
+  http.set('trust proxy', config.TRUSTED_PROXY_IPS.length ? config.TRUSTED_PROXY_IPS : false);
+  http.disable('x-powered-by');
   app.setGlobalPrefix('api/v1');
   app.enableCors({ origin: config.WEB_ORIGIN, credentials: true, exposedHeaders: ['Content-Disposition', 'X-Request-ID'] });
   app.use((req: Request, res: Response, next: NextFunction) => {

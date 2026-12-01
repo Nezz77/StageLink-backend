@@ -36,6 +36,9 @@ const schema = z.object({
   DATABASE_URL: networkUrl(['postgresql:', 'postgres:']),
   REDIS_URL: networkUrl(['redis:', 'rediss:']),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+  TRUSTED_PROXY_IPS: z.string().default('')
+    .transform(value => value.trim() ? value.split(',').map(address => address.trim()) : [])
+    .pipe(z.array(z.union([z.ipv4(), z.ipv6()]))),
   AI_SERVICE_ORIGIN: optionalSetting(z.url().refine(value => {
     try {
       const url = new URL(value);

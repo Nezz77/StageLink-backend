@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import type { Request, Response } from 'express';
+import { createApp } from '../api/src/app.js';
 import { readConfig } from '../shared/config.js';
 import { MediaStore } from '../shared/media-store.js';
 const valid = { AUTH_JWT_SECRET: '01'.repeat(32), AUTH_MAIL_KEY: '02'.repeat(32), PAYOUT_DATA_KEY: '03'.repeat(32), DATABASE_URL: 'postgresql://user:secret@localhost/db', REDIS_URL: 'redis://localhost:6379' };
@@ -31,6 +33,43 @@ test('Stripe requires paired test-mode configuration', () => {
   assert.equal(readConfig({ ...valid, ...stripe }).STRIPE_TEST_SECRET_KEY, stripe.STRIPE_TEST_SECRET_KEY);
   assert.throws(() => readConfig({ ...valid, ...stripe, STRIPE_TEST_SECRET_KEY: 'sk_live_fixture' }));
   assert.throws(() => readConfig({ ...valid, STRIPE_TEST_SECRET_KEY: 'sk_test_fixture' }));
+});
+
+test('reverse proxy configuration accepts only exact IP addresses', () => {
+  assert.deepEqual(readConfig(valid).TRUSTED_PROXY_IPS, []);
+  assert.deepEqual(readConfig({ ...valid, TRUSTED_PROXY_IPS: ' 192.0.2.1, 2001:db8::1 ' }).TRUSTED_PROXY_IPS,
+    ['192.0.2.1', '2001:db8::1']);
+  for (const value of ['true', '1', 'loopback', 'localhost', '192.0.2.0/24', '127.0.0.1,']) {
+    assert.throws(() => readConfig({ ...valid, TRUSTED_PROXY_IPS: value }), /TRUSTED_PROXY_IPS/);
+  }
+});
+
+test('the API uses forwarded client addresses only along its configured proxy chain', async () => {
+  const chain = '203.0.113.8, 192.0.2.7';
+  for (const [setting, expected] of [
+    ['', '127.0.0.1'],
+    ['127.0.0.2', '127.0.0.1'],
+    ['127.0.0.1', '192.0.2.7'],
+    ['127.0.0.1,192.0.2.7', '203.0.113.8'],
+  ]) {
+    const config = readConfig({ ...valid, NODE_ENV: 'test', TRUSTED_PROXY_IPS: setting });
+    const { app } = await createApp(config);
+    try {
+      app.getHttpAdapter().getInstance().get('/client-address-fixture', (req: Request, res: Response) =>
+        res.json({ address: req.ip }));
+      await app.listen(0, '127.0.0.1');
+      const url = (await app.getUrl()) + '/client-address-fixture';
+      const request = (headers?: HeadersInit) => fetch(url, { headers, signal: AbortSignal.timeout(3000) });
+      const direct = await request();
+      assert.equal(direct.status, 200);
+      assert.deepEqual(await direct.json(), { address: '127.0.0.1' });
+      const throughProxy = await request({ 'X-Forwarded-For': chain });
+      assert.equal(throughProxy.status, 200);
+      assert.deepEqual(await throughProxy.json(), { address: expected });
+    } finally {
+      await app.close();
+    }
+  }
 });
 
 test('production storage supports private R2 without changing the AWS encryption request', async () => {
