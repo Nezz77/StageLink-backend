@@ -1,14 +1,22 @@
 import { z } from 'zod';
 import { BUILD_FINGERPRINT, MIGRATION } from '../generated/migration-version.js';
+import { aiHealth } from '../shared/ai-health.js';
 
 const serviceOrigin = z.url({ protocol: /^https?$/ }).refine(raw => {
   const { origin } = new URL(raw);
   return raw === origin || raw === origin + '/';
 }).transform(raw => new URL(raw).origin);
+const aiCapability = z.enum(['prompt-preview', 'listing-embeddings']);
+type AiCapability = z.infer<typeof aiCapability>;
 const settings = z.object({
   STAGELINK_RELEASE_API_ORIGIN: serviceOrigin,
   STAGELINK_RELEASE_WORKER_ORIGIN: serviceOrigin,
-});
+  STAGELINK_RELEASE_AI_ORIGIN: serviceOrigin.optional(),
+  STAGELINK_RELEASE_AI_CAPABILITIES: z.string()
+    .transform(raw => [...new Set(raw.split(',').map(value => value.trim()))])
+    .pipe(z.array(aiCapability)).optional(),
+}).refine(config => !config.STAGELINK_RELEASE_AI_CAPABILITIES || config.STAGELINK_RELEASE_AI_ORIGIN,
+  { path: ['STAGELINK_RELEASE_AI_ORIGIN'] });
 const readiness = z.object({
   status: z.literal('ready'),
   dependencies: z.object({ postgres: z.literal('up'), redis: z.literal('up') }),
@@ -25,16 +33,23 @@ export function releaseReadinessConfig(env: NodeJS.ProcessEnv) {
     const fields = [...new Set(result.error.issues.map(issue => String(issue.path[0])))];
     throw new ReleaseConfigError('Check release readiness origins: ' + fields.join(', '));
   }
-  return { apiOrigin: result.data.STAGELINK_RELEASE_API_ORIGIN, workerOrigin: result.data.STAGELINK_RELEASE_WORKER_ORIGIN };
+  return {
+    apiOrigin: result.data.STAGELINK_RELEASE_API_ORIGIN,
+    workerOrigin: result.data.STAGELINK_RELEASE_WORKER_ORIGIN,
+    aiOrigin: result.data.STAGELINK_RELEASE_AI_ORIGIN,
+    requiredAiCapabilities: result.data.STAGELINK_RELEASE_AI_CAPABILITIES ?? [],
+  };
 }
 
-type Check = { service: 'api' | 'worker' } & (
+type Service = 'api' | 'worker' | 'ai';
+type Check = { service: Service } & (
   { passed: true; httpStatus: 200 } |
-  { passed: false; reason: 'request_failed' | 'not_ready' | 'invalid_health_response' | 'schema_mismatch' | 'build_mismatch'; httpStatus?: number }
+  { passed: false; reason: 'request_failed' | 'not_ready' | 'invalid_health_response' | 'schema_mismatch' | 'build_mismatch'; httpStatus?: number } |
+  { passed: false; reason: 'missing_ai_capabilities'; httpStatus: 200; missingCapabilities: AiCapability[] }
 );
 
 export async function checkReleaseReadiness(config: ReturnType<typeof releaseReadinessConfig>, send = fetch) {
-  async function check(service: 'api' | 'worker', path: string, schema: z.ZodType<z.infer<typeof readiness>>, origin: string): Promise<Check> {
+  async function check(service: Service, path: string, origin: string): Promise<Check> {
     let response: Response;
     try {
       response = await send(new URL(path, origin), {
@@ -47,16 +62,25 @@ export async function checkReleaseReadiness(config: ReturnType<typeof releaseRea
       return { service, passed: false, httpStatus: response.status, reason: 'not_ready' };
     }
     try {
-      const health = schema.parse(await response.json());
-      if (health.schemaVersion !== MIGRATION) return { service, passed: false, httpStatus: 200, reason: 'schema_mismatch' };
-      if (health.buildFingerprint !== BUILD_FINGERPRINT) return { service, passed: false, httpStatus: 200, reason: 'build_mismatch' };
+      const body: unknown = await response.json();
+      if (service === 'ai') {
+        const { capabilities } = aiHealth.parse(body);
+        const missingCapabilities = config.requiredAiCapabilities.filter(capability => !capabilities.includes(capability));
+        if (missingCapabilities.length) return { service, passed: false, reason: 'missing_ai_capabilities', httpStatus: 200, missingCapabilities };
+      } else {
+        const health = (service === 'worker' ? workerReadiness : readiness).parse(body);
+        if (health.schemaVersion !== MIGRATION) return { service, passed: false, httpStatus: 200, reason: 'schema_mismatch' };
+        if (health.buildFingerprint !== BUILD_FINGERPRINT) return { service, passed: false, httpStatus: 200, reason: 'build_mismatch' };
+      }
       return { service, passed: true, httpStatus: 200 };
     } catch { return { service, passed: false, httpStatus: 200, reason: 'invalid_health_response' }; }
   }
-  const checks = await Promise.all([
-    check('api', '/api/v1/health/ready', readiness, config.apiOrigin),
-    check('worker', '/health/ready', workerReadiness, config.workerOrigin),
-  ]);
+  const pending = [
+    check('api', '/api/v1/health/ready', config.apiOrigin),
+    check('worker', '/health/ready', config.workerOrigin),
+  ];
+  if (config.aiOrigin) pending.push(check('ai', '/health/ready', config.aiOrigin));
+  const checks = await Promise.all(pending);
   return { passed: checks.every(row => row.passed), expectedSchemaVersion: MIGRATION, expectedBuildFingerprint: BUILD_FINGERPRINT, checks };
 }
 

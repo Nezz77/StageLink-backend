@@ -85,6 +85,8 @@ Run the check from the built backend release you expect to be serving. Set `STAG
 
 The check requires both readiness endpoints to report PostgreSQL and Redis available, the worker dispatcher to be active, and both schema versions to match the migration bundled with this build. Both services must also report its build fingerprint, a SHA-256 digest of the Node backend source, migrations and dependency metadata. A different or missing fingerprint returns `build_mismatch` even when the database schema matches. After a rollback, run the check from the restored release against its API and worker. The check exits nonzero when either service fails and makes no changes to the database.
 
+To include FastAPI, set `STAGELINK_RELEASE_AI_ORIGIN` to its private origin, for example `http://ai:8000` from the Compose network. The check accepts a healthy service with model features disabled. For a release that needs those features, set `STAGELINK_RELEASE_AI_CAPABILITIES` to `prompt-preview`, `listing-embeddings`, or both separated by a comma. Missing features cause a nonzero exit and are named in the report. The check reads FastAPI health without calling a model. Use `ai:smoke` separately to verify the configured provider and usage recording.
+
 Generated contracts are `contracts/openapi.json` → `packages/contracts/src/api.d.ts`. Regenerate and commit both after endpoint changes; CI rejects drift. Never edit an applied migration.
 
 The build embeds the latest bundled Prisma migration in the API and worker. Their readiness endpoints return 503 if PostgreSQL has a different latest completed migration or an unfinished migration entry. Rolled-back entries are ignored. The normal local API and worker start commands regenerate the expected version from the checkout.
