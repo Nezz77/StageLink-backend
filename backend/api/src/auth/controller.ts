@@ -19,7 +19,7 @@ const authResponse = { type: 'object' as const, required: ['accessToken', 'expir
 const body = (properties: Record<string, any>) => ({ schema: { type: 'object' as const, required: Object.keys(properties), additionalProperties: false, properties } });
 export function makeAuthController(auth: AuthService) {
   const cookieName = auth.config.NODE_ENV === 'production' ? '__Host-stagelink_refresh' : 'stagelink_refresh';
-  const cookieOptions = { httpOnly: true, secure: auth.config.NODE_ENV === 'production', sameSite: 'strict' as const, path: '/' };
+  const cookieOptions = { httpOnly: true, secure: new URL(auth.config.WEB_ORIGIN).protocol === 'https:', sameSite: 'strict' as const, path: '/' };
   const cookie = (req: Request) => (req.headers.cookie ?? '').split(';').map(value => value.trim()).find(value => value.startsWith(cookieName + '='))?.slice(cookieName.length + 1);
   const csrf = (req: Request) => req.get('X-CSRF-Token');
   const ip = (req: Request) => req.ip ?? req.socket.remoteAddress ?? 'unknown';

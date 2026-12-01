@@ -8,7 +8,7 @@ import { readConfig } from '../shared/config.js';
 import { resources } from '../shared/resources.js';
 import { createMailer, deliverAuthMail } from '../shared/auth-mail.js';
 import { databaseNow } from '../shared/database-clock.js';
-import { digest, opaqueToken, seal } from '../api/src/auth/security.js';
+import { digest, hashPassword, opaqueToken, seal } from '../api/src/auth/security.js';
 import { serverClock } from './fixtures/server-clock.js';
 const config = readConfig({ ...process.env, AUTH_RATE_PREFIX: 'auth-test-' + randomUUID() });
 if (config.NODE_ENV !== 'test' || !new URL(config.DATABASE_URL).pathname.endsWith('_test') || !process.env.MAILPIT_API_URL) {
@@ -16,6 +16,61 @@ if (config.NODE_ENV !== 'test' || !new URL(config.DATABASE_URL).pathname.endsWit
 }
 const mailBase = process.env.MAILPIT_API_URL;
 async function pause() { await new Promise(resolve => setTimeout(resolve, 100)); }
+
+test('refresh cookie security follows the frontend scheme through sign-in, refresh and sign-out', async () => {
+  for (const [webOrigin, secure] of [['http://localhost:3000', false], ['https://preview.stagelink.test', true]] as const) {
+    const preview = { ...config, WEB_ORIGIN: webOrigin, AUTH_RATE_PREFIX: 'cookie-test-' + randomUUID() };
+    const deps = resources(preview);
+    const { app } = await createApp(preview, deps);
+    let userId: string | undefined;
+    try {
+      const email = randomUUID() + '@stagelink.test';
+      const password = 'Temporary cookie fixture password 12!';
+      const user = await deps.db.authUser.create({ data: {
+        email, passwordHash: await hashPassword(password), roles: ['customer'],
+        displayName: 'Cookie fixture', emailVerifiedAt: new Date(),
+      } });
+      userId = user.id;
+      await app.listen(0, '127.0.0.1');
+      const base = (await app.getUrl()) + '/api/v1/auth/';
+      function post(path: string, body: object, headers: Record<string, string> = {}) {
+        return fetch(base + path, {
+          method: 'POST', headers: { Origin: webOrigin, 'Content-Type': 'application/json', ...headers },
+          body: JSON.stringify(body), signal: AbortSignal.timeout(5000),
+        });
+      }
+      function refreshCookie(response: Response) {
+        const headers = response.headers.getSetCookie();
+        assert.equal(headers.length, 1);
+        const [credential, ...attributes] = headers[0]!.split('; ');
+        assert.match(credential!, /^stagelink_refresh=/);
+        assert.ok(attributes.includes('HttpOnly'));
+        assert.ok(attributes.includes('SameSite=Strict'));
+        assert.ok(attributes.includes('Path=/'));
+        assert.equal(attributes.includes('Secure'), secure, webOrigin);
+        return credential!;
+      }
+      const login = await post('login', { email, password });
+      assert.equal(login.status, 200);
+      const signedIn = refreshCookie(login);
+      const rotated = await post('refresh', {}, { Cookie: signedIn, 'X-CSRF-Token': (await login.json()).csrfToken });
+      assert.equal(rotated.status, 200);
+      const refreshed = refreshCookie(rotated);
+      assert.notEqual(refreshed, signedIn);
+      const logout = await post('logout', {}, { Cookie: refreshed, 'X-CSRF-Token': (await rotated.json()).csrfToken });
+      assert.equal(logout.status, 204);
+      assert.equal(refreshCookie(logout), 'stagelink_refresh=');
+      assert.equal((await fetch(base + 'csrf', { headers: { Cookie: refreshed } })).status, 401);
+    } finally {
+      try {
+        if (userId) await deps.db.authUser.delete({ where: { id: userId } });
+      } finally {
+        await app.close();
+      }
+    }
+  }
+});
+
 test('two accounts, role guards, cookie rotation/replay, real SMTP recovery and revocation', { timeout: 90000 }, async () => {
   const deps = resources(config), transport = createMailer(config);
   const { app } = await createApp(config, deps);
