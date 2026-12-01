@@ -5397,7 +5397,7 @@
                   },
                   "models": {
                     "minItems": 1,
-                    "maxItems": 23,
+                    "maxItems": 25,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -5419,6 +5419,8 @@
                         "Intimidator Spot 160",
                         "SM58",
                         "SM57",
+                        "BETA 58A",
+                        "MG10XU",
                         "DBR10",
                         "DBR12",
                         "DBR15",

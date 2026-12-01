@@ -1,6 +1,10 @@
 # StageLink backend checkpoint
 
-Updated 1 December 2026 against `main` in [Nezz77/StageLink-backend](https://github.com/Nezz77/StageLink-backend). The [completion backlog](StageLink-Completion-Backlog.md) tracks **117 of 127 backend checklist items complete (92.1%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+Updated 1 December 2026 against `main` in [Nezz77/StageLink-backend](https://github.com/Nezz77/StageLink-backend). The [completion backlog](StageLink-Completion-Backlog.md) tracks **118 of 127 backend checklist items complete (92.9%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+
+## 1 December staging equipment reference coverage
+
+The Mac preview at `736254e` approved all 23 existing bundle entries. A staging storefront published eight labeled equipment samples with zero bookable stock. The coverage report found two missing exact models. After approving the Yamaha MG10XU and Shure BETA 58A sources, it reported eight covered listings and zero gaps. All eight renter lookups returned manufacturer citations. The expanded bundle passed the local API and PostgreSQL integration test. [Staging coverage evidence](Equipment-Reference-Bundle.md#1-december-staging-coverage)
 
 ## 1 December database migration rollback rehearsal
 

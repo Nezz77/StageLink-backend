@@ -4,7 +4,7 @@ Updated 1 December 2026. Scope comes from the final proposal, sections 4, 5 and 
 
 ## Completed backend work
 
-**117 of 127 backend build checklist items are complete (92.1%).** The count uses the checkboxes in [Backend build order](#backend-build-order), excluding four frontend-only entries. Each item counts once. Hosted and release gates retain their own acceptance criteria.
+**118 of 127 backend build checklist items are complete (92.9%).** The count uses the checkboxes in [Backend build order](#backend-build-order), excluding four frontend-only entries. Each item counts once. Hosted and release gates retain their own acceptance criteria.
 
 The `main` build at `b5abf9a` passed 90 Node unit tests, 44 integration tests, 21 Python tests, the PostgreSQL restore drill, contract regeneration, and both container builds. [GitHub run 46133760621](https://github.com/Nezz77/StageLink-backend/actions/runs/46133760621) · [Build history](PROGRESS.md)
 
@@ -25,12 +25,11 @@ The protected Vercel preview connects to the Mac-hosted backend. The customer ca
 
 | Order | Task | Completion criteria |
 | --- | --- | --- |
-| 1 | Equipment reference catalog, P15 | Review and approve the current [reference bundle](Equipment-Reference-Bundle.md) on staging, then use the coverage report to prioritize further models from the rental catalog. |
-| 2 | Hosted payment verification, P11–P16 | Verify PayHere and Stripe test callbacks, retrieval and audited recovery with merchant accounts. Confirm Stripe LKR and Connect eligibility. Verify sandbox refunds, transfers, rental deductions and arbitration settlements with the supported routes. |
-| 3 | Remaining payment implementation, P12–P16 | Establish exact provider evidence for partial PayHere refunds, then implement supported reconciliation. Complete PayHere deduction, provider payout and fee settlement and manual bank payouts. Issue production documents and report live financial totals after confirming live settlements. |
-| 4 | AI and private evidence, P15–P16 | Smoke test hosted models, evaluate ranking against representative listings and event briefs, and verify private PDF access on staging storage. |
-| 5 | Hosted communication, P17 | Verify SMTP and SMS delivery. Verify member SMS enrollment, replacement, consent, opt-out and delivery history on the hosted frontend. Update the corresponding Figma flows. |
-| 6 | Frontend and release, all phases | Connect account settings, marketplace bookings, support, payments and staff operations to the API. Update their Figma flows. Run staging end-to-end, access control, accessibility, load, backup restore and rollback checks. |
+| 1 | Hosted payment verification, P11–P16 | Verify PayHere and Stripe test callbacks, retrieval and audited recovery with merchant accounts. Confirm Stripe LKR and Connect eligibility. Verify sandbox refunds, transfers, rental deductions and arbitration settlements with the supported routes. |
+| 2 | Remaining payment implementation, P12–P16 | Establish exact provider evidence for partial PayHere refunds, then implement supported reconciliation. Complete PayHere deduction, provider payout and fee settlement and manual bank payouts. Issue production documents and report live financial totals after confirming live settlements. |
+| 3 | AI and private evidence, P15–P16 | Smoke test hosted models, evaluate ranking against representative listings and event briefs, and verify private PDF access on staging storage. |
+| 4 | Hosted communication, P17 | Verify SMTP and SMS delivery. Verify member SMS enrollment, replacement, consent, opt-out and delivery history on the hosted frontend. Update the corresponding Figma flows. |
+| 5 | Frontend and release, all phases | Connect account settings, marketplace bookings, support, payments and staff operations to the API. Update their Figma flows. Run staging end-to-end, access control, accessibility, load, backup restore and rollback checks. |
 
 ## Backend build order
 
@@ -122,7 +121,7 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [ ] P15 Live model smoke test and ranking evaluation against a representative catalog and event briefs. The weighted evaluator passed the city and matching-radius scenarios in the local PostgreSQL suite. [Weighted evaluation](README.md#weighted-ranking-evaluation).
 - [x] P15 Manufacturer reference bundle with original and mkII Yamaha DXS and DXR references, QSC K.2 speakers, administrator preview, digest-based approval and safeguards for duplicate, conflicting and retired entries. [Bundle guide](Equipment-Reference-Bundle.md).
 - [x] P15 Read-only equipment reference coverage report for published rental listings and versioned manufacturer/model reviews.
-- [ ] P15 Approve the bundled references on staging and expand coverage against the rental catalog. The Mac preview verified approval and coverage with a disposable listing. Its published equipment catalog was empty. [Preview checks](HOSTING.md#1-december-2026-preview-checks).
+- [x] P15 Approve the bundled references on staging and expand coverage against the rental catalog. The Mac preview approved all 23 existing references and added two manufacturer sources to cover all eight published staging samples. [Staging coverage evidence](Equipment-Reference-Bundle.md#1-december-staging-coverage).
 - [x] P16 Private provider verification submissions, administrative review and resubmission history.
 - [x] P16 Role-specific provider identity approval for sandbox payout and arbitration reservations.
 - [x] P16 Support tickets, member/staff replies, private notes, assignments and reopen history.
