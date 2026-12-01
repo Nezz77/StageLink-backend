@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { SignJWT } from 'jose';
 import { createApp } from '../api/src/app.js';
 import { csrfFor } from '../api/src/auth/security.js';
+import { checkSmtp } from '../shared/communications.js';
 import { readConfig } from '../shared/config.js';
 import { resources, ensureRedis } from '../shared/resources.js';
 test('communication readiness requires recent verified administrators and verifies SMTP without sending mail', async () => {
@@ -40,7 +41,7 @@ test('communication readiness requires recent verified administrators and verifi
     const address = server.address();
     if (!address || typeof address === 'string')
         throw Error('No fixture SMTP port');
-    const config = readConfig({ ...process.env, AUTH_RATE_PREFIX: 'communications-' + randomUUID(), SMTP_HOST: '127.0.0.1', SMTP_PORT: String(address.port), SMTP_USER: '', SMTP_PASSWORD: '', SMS_VERIFICATION_ENABLED: 'false', BOOKING_SMS_REMINDERS: 'false', PROMOTIONAL_SMS_DELIVERY: 'false', TEXTLK_TOKEN: '', TEXTLK_SENDER: '' });
+    const config = readConfig({ ...process.env, AUTH_RATE_PREFIX: 'communications-' + randomUUID(), SMTP_HOST: '127.0.0.1', SMTP_PORT: String(address.port), SMTP_SECURE: 'false', SMTP_REQUIRE_TLS: 'false', SMTP_USER: '', SMTP_PASSWORD: '', SMS_VERIFICATION_ENABLED: 'false', BOOKING_SMS_REMINDERS: 'false', PROMOTIONAL_SMS_DELIVERY: 'false', TEXTLK_TOKEN: '', TEXTLK_SENDER: '' });
     if (config.NODE_ENV !== 'test' || !new URL(config.DATABASE_URL).pathname.endsWith('_test'))
         throw Error('Communications integration requires the isolated test database');
     const deps = resources(config), { app } = await createApp(config, deps), users: string[] = [];
@@ -91,6 +92,14 @@ test('communication readiness requires recent verified administrators and verifi
         await deps.db.authUser.update({ where: { id: disabled.id }, data: { disabledAt: new Date() } });
         assert.equal((await call(disabled, {})).status, 401);
         assert.ok(!commands.some(row => ['MAIL', 'RCPT', 'DATA'].includes(row)));
+
+        const relay = await checkSmtp({
+            ...config, SMTP_REQUIRE_TLS: 'true', SMTP_USER: 'fixture', SMTP_PASSWORD: 'fixture-only',
+        });
+        assert.equal(relay.security, 'starttls_required');
+        assert.equal(relay.connection, 'unavailable');
+        assert.ok(commands.slice(before).includes('STARTTLS'));
+        assert.ok(!commands.slice(before).some(row => ['AUTH', 'MAIL', 'RCPT', 'DATA'].includes(row)));
     }
     finally {
         try {

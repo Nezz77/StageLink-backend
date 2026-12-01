@@ -157,7 +157,7 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] P17 Administrator SMTP connection readiness and staging communication checks without sending messages.
 - [x] P17 SMTP transport smoke command with test inbox receipt verified against Mailpit.
 - [x] P17 Read-only staging SMS evidence checker for contact verification, booking reminders and promotional campaign delivery.
-- [ ] P17 Hosted SMTP and SMS delivery, hosted member SMS browser checks, administrator reminder and campaign interfaces, and Figma updates.
+- [ ] P17 Hosted SMTP and SMS delivery, hosted member SMS browser checks, administrator reminder and campaign interfaces, and Figma updates. Both encrypted SMTP modes passed local relay authentication checks. [Mac preview relay setup](HOSTING.md#use-an-smtp-relay-on-the-mac-preview).
 - [x] P18 Administrator and provider analytics from booking records and posted sandbox journals.
 - [x] P18 Stripe test and PayHere sandbox refund settlements in administrator and provider analytics, with daily totals.
 - [x] P18 Net Stripe test bank payout and platform fee analytics by UTC day and period, scoped by role and inclusive of posted reversals.

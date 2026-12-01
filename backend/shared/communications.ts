@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { createMailer } from './auth-mail.js';
+import { createMailer, smtpSecurity } from './auth-mail.js';
 import type { Config } from './config.js';
 export const communicationSecurity = z.enum(['implicit_tls', 'starttls_required', 'development']);
 export const communicationState = z.object({
@@ -8,7 +8,6 @@ export const communicationState = z.object({
     sms: z.object({ providerConfigured: z.boolean(), verificationEnabled: z.boolean(), bookingRemindersEnabled: z.boolean(), promotionalEnabled: z.boolean(), hourlyLimit: z.number().int().positive() }),
 });
 export const smtpCheckResult = z.object({ connection: z.enum(['ready', 'unavailable']), security: communicationSecurity, latencyMs: z.number().int().nonnegative(), messageSent: z.literal(false), code: z.string().nullable(), checkedAt: z.iso.datetime() });
-export const transportSecurity = (config: Config) => config.SMTP_SECURE === 'true' ? 'implicit_tls' as const : config.NODE_ENV === 'production' ? 'starttls_required' as const : 'development' as const;
 type SmtpConnection = {
     verify: () => Promise<boolean>;
     close: () => void;
@@ -34,6 +33,6 @@ export async function checkSmtp(config: Config, factory: (config: Config) => Smt
         }
     }
     return { connection: ready ? 'ready' as const : 'unavailable' as const,
-        security: transportSecurity(config), latencyMs: Math.max(0, Math.round(performance.now() - started)), messageSent: false as const,
+        security: smtpSecurity(config), latencyMs: Math.max(0, Math.round(performance.now() - started)), messageSent: false as const,
         code: ready ? null : 'SMTP_CONNECTION_UNAVAILABLE' };
 }

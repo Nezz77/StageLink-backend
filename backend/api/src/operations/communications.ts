@@ -2,7 +2,8 @@ import { Body, Controller, Get, HttpCode, Post, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { z } from 'zod';
-import { checkSmtp, communicationState, smtpCheckResult, transportSecurity } from '../../../shared/communications.js';
+import { checkSmtp, communicationState, smtpCheckResult } from '../../../shared/communications.js';
+import { smtpSecurity } from '../../../shared/auth-mail.js';
 import { databaseNow } from '../../../shared/database-clock.js';
 import type { AuthService } from '../auth/service.js';
 import { PublicError } from '../auth/errors.js';
@@ -30,7 +31,7 @@ export function makeCommunicationsController(auth: AuthService) {
             await admin(req);
             return { checkedAt: (await databaseNow(db)).toISOString(),
                 email: { bookingRemindersEnabled: config.BOOKING_EMAIL_REMINDERS === 'true', promotionalEnabled: config.PROMOTIONAL_EMAIL_DELIVERY === 'true',
-                    security: transportSecurity(config), authenticationConfigured: Boolean(config.SMTP_USER) },
+                    security: smtpSecurity(config), authenticationConfigured: Boolean(config.SMTP_USER) },
                 sms: { providerConfigured: Boolean(config.TEXTLK_TOKEN && config.TEXTLK_SENDER), verificationEnabled: config.SMS_VERIFICATION_ENABLED === 'true', bookingRemindersEnabled: config.BOOKING_SMS_REMINDERS === 'true', promotionalEnabled: config.PROMOTIONAL_SMS_DELIVERY === 'true', hourlyLimit: config.SMS_HOURLY_LIMIT } };
         }
         @Post('smtp-check')
