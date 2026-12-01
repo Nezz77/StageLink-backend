@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOkResponse, ApiQuery, ApiTags } from '@nestjs/swagger
 import type { Request } from 'express';
 import { z } from 'zod';
 import { Prisma } from '../../../generated/prisma/client.js';
+import { databaseNow } from '../../../shared/database-clock.js';
 import { PublicError } from '../auth/errors.js';
 import type { AuthService } from '../auth/service.js';
 import { schema } from '../payments/orders.js';
@@ -255,6 +256,12 @@ function AnalyticsFilters() {
 export function makeAnalyticsController(auth: AuthService) {
   const db = auth.deps.db;
   const profiles = new ProfileService(auth);
+  function reportFor(raw: unknown, providerId?: string) {
+    return db.$transaction(async tx => {
+      const period = analyticsPeriod(raw, await databaseNow(tx));
+      return readAnalytics(tx, period, providerId);
+    }, { isolationLevel: 'RepeatableRead' });
+  }
 
   @ApiTags('Analytics')
   @ApiBearerAuth()
@@ -267,8 +274,7 @@ export function makeAnalyticsController(auth: AuthService) {
       const actor = await auth.authenticate(req.get('Authorization'));
       if (actor.session.activeRole !== 'admin') throw new PublicError(403, 'ROLE_FORBIDDEN', 'Administrator access is required.');
       profiles.verified(actor);
-      const period = analyticsPeriod(raw);
-      return db.$transaction(tx => readAnalytics(tx, period), { isolationLevel: 'RepeatableRead' });
+      return reportFor(raw);
     }
 
     @Get('me/analytics')
@@ -277,8 +283,7 @@ export function makeAnalyticsController(auth: AuthService) {
     async provider(@Req() req: Request, @Query() raw: unknown) {
       const actor = await auth.authenticate(req.get('Authorization'));
       profiles.providerRole(actor);
-      const period = analyticsPeriod(raw);
-      return db.$transaction(tx => readAnalytics(tx, period, actor.user.id), { isolationLevel: 'RepeatableRead' });
+      return reportFor(raw, actor.user.id);
     }
   }
   return AnalyticsController;
