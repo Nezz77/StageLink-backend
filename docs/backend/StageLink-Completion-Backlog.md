@@ -143,7 +143,7 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] P16 Stripe test provider arbitration payouts and associated fees, including destination repair, bank settlement and reversal accounting.
 - [x] P16 Stripe test fee settlement for awards with no provider payment, with provider evidence checks, reversal accounting, participant status and analytics.
 - [x] P16 PayHere sandbox customer arbitration refunds for full captured card-payment allocations, with reconciliation, shared reserve settlement and participant status.
-- [ ] P16 Hosted verification PDF access, hosted arbitration execution verification, partial PayHere refund reconciliation, and PayHere provider payout and fee execution.
+- [ ] P16 Hosted verification PDF access, hosted arbitration execution verification, partial PayHere refund reconciliation, and PayHere provider payout and fee execution. [Private PDF access passed on the Mac preview](PROGRESS.md#1-december-hosted-verification-pdf-check).
 - [x] P17 Maintenance-safe member SMS opt-out, transactional queue invalidation and consent audit records for number revocation.
 - [x] P17 Member web SMS preferences with backend sign-in and maintenance-safe opt-out. [Frontend PR](https://github.com/Nezz77/StageLink/pull/1).
 - [x] P17 Member web SMS enrollment, replacement, separate booking and promotional opt-ins, and contact removal. [Frontend PR](https://github.com/Nezz77/StageLink/pull/4).

@@ -8,6 +8,12 @@ The Mac-hosted preview at `a177d6b` passed all seven booking chat checks through
 
 The test used the preview's configured Vercel origin and the backend ingress directly. The temporary users, booking and messages were removed after the run. Browser integration for booking chat remains open. [Smoke command](../../backend/scripts/chat-websocket-smoke.ts).
 
+## 1 December hosted verification PDF check
+
+All ten PDF smoke checks passed through the Mac preview's HTTPS ingress. The provider could download both synthetic PDFs. The verified administrator could download the pending case PDF and received the same bytes as the provider. The closed case was unavailable to the administrator. Unrelated, anonymous and unsigned requests were denied. Downloads carried the expected private attachment headers.
+
+The test used ready synthetic PDFs in the preview's local object store. It verified delivery and access. The fixture database records and both stored objects were removed. The P16 checklist item remains open for hosted arbitration and PayHere settlement. [Smoke command](../../backend/scripts/verification-pdf-smoke.ts).
+
 ## 30 November backend build
 
 Backend PRs #65–#72 merged into `main`, including the free-tier hosting configuration. The merged build at `baf6d57` passed the backend workflow. [GitHub run 46247641374](https://github.com/Nezz77/StageLink-backend/actions/runs/46247641374).
