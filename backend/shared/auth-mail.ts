@@ -7,9 +7,15 @@ import { digest, unseal } from '../api/src/auth/security.js';
 import { databaseNow } from './database-clock.js';
 const payloadSchema = z.object({ to: z.string().email(), token: z.string().regex(/^[A-Za-z0-9_-]{43}$/), purpose: z.enum(['verify_email', 'password_reset', 'email_change']) }).strict();
 const maxAttempts = 5;
+export function smtpSecurity(config: Config) {
+  if (config.SMTP_SECURE === 'true') return 'implicit_tls';
+  return config.NODE_ENV === 'production' || config.SMTP_REQUIRE_TLS === 'true' ? 'starttls_required' : 'development';
+}
+
 export function createMailer(config: Config) {
+  const security = smtpSecurity(config);
   return nodemailer.createTransport({ host: config.SMTP_HOST, port: config.SMTP_PORT,
-    secure: config.SMTP_SECURE === 'true', requireTLS: config.NODE_ENV === 'production' && config.SMTP_SECURE !== 'true',
+    secure: security === 'implicit_tls', requireTLS: security === 'starttls_required',
     ...(config.SMTP_USER ? { auth: { user: config.SMTP_USER, pass: config.SMTP_PASSWORD } } : {}),
     connectionTimeout: 3000, greetingTimeout: 3000, socketTimeout: 5000,
   });

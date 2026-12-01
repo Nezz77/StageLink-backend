@@ -24,6 +24,7 @@ const schema = z.object({
   SMTP_HOST: z.string().min(1).max(253).default('127.0.0.1'),
   SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(1025),
   SMTP_SECURE: z.enum(['true','false']).default('false'),
+  SMTP_REQUIRE_TLS: z.enum(['true','false']).default('false'),
   SMTP_FROM: z.string().email().default('noreply@stagelink.local'),
   SMTP_USER: z.string().optional(), SMTP_PASSWORD: z.string().optional(),
 

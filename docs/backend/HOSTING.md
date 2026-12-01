@@ -159,6 +159,14 @@ Deploy the API and worker first, run the migrations, and confirm the API and wor
 
 Keep provider webhook URLs pointed at the configured backend endpoints. Run the existing hosted WebSocket smoke check separately for booking and support chat. Successful REST routing verifies the account and catalog connection.
 
+## Use an SMTP relay on the Mac preview
+
+The regular local Compose setup delivers email to Mailpit. To test delivery through an SMTP provider, append `backend/infra/compose.smtp-relay.yml` to the Compose file list in the Mac preview runbook. Add `SMTP_HOST`, `SMTP_FROM`, `SMTP_USER` and `SMTP_PASSWORD` to the preview environment file. Use a dedicated staging sender and recipient inboxes you control.
+
+The relay override uses implicit TLS on port 465 by default. If the provider specifies STARTTLS, set `SMTP_SECURE=false` and its SMTP port, typically 587. The API and worker require STARTTLS in this mode and reject a relay that cannot negotiate it. Rebuild and recreate the API and worker with the updated backend and the override. The worker uses the configured relay for queued email.
+
+First run the [administrator communication check](README.md#communication-readiness) to verify TLS and authentication without sending a message. Then use the existing [SMTP smoke command](README.md#booking-reminders) for one controlled inbox and confirm receipt. Recreate the API and worker without the override to return to Mailpit.
+
 
 ## Verify the Mac-hosted preview
 

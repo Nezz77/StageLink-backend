@@ -1,0 +1,14 @@
+x-smtp-relay: &smtp-relay
+  SMTP_HOST: ${SMTP_HOST:?Set the staging SMTP relay host}
+  SMTP_PORT: ${SMTP_PORT:-465}
+  SMTP_SECURE: ${SMTP_SECURE:-true}
+  SMTP_REQUIRE_TLS: "true"
+  SMTP_FROM: ${SMTP_FROM:?Set a verified staging sender email}
+  SMTP_USER: ${SMTP_USER:?Set the SMTP relay username}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:?Set the SMTP relay password}
+
+services:
+  api:
+    environment: *smtp-relay
+  worker:
+    environment: *smtp-relay
