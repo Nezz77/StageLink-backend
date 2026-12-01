@@ -2,7 +2,7 @@ import { Body, Controller, Get, Header, HttpCode, Param, Post, Req } from '@nest
 import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiParam, ApiTags, type SchemaObject } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { z } from 'zod';
-import type { PaymentOrder, Prisma } from '../../../generated/prisma/client.js';
+import type { Booking, PaymentOrder, Prisma } from '../../../generated/prisma/client.js';
 import { databaseNow } from '../../../shared/database-clock.js';
 import { checkoutAccountReason, checkoutGatewayCapabilities } from '../../../shared/payments/capabilities.js';
 import type { AuthService, Identity } from '../auth/service.js';
@@ -14,6 +14,7 @@ import { stripeCheckoutDeadline, stripeCheckoutLifetimeMs } from './checkout-tim
 
 export const uuid = z.string().uuid();
 const purpose = z.enum(['advance', 'balance', 'deposit']);
+type Purpose = z.infer<typeof purpose>;
 const create = z.object({ purpose }).strict();
 const minor = z.number().int().min(0).max(2_147_483_647);
 const order = z.object({
@@ -21,6 +22,10 @@ const order = z.object({
   status: z.enum(['open', 'pending', 'failed', 'cancelled', 'paid', 'review']), createdAt: z.iso.datetime(),
 });
 const page = z.object({ items: z.array(order) });
+const orderOptions = z.object({
+  bookingId: uuid, checkedAt: z.iso.datetime(), currency: z.literal('LKR'),
+  items: z.array(z.object({ purpose, amountMinor: minor.positive() })),
+});
 const gateway = z.enum(['stripe', 'payhere']);
 const checkoutReason = z.enum([
   ...checkoutAccountReason.options, 'CHECKOUT_NOT_ELIGIBLE', 'CHECKOUT_GATEWAY_SELECTED',
@@ -53,6 +58,26 @@ export async function readOrder(db: Prisma.TransactionClient, id: string, userId
   });
   if (!record) throw new PublicError(404, 'PAYMENT_ORDER_NOT_FOUND', 'This payment order is unavailable.');
   return record;
+}
+
+async function newOrderAmounts(
+  tx: Prisma.TransactionClient, booking: Pick<Booking, 'id' | 'agreedAt' | 'startsAt'>,
+  purposes: readonly Purpose[], now: Date,
+) {
+  const amounts: Partial<Record<Purpose, number>> = {};
+  if (booking.agreedAt && booking.startsAt > now &&
+    (purposes.includes('advance') || purposes.includes('deposit'))) {
+    const terms = await agreementAmounts(tx, booking.id);
+    amounts.advance = terms.serviceAdvanceMinor;
+    amounts.deposit = terms.depositMinor;
+  }
+  if (purposes.includes('balance')) {
+    const report = await tx.bookingCompletion.findUnique({
+      where: { bookingId: booking.id }, select: { balanceMinor: true },
+    });
+    if (report && await paidAdvance(tx, booking.id)) amounts.balance = report.balanceMinor;
+  }
+  return amounts;
 }
 
 export function paymentAccess(auth: AuthService) {
@@ -103,22 +128,15 @@ export function makePaymentOrdersController(auth: AuthService) {
           throw new PublicError(409, 'BOOKING_PAYMENT_BLOCKED', 'This booking is cancelled or under refund review.');
         }
         const now = await databaseNow(tx);
-        let amountMinor: number;
-        if (purpose === 'balance') {
-          const report = await tx.bookingCompletion.findUnique({ where: { bookingId } });
-          if (!report || !await paidAdvance(tx, bookingId)) {
+        const current = await tx.booking.findUniqueOrThrow({
+          where: { id: bookingId }, select: { id: true, agreedAt: true, startsAt: true },
+        });
+        const amountMinor = (await newOrderAmounts(tx, current, [purpose], now))[purpose];
+        if (amountMinor === undefined) {
+          if (purpose === 'balance') {
             throw new PublicError(409, 'BALANCE_NOT_DUE', 'Balance collection requires reported completion and a paid advance.');
           }
-          amountMinor = report.balanceMinor;
-        } else {
-          const current = await tx.booking.findUniqueOrThrow({
-            where: { id: bookingId }, select: { agreedAt: true, startsAt: true },
-          });
-          if (!current.agreedAt || current.startsAt <= now) {
-            throw new PublicError(409, 'PAYMENT_NOT_ELIGIBLE', 'An upcoming booking agreement is required.');
-          }
-          const terms = await agreementAmounts(tx, bookingId);
-          amountMinor = purpose === 'advance' ? terms.serviceAdvanceMinor : terms.depositMinor;
+          throw new PublicError(409, 'PAYMENT_NOT_ELIGIBLE', 'An upcoming booking agreement is required.');
         }
         if (amountMinor === 0) throw new PublicError(409, 'PAYMENT_NOT_DUE', 'No payment is due for this purpose.');
         return presentOrder(await tx.paymentOrder.create({ data: { bookingId, purpose, amountMinor, currency: 'LKR', createdAt: now } }));
@@ -133,6 +151,32 @@ export function makePaymentOrdersController(auth: AuthService) {
       const booking = await member(db, parse(uuid, id), user.id);
       const records = await db.paymentOrder.findMany({ where: { bookingId: booking.id }, orderBy: { purpose: 'asc' } });
       return { items: records.map(presentOrder) };
+    }
+
+    @Get('bookings/:id/payment-order-options')
+    @Header('Cache-Control', 'private, no-store')
+    @ApiParam({ name: 'id', format: 'uuid' })
+    @ApiOkResponse({ schema: schema(orderOptions) })
+    async listOrderOptions(@Req() req: Request, @Param('id') id: string) {
+      const { user } = await access.identity(req);
+      const bookingId = parse(uuid, id);
+      return db.$transaction(async tx => {
+        const booking = await tx.booking.findFirst({
+          where: { id: bookingId, customerId: user.id }, select: { id: true, agreedAt: true, startsAt: true },
+        });
+        if (!booking) throw new PublicError(404, 'BOOKING_NOT_FOUND', 'This booking is unavailable.');
+        const now = await databaseNow(tx);
+        const metadata = { bookingId, checkedAt: now.toISOString(), currency: 'LKR' as const };
+        if (await paymentBlocked(tx, bookingId)) return { ...metadata, items: [] };
+        const existing = await tx.paymentOrder.findMany({ where: { bookingId }, select: { purpose: true } });
+        const eligible = purpose.options.filter(candidate => !existing.some(row => row.purpose === candidate));
+        const amounts = await newOrderAmounts(tx, booking, eligible, now);
+        const items = eligible.flatMap(purpose => {
+          const amountMinor = amounts[purpose];
+          return amountMinor ? [{ purpose, amountMinor }] : [];
+        });
+        return { ...metadata, items };
+      }, { isolationLevel: 'RepeatableRead' });
     }
 
     @Get('payment-orders/:id')

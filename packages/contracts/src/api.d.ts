@@ -3253,6 +3253,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/bookings/{id}/payment-order-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PaymentOrdersController_listOrderOptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/payment-orders/{id}": {
         parameters: {
             query?: never;
@@ -20336,6 +20352,39 @@ export interface operations {
                         status: "open" | "pending" | "failed" | "cancelled" | "paid" | "review";
                         /** Format: date-time */
                         createdAt: string;
+                    };
+                };
+            };
+        };
+    };
+    PaymentOrdersController_listOrderOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        bookingId: string;
+                        /** Format: date-time */
+                        checkedAt: string;
+                        /** @enum {string} */
+                        currency: "LKR";
+                        items: {
+                            /** @enum {string} */
+                            purpose: "advance" | "balance" | "deposit";
+                            amountMinor: number;
+                        }[];
                     };
                 };
             };

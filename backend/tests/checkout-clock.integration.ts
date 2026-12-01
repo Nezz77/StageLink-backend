@@ -106,6 +106,7 @@ test('checkout deadlines and PayHere capture timing follow PostgreSQL across API
       return booking;
     }
     const orderPath = (bookingId: string) => 'bookings/' + bookingId + '/payment-orders';
+    const newOptionsPath = (bookingId: string) => 'bookings/' + bookingId + '/payment-order-options';
     const paymentPath = (orderId: string) => 'payment-orders/' + orderId;
     const optionsPath = (orderId: string) => paymentPath(orderId) + '/checkout-options';
     const order = async (bookingId: string, purpose: 'advance' | 'deposit') => {
@@ -126,8 +127,21 @@ test('checkout deadlines and PayHere capture timing follow PostgreSQL across API
 
     const near = await bookingAt(60_000);
     const payhere = await serverClock(120_000, async () => {
+      const before = await request(newOptionsPath(near.id));
+      assert.equal(before.status, 200);
+      assert.equal(before.cacheControl, 'private, no-store');
+      assert.equal(before.body.bookingId, near.id);
+      assert.equal(before.body.currency, 'LKR');
+      assert.ok(Date.parse(before.body.checkedAt) < near.startsAt.getTime());
+      assert.deepEqual(before.body.items, [
+        { purpose: 'advance', amountMinor: terms.serviceAdvanceMinor },
+        { purpose: 'deposit', amountMinor: terms.depositMinor },
+      ]);
+      assert.equal(await deps.db.paymentOrder.count({ where: { bookingId: near.id } }), 0);
       const advance = await order(near.id, 'advance');
+      assert.deepEqual((await request(newOptionsPath(near.id))).body.items, [{ purpose: 'deposit', amountMinor: terms.depositMinor }]);
       const deposit = await order(near.id, 'deposit');
+      assert.deepEqual((await request(newOptionsPath(near.id))).body.items, []);
       const options = await request(optionsPath(advance));
       assert.equal(options.status, 200);
       assert.equal(options.cacheControl, 'private, no-store');
@@ -140,6 +154,8 @@ test('checkout deadlines and PayHere capture timing follow PostgreSQL across API
       assert.equal(await deps.db.stripeAttempt.count({ where: { orderId: advance } }), 0);
       const providerHeaders = await authHeaders(providerId, 'artist');
       const otherCustomerHeaders = await authHeaders(await member('customer'), 'customer');
+      assert.equal((await request(newOptionsPath(near.id), undefined, providerHeaders)).status, 404);
+      assert.equal((await request(newOptionsPath(near.id), undefined, otherCustomerHeaders)).status, 404);
       assert.equal((await request(optionsPath(advance), undefined, providerHeaders)).status, 404);
       assert.equal((await request(optionsPath(advance), undefined, otherCustomerHeaders)).status, 404);
       const advanceCheckout = await request(paymentPath(advance) + '/sessions', billing);
@@ -157,6 +173,17 @@ test('checkout deadlines and PayHere capture timing follow PostgreSQL across API
       assert.ok(locked.gateways[0].unavailableReasons.includes('CHECKOUT_GATEWAY_SELECTED'));
       await notify(advanceCheckout.body.fields, '320025071279');
       assert.equal((await request(paymentPath(advance))).body.status, 'paid');
+      assert.deepEqual((await request(newOptionsPath(near.id))).body.items, []);
+      await deps.db.bookingCompletion.create({ data: {
+        bookingId: near.id, reportedBy: providerId, reportedAt: await databaseNow(deps.db),
+        originalMinor: terms.totalMinor, advanceMinor: terms.serviceAdvanceMinor, overtimeMinor: 0,
+        overtimeMinutes: 0, balanceMinor: 5000, platformFeeMinor: 500,
+      } });
+      assert.deepEqual((await request(newOptionsPath(near.id))).body.items, [{ purpose: 'balance', amountMinor: 5000 }]);
+      const balance = await request(orderPath(near.id), { purpose: 'balance' });
+      assert.equal(balance.status, 200);
+      assert.equal(balance.body.amountMinor, 5000);
+      assert.deepEqual((await request(newOptionsPath(near.id))).body.items, []);
       assert.ok((await request(optionsPath(advance))).body.gateways.every(
         (option: { available: boolean; unavailableReasons: string[] }) => !option.available && option.unavailableReasons.includes('CHECKOUT_NOT_ELIGIBLE'),
       ));
@@ -218,6 +245,7 @@ test('checkout deadlines and PayHere capture timing follow PostgreSQL across API
     assert.equal(needsReconciliation.checkoutUrl, null);
 
     const past = await bookingAt(-60_000);
+    assert.deepEqual((await serverClock(-120_000, () => request(newOptionsPath(past.id)))).body.items, []);
     const rejected = await serverClock(-120_000, () => request(orderPath(past.id), { purpose: 'advance' }));
     assert.equal(rejected.status, 409);
     assert.equal(rejected.body.code, 'PAYMENT_NOT_ELIGIBLE');
@@ -230,6 +258,7 @@ test('checkout deadlines and PayHere capture timing follow PostgreSQL across API
       await deps.db.stripeAttempt.deleteMany({ where: { order: bookings } });
       await deps.db.bookingDocument.deleteMany({ where: bookings });
       await deps.db.paymentOrder.deleteMany({ where: bookings });
+      await deps.db.bookingCompletion.deleteMany({ where: bookings });
       await deps.db.bookingAgreement.deleteMany({ where: bookings });
       await deps.db.bookingQuotation.deleteMany({ where: bookings });
       await deps.db.outboxEvent.deleteMany({ where: { OR: bookingIds.map(id => ({ payload: { path: ['sourceId'], equals: id } })) } });
