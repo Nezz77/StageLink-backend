@@ -76,18 +76,31 @@ export async function runEquipmentReferenceCoverage(config: Config, rawReviews: 
     if (!references.has(key) || !record.retiredAt) references.set(key, record.retiredAt ? 'retired' : 'covered');
   }
 
+  const titleCandidates = new Map<string, Map<string, Identity>>();
+  for (const { manufacturer, model } of [...sources, ...equipmentReferenceBundle.entries]) {
+    const label = equipmentKey(manufacturer + ' ' + model);
+    const identity = { manufacturer, model };
+    const matches = titleCandidates.get(label) ?? new Map<string, Identity>();
+    matches.set(referenceKey(identity), identity);
+    titleCandidates.set(label, matches);
+  }
+
   const counts = { covered: 0, retired: 0, needs_source: 0, needs_review: 0, listing_changed: 0 };
   const missing = new Map<string, Identity & { status: 'retired' | 'needs_source'; listings: number; inBundle: boolean }>();
   const listings = catalog.map(({ kind: _kind, ...row }) => {
     const match = reviewed.get(row.id);
-    if (!match) {
-      counts.needs_review++;
-      return { ...row, status: 'needs_review' as const, identity: null };
-    }
-    reviewed.delete(row.id);
-    if (match.version !== row.version) {
-      counts.listing_changed++;
-      return { ...row, status: 'listing_changed' as const, identity: null };
+    if (match) reviewed.delete(row.id);
+    if (!match || match.version !== row.version) {
+      const status = match ? 'listing_changed' : 'needs_review';
+      counts[status]++;
+      const pending = { ...row, status, identity: null };
+      const candidates = titleCandidates.get(equipmentKey(row.title));
+      if (candidates?.size !== 1) return pending;
+      const [key, candidate] = candidates.entries().next().value!;
+      return {
+        ...pending,
+        reviewHint: { ...candidate, referenceStatus: references.get(key) ?? 'needs_source', inBundle: bundled.has(key) },
+      };
     }
     const identified = { manufacturer: match.manufacturer, model: match.model };
     const key = referenceKey(identified);
