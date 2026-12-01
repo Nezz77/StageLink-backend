@@ -119,7 +119,7 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] P15 Offline paired ranking evaluator with graded relevance, fallback counts and snapshot compatibility checks.
 - [x] P15 Staging command to capture and score paired runs using the same briefs, explicit semantic opt-in and replay-safe request keys.
 - [x] P15 Staging smoke command for hosted model readiness, a synthetic prompt preview and recorded usage.
-- [ ] P15 Live model smoke test and ranking evaluation against a representative catalog and event briefs.
+- [ ] P15 Live model smoke test and ranking evaluation against a representative catalog and event briefs. The weighted evaluator passed the city and matching-radius scenarios in the local PostgreSQL suite. [Weighted evaluation](README.md#weighted-ranking-evaluation).
 - [x] P15 Manufacturer reference bundle with original and mkII Yamaha DXS and DXR references, QSC K.2 speakers, administrator preview, digest-based approval and safeguards for duplicate, conflicting and retired entries. [Bundle guide](Equipment-Reference-Bundle.md).
 - [x] P15 Read-only equipment reference coverage report for published rental listings and versioned manufacturer/model reviews.
 - [ ] P15 Approve the bundled references on staging and expand coverage against the rental catalog. The Mac preview verified approval and coverage with a disposable listing. Its published equipment catalog was empty. [Preview checks](HOSTING.md#1-december-2026-preview-checks).

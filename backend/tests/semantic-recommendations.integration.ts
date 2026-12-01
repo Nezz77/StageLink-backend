@@ -212,6 +212,7 @@ test('semantic recommendations preserve eligibility, consent, provenance, and we
     }, (url, options) => fetch(new URL(new URL(String(url)).pathname, base), options));
     assert.ok(report.captured, JSON.stringify(report));
     assert.equal(report.evaluation.complete, true, JSON.stringify(report));
+    assert.ok('improved' in report.evaluation.counts);
     assert.equal(report.evaluation.counts.improved, 1);
     assert.equal(calls.length, 1);
 
@@ -308,6 +309,29 @@ test('semantic recommendations preserve eligibility, consent, provenance, and we
     assert.equal(nearby.status, 200);
     assert.deepEqual(nearby.data.items.map((item: { gigId: string }) => item.gigId), [relevant.id, cheap.id, stale.id]);
     assert.doesNotMatch(JSON.stringify(nearby.data), /latitude|longitude|6\.9271|79\.8612/);
+    const beforeWeightedEvaluation = calls.length;
+    const approvedJudgments = [
+      { gigId: relevant.id, relevance: 3 }, { gigId: stale.id, relevance: 1 }, { gigId: cheap.id, relevance: 0 },
+    ];
+    const weighted = await captureRecommendationEvaluation({
+      origin: 'https://api.stagelink.test', webOrigin: config.WEB_ORIGIN,
+      session: { accessToken: owner.Authorization!.slice('Bearer '.length), csrfToken: owner['X-CSRF-Token'] },
+      plan: { version: 1, mode: 'weighted', cases: [
+        { key: 'matching-radius', briefId: created.data.id, briefRevision: created.data.revision,
+          weightedRequestKey: randomUUID(), judgments: approvedJudgments },
+        { key: 'city-budget', briefId: brief.id, briefRevision: brief.revision,
+          weightedRequestKey: randomUUID(), judgments: approvedJudgments },
+      ] },
+    }, (url, options) => fetch(new URL(new URL(String(url)).pathname, base), options));
+    assert.ok(weighted.captured && 'mode' in weighted.evaluation, JSON.stringify(weighted));
+    assert.equal(weighted.evaluation.complete, true, JSON.stringify(weighted));
+    assert.deepEqual(weighted.evaluation.counts, { total: 2, scored: 2, excluded: 0 });
+    assert.equal(weighted.evaluation.mean.weighted?.judgedRecallAt3, 1);
+    const [radiusResult, cityResult] = weighted.evaluation.cases;
+    assert.ok(radiusResult?.status === 'scored' && cityResult?.status === 'scored');
+    assert.ok(radiusResult.weighted.ndcgAt3 > cityResult.weighted.ndcgAt3);
+    assert.equal(calls.length, beforeWeightedEvaluation);
+
     const cleared = await request(owner, located, { revision: created.data.revision, location: null }, 'PATCH');
     assert.equal(cleared.status, 200);
     assert.equal('location' in cleared.data, false);
