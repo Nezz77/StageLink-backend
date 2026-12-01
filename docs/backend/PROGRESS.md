@@ -2,6 +2,10 @@
 
 Updated 1 December 2026 against `main` in [Nezz77/StageLink-backend](https://github.com/Nezz77/StageLink-backend). The [completion backlog](StageLink-Completion-Backlog.md) tracks **117 of 127 backend checklist items complete (92.1%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 1 December database migration rollback rehearsal
+
+The upgrade from `bae02d5` to `e5b8af5` confirmed that the old API and worker reported unready on the migrated database. Restoring the pre-upgrade archive recovered the old build, the original event brief and a pending outbox event. The pinned hosted Caddy image also passed a separate routing test. It blocked a write while a fixture API reported unready and resumed forwarding when readiness recovered. Both checks ran in isolated Docker environments. [Local recovery](README.md#local-recovery-rehearsal) · [Hosted routing](HOSTING.md#small-deployment-on-an-always-free-vm)
+
 ## 1 December hosted WebSocket verification
 
 The Mac-hosted preview at `a177d6b` passed all seven booking chat checks through the public Cloudflare HTTPS tunnel and Caddy. Two authenticated booking participants connected by WebSocket, joined the booking, and received the first message signal. One participant disconnected while the other sent a message. After reconnecting and rejoining, the returning participant retrieved the missed message over the authenticated history endpoint and received the next live signal.
