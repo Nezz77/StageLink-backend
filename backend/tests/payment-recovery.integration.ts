@@ -5,7 +5,9 @@ import { SignJWT } from 'jose';
 import { createApp } from '../api/src/app.js';
 import { csrfFor } from '../api/src/auth/security.js';
 import { readConfig } from '../shared/config.js';
+import { databaseNow } from '../shared/database-clock.js';
 import { resources } from '../shared/resources.js';
+import { serverClock } from './fixtures/server-clock.js';
 
 const config = readConfig({
   ...process.env, AUTH_RATE_PREFIX: 'payment-recovery-test-' + randomUUID(),
@@ -54,25 +56,29 @@ test('confirmed sandbox recovery is audited, quarantined and idempotent against 
   try {
     await app.listen(0, '127.0.0.1');
     const base = await app.getUrl() + '/api/v1/';
-    async function fixture(role: 'admin' | 'customer' | 'artist') {
-      const user = await deps.db.authUser.create({ data: {
-        roles: [role], email: randomUUID() + '@stagelink.test', emailVerifiedAt: new Date(),
-        displayName: 'Recovery fixture', passwordHash: 'unused',
-      } });
-      ids.push(user.id);
+    type Role = 'admin' | 'customer' | 'artist';
+    async function sessionFor(userId: string, role: Role) {
       const session = await deps.db.authSession.create({ data: {
-        userId: user.id, activeRole: role, expiresAt: new Date(Date.now() + 600_000),
+        userId, activeRole: role, expiresAt: new Date(Date.now() + 600_000),
       } });
-      const token = await new SignJWT({ sid: session.id }).setProtectedHeader({ alg: 'HS256', typ: 'JWT' }).setSubject(user.id)
+      const token = await new SignJWT({ sid: session.id }).setProtectedHeader({ alg: 'HS256', typ: 'JWT' }).setSubject(userId)
         .setIssuer('stagelink-api').setAudience('stagelink-web').setIssuedAt().setExpirationTime('10m')
         .sign(Buffer.from(config.AUTH_JWT_SECRET, 'hex'));
       return {
-        userId: user.id,
+        userId,
         headers: {
           Authorization: 'Bearer ' + token, Origin: config.WEB_ORIGIN, 'Content-Type': 'application/json',
           'X-CSRF-Token': csrfFor(config.AUTH_JWT_SECRET, session.id),
         },
       };
+    }
+    async function fixture(role: Role) {
+      const user = await deps.db.authUser.create({ data: {
+        roles: [role], email: randomUUID() + '@stagelink.test', emailVerifiedAt: new Date(),
+        displayName: 'Recovery fixture', passwordHash: 'unused',
+      } });
+      ids.push(user.id);
+      return sessionFor(user.id, role);
     }
     const admin = await fixture('admin');
     const customer = await fixture('customer');
@@ -182,6 +188,24 @@ test('confirmed sandbox recovery is audited, quarantined and idempotent against 
     assert.equal(postings.length, 2);
     assert.deepEqual(postings.map(item => item.account.scope).sort(), [advance.id, deposit.id].sort().map(id => 'sandbox:review:' + id));
     assert.equal(await deps.db.bookingDocument.count({ where: { bookingId: booking.id, kind: 'receipt' } }), 2);
+
+    const dayMs = 86_400_000;
+    const nextUtcDay = new Date((await databaseNow(deps.db)).getTime() + dayMs).toISOString().slice(0, 10);
+    await serverClock(31 * dayMs, async () => {
+      const providerSession = await sessionFor(artist.userId, 'artist');
+      const response = await fetch(base + 'me/analytics', providerSession);
+      assert.equal(response.status, 200);
+      const providerReport = await response.json();
+      assert.equal(providerReport.money.captureReviewMinor, '300002');
+      assert.equal(providerReport.money.serviceCapturedMinor, '0');
+      assert.equal(providerReport.money.depositCapturedMinor, '0');
+      assert.equal(providerReport.to, nextUtcDay);
+
+      const adminSession = await sessionFor(admin.userId, 'admin');
+      const adminResponse = await fetch(base + 'admin/analytics', adminSession);
+      assert.equal(adminResponse.status, 200);
+      assert.equal((await adminResponse.json()).to, nextUtcDay);
+    });
   } finally {
     try {
       if (bookingId) {
