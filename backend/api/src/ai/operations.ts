@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiQuery, ApiTags } from '@nestj
 import type { Request } from 'express';
 import { z } from 'zod';
 import type { MatchingVersion } from '../../../generated/prisma/client.js';
+import { aiCapabilities, aiHealth } from '../../../shared/ai-health.js';
 import { PublicError } from '../auth/errors.js';
 import type { AuthService } from '../auth/service.js';
 import { parse, schema } from '../payments/orders.js';
@@ -14,10 +15,9 @@ const update = z.object({
   expectedRevision: z.number().int().min(1).max(2_147_483_646), weights,
 }).strict().refine(({ weights }) => Object.values(weights).reduce((sum, value) => sum + value, 0) === 100);
 const config = z.object({ revision: z.number().int().positive(), weights, updatedAt: z.iso.datetime() });
-const capabilities = z.array(z.string().max(64)).max(20);
 const status = z.object({
   status: z.enum(['ready', 'unavailable']), configured: z.boolean(),
-  capabilities, version: z.string().nullable(),
+  capabilities: aiCapabilities, version: z.string().nullable(),
 });
 const period = z.enum(['24h', '7d']);
 const capability = z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/);
@@ -32,11 +32,6 @@ function present({ revision, genre, budget, location, rating, createdAt }: Match
   return { revision, weights: { genre, budget, location, rating }, updatedAt: createdAt.toISOString() };
 }
 
-const health = z.object({
-  status: z.literal('ready'), service: z.string().min(1).max(64),
-  version: z.string().min(1).max(40), capabilities,
-});
-
 export async function checkAiService(origin: string | undefined, send = fetch) {
   const unavailable = { status: 'unavailable' as const, configured: Boolean(origin), capabilities: [], version: null };
   if (!origin) return unavailable;
@@ -45,7 +40,7 @@ export async function checkAiService(origin: string | undefined, send = fetch) {
       method: 'GET', redirect: 'error', signal: AbortSignal.timeout(2000),
     });
     if (!response.ok) return unavailable;
-    const result = health.safeParse(await response.json());
+    const result = aiHealth.safeParse(await response.json());
     if (!result.success) return unavailable;
     return { status: 'ready' as const, configured: true, capabilities: result.data.capabilities, version: result.data.version };
   } catch {

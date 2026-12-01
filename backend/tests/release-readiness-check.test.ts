@@ -9,20 +9,24 @@ const env = {
 };
 const config = releaseReadinessConfig(env);
 const healthy = { status: 'ready', dependencies: { postgres: 'up', redis: 'up' }, schemaVersion: MIGRATION, buildFingerprint: BUILD_FINGERPRINT };
+const aiEnv = { ...env, STAGELINK_RELEASE_AI_ORIGIN: 'http://ai:8000/' };
+const aiHealth = { status: 'ready', service: 'stagelink-ai', version: '0.1.0' };
+const readyWorker = () => Response.json({ ...healthy, dispatcher: 'up' });
 
-function transport(worker: () => Response, api = () => Response.json(healthy)): typeof fetch {
+function transport(worker: () => Response, api = () => Response.json(healthy), ai?: () => Response): typeof fetch {
   return async (input, init) => {
     assert.equal(init?.method, 'GET');
     assert.equal(init?.redirect, 'error');
     assert.equal(new Headers(init?.headers).has('Authorization'), false);
     if (String(input) === 'https://staging-api.example.test/api/v1/health/ready') return api();
+    if (ai && String(input) === 'http://ai:8000/health/ready') return ai();
     assert.equal(String(input), 'http://127.0.0.1:4001/health/ready');
     return worker();
   };
 }
 
 test('release check requires both services and the schema bundled with this build', async () => {
-  const result = await checkReleaseReadiness(config, transport(() => Response.json({ ...healthy, dispatcher: 'up' })));
+  const result = await checkReleaseReadiness(config, transport(readyWorker));
   assert.deepEqual(result, { passed: true, expectedSchemaVersion: MIGRATION, expectedBuildFingerprint: BUILD_FINGERPRINT, checks: [
     { service: 'api', passed: true, httpStatus: 200 }, { service: 'worker', passed: true, httpStatus: 200 },
   ] });
@@ -58,4 +62,43 @@ test('release check rejects an older schema, failed dependency, unavailable serv
   }
   assert.throws(() => releaseReadinessConfig({ ...env, STAGELINK_RELEASE_API_ORIGIN: 'file:///tmp/ready' }));
   assert.throws(() => releaseReadinessConfig({ ...env, STAGELINK_RELEASE_API_ORIGIN: env.STAGELINK_RELEASE_API_ORIGIN + 'api' }));
+});
+
+test('release check accepts health-only AI unless a configured capability is required', async () => {
+  const healthOnly = () => Response.json({ ...aiHealth, capabilities: ['health-only'] });
+  const optional = await checkReleaseReadiness(releaseReadinessConfig(aiEnv), transport(readyWorker, undefined, healthOnly));
+  assert.equal(optional.passed, true);
+  assert.deepEqual(optional.checks.at(-1), { service: 'ai', passed: true, httpStatus: 200 });
+
+  const required = releaseReadinessConfig({ ...aiEnv, STAGELINK_RELEASE_AI_CAPABILITIES: 'prompt-preview, listing-embeddings' });
+  const partial = await checkReleaseReadiness(required, transport(readyWorker, undefined,
+    () => Response.json({ ...aiHealth, capabilities: ['prompt-preview'] }),
+  ));
+  assert.equal(partial.passed, false);
+  assert.deepEqual(partial.checks.at(-1), {
+    service: 'ai', passed: false, httpStatus: 200, reason: 'missing_ai_capabilities', missingCapabilities: ['listing-embeddings'],
+  });
+  const ready = await checkReleaseReadiness(required, transport(readyWorker, undefined,
+    () => Response.json({ ...aiHealth, capabilities: ['prompt-preview', 'listing-embeddings'] }),
+  ));
+  assert.equal(ready.passed, true);
+});
+
+test('release check fails when the requested AI service is unavailable or its configuration is invalid', async () => {
+  const configured = releaseReadinessConfig(aiEnv);
+  for (const [ai, reason] of [
+    [() => new Response('Private upstream error', { status: 503 }), 'not_ready'],
+    [() => Response.json(healthy), 'invalid_health_response'],
+    [() => { throw new Error('Private URL'); }, 'request_failed'],
+  ] as const) {
+    const result = await checkReleaseReadiness(configured, transport(readyWorker, undefined, ai));
+    assert.equal(result.passed, false);
+    const check = result.checks.at(-1);
+    assert.ok(check?.service === 'ai' && !check.passed);
+    assert.equal(check.reason, reason);
+    assert.doesNotMatch(JSON.stringify(result), /Private/);
+  }
+  assert.throws(() => releaseReadinessConfig({ ...env, STAGELINK_RELEASE_AI_CAPABILITIES: 'prompt-preview' }), /STAGELINK_RELEASE_AI_ORIGIN/);
+  assert.throws(() => releaseReadinessConfig({ ...aiEnv, STAGELINK_RELEASE_AI_CAPABILITIES: 'unknown' }), /STAGELINK_RELEASE_AI_CAPABILITIES/);
+  assert.throws(() => releaseReadinessConfig({ ...aiEnv, STAGELINK_RELEASE_AI_ORIGIN: 'http://ai:8000/health/ready' }), /STAGELINK_RELEASE_AI_ORIGIN/);
 });
