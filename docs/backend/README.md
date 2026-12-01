@@ -93,6 +93,14 @@ The worker checks its bundled migration version before beginning a background sc
 
 The internal FastAPI service provides health checks, opt-in prompt previews, artist bio and gig draft generation, and public gig embeddings. Run its tests under `backend/ai` with Python 3.12 and uv 0.11.29 using `uv sync --frozen`, then `uv run --frozen pytest -q`. Provider calls require explicit configuration. See [prompt model previews](#prompt-model-previews) and [semantic recommendations](#semantic-recommendations).
 
+### Local recovery rehearsal
+
+On 1 December 2026, the API and worker ran the preview build at `a177d6b`, upgraded to the equipment lookup candidate at `6d2229c`, and rolled back to the preview build. The rehearsal used an isolated Docker network and a fresh PostgreSQL database. Both builds expected migration `20261129020000_event_brief_matching_radius`. The release readiness command confirmed both services reported the correct fingerprint at every step.
+
+A synthetic customer signed in on the preview build. The candidate accepted the existing session, saved a profile edit, and processed an uploaded private image. The restored preview build read the edit and served the same image with that session. A second rehearsal archived a stopped local S3Mock volume and restored it into a fresh scratch volume. The restored original upload and processed image matched their pre-backup SHA-256 checksums.
+
+The test used local storage, synthetic data and the same keys throughout. It covered rollback between builds with a shared migration version. Production storage, key recovery and rollback across schema changes need separate verification. The test containers, volumes and archive were removed after validation.
+
 ## Controlled administrator creation
 
 There is no public administrator signup or default password. With database configuration loaded, an operator can create a new administrator using the compiled CLI. Pipe a 12–128 character password from a protected source, such as an approved password manager's stdout, into:
