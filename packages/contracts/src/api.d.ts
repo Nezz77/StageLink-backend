@@ -2773,6 +2773,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/bookings/completion-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CompletionController_reports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/bookings/{id}/completion-verification": {
         parameters: {
             query?: never;
@@ -3247,6 +3263,22 @@ export interface paths {
         get: operations["PaymentOrdersController_list"];
         put?: never;
         post: operations["PaymentOrdersController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bookings/{id}/payment-order-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PaymentOrdersController_listOrderOptions"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -17999,6 +18031,59 @@ export interface operations {
             };
         };
     };
+    CompletionController_reports: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                status?: "pending" | "verified";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            bookingId: string;
+                            /** Format: uuid */
+                            reportedBy: string;
+                            /** Format: date-time */
+                            reportedAt: string;
+                            /** Format: date-time */
+                            verifiedAt: string | null;
+                            originalMinor: number;
+                            advanceMinor: number;
+                            overtimeMinor: number;
+                            overtimeMinutes: number;
+                            balanceMinor: number;
+                            platformFeeMinor: number;
+                            /** @enum {string} */
+                            currency: "LKR";
+                            title: string;
+                            /** @enum {string} */
+                            targetKind: "gig" | "rental";
+                            /** Format: date-time */
+                            endsAt: string;
+                            /** Format: date-time */
+                            checkedInAt: string | null;
+                            verificationReason: string | null;
+                            /** @enum {string|null} */
+                            reviewBlock: "booking_blocked" | "participant" | "recent_sign_in_required" | null;
+                        }[];
+                        /** Format: uuid */
+                        nextCursor: string | null;
+                    };
+                };
+            };
+        };
+    };
     CompletionController_verify: {
         parameters: {
             query?: never;
@@ -20336,6 +20421,39 @@ export interface operations {
                         status: "open" | "pending" | "failed" | "cancelled" | "paid" | "review";
                         /** Format: date-time */
                         createdAt: string;
+                    };
+                };
+            };
+        };
+    };
+    PaymentOrdersController_listOrderOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        bookingId: string;
+                        /** Format: date-time */
+                        checkedAt: string;
+                        /** @enum {string} */
+                        currency: "LKR";
+                        items: {
+                            /** @enum {string} */
+                            purpose: "advance" | "balance" | "deposit";
+                            amountMinor: number;
+                        }[];
                     };
                 };
             };

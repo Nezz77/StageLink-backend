@@ -1,6 +1,6 @@
 import { notifyUsers } from '../../../shared/notifications.js';
 import { databaseNow } from '../../../shared/database-clock.js';
-import { Body, Controller, Get, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { z } from 'zod';
@@ -9,7 +9,9 @@ import { PublicError } from '../auth/errors.js';
 import type { AuthService } from '../auth/service.js';
 import { ProfileService } from '../profiles/service.js';
 import { parse, schema, uuid } from '../payments/orders.js';
-import { agreementAmounts, completionAmounts, lockBooking, maxMinor, paidAdvance, paymentBlocked } from './lifecycle.js';
+import {
+  agreementAmounts, completionAmounts, isPaymentBlocked, lockBooking, maxMinor, paidAdvance, paymentBlocked, paymentBlockFields,
+} from './lifecycle.js';
 import { member } from './requests.js';
 
 const timestamp = z.iso.datetime();
@@ -28,6 +30,15 @@ const completion = z.object({
   originalMinor: minor, advanceMinor: minor, overtimeMinor: minor, overtimeMinutes: minor, balanceMinor: minor,
   platformFeeMinor: minor, currency: z.literal('LKR'),
 });
+const reviewStatus = z.enum(['pending', 'verified']);
+const queueQuery = z.object({ status: reviewStatus.default('pending'), cursor: uuid.optional() }).strict();
+const reviewBlock = z.enum(['booking_blocked', 'participant', 'recent_sign_in_required']);
+const completionReview = completion.extend({
+  title: z.string(), targetKind: z.enum(['gig', 'rental']), endsAt: timestamp, checkedInAt: timestamp.nullable(),
+  verificationReason: z.string().nullable(), reviewBlock: reviewBlock.nullable(),
+});
+const reviewQueue = z.object({ items: z.array(completionReview), nextCursor: uuid.nullable() });
+const bookingTitle = z.object({ title: z.string().trim().min(1).max(200) });
 const overtime = proposed.omit({ requestKey: true }).extend({
   id: uuid, bookingId: uuid, version: revision, proposedBy: uuid, createdAt: timestamp,
   status: z.enum(['pending', 'accepted', 'declined']), decidedBy: uuid.nullable(), decidedAt: timestamp.nullable(),
@@ -71,6 +82,10 @@ function overtimeClosed(): never {
   throw new PublicError(409, 'OVERTIME_CLOSED', 'Overtime is available for checked-in gigs before completion is reported.');
 }
 
+function needsRecentSignIn(createdAt: Date) {
+  return createdAt.getTime() < Date.now() - 15 * 60_000;
+}
+
 export function makeCompletionController(auth: AuthService) {
   const db = auth.deps.db;
   const profiles = new ProfileService(auth);
@@ -94,7 +109,7 @@ export function makeCompletionController(auth: AuthService) {
         if (actorId === booking.providerId || actorId === booking.customerId) {
           throw new PublicError(403, 'SELF_REVIEW_FORBIDDEN', 'Another administrator must verify this completion.');
         }
-        if (current.session.createdAt.getTime() < Date.now() - 15 * 60_000) {
+        if (needsRecentSignIn(current.session.createdAt)) {
           throw new PublicError(403, 'RECENT_LOGIN_REQUIRED', 'Sign in again before verifying completion.');
         }
       } else if (actorId === booking.providerId) {
@@ -268,6 +283,43 @@ export function makeCompletionController(auth: AuthService) {
         });
         await notifyUsers(tx, [booking.customerId], 'completion', booking.id, booking.id);
         return presentCompletion(record);
+      });
+    }
+
+    @Get('admin/bookings/completion-reports')
+    @Header('Cache-Control', 'private, no-store')
+    @ApiQuery({ name: 'status', enum: reviewStatus.options, required: false })
+    @ApiQuery({ name: 'cursor', type: String, required: false })
+    @ApiOkResponse({ schema: schema(reviewQueue) })
+    async reports(@Req() req: Request, @Query() query: unknown) {
+      const actor = await identity(req);
+      const { status, cursor } = parse(queueQuery, query);
+      return db.$transaction(async tx => {
+        const current = await profiles.actor(tx, actor, undefined, true);
+        profiles.verified(current);
+        const reports = await tx.bookingCompletion.findMany({
+          where: {
+            verifiedAt: status === 'pending' ? null : { not: null }, booking: { targetKind: { in: ['gig', 'rental'] } },
+            ...(cursor ? { bookingId: { gt: cursor } } : {}),
+          },
+          orderBy: { bookingId: 'asc' }, take: pageSize + 1,
+          include: { booking: { select: {
+            ...paymentBlockFields, customerId: true, providerId: true, targetKind: true, snapshot: true, endsAt: true,
+            checkIn: { select: { recordedAt: true } },
+          } } },
+        });
+        const recentSignInRequired = needsRecentSignIn(current.session.createdAt);
+        const items = reports.slice(0, pageSize).map(({ booking, ...report }) => {
+          const title = bookingTitle.safeParse(booking.snapshot);
+          const participant = [booking.customerId, booking.providerId].includes(current.user.id);
+          const blocked: z.infer<typeof reviewBlock> | null = report.verifiedAt ? null : participant ? 'participant'
+            : isPaymentBlocked(booking) ? 'booking_blocked' : recentSignInRequired ? 'recent_sign_in_required' : null;
+          return { ...presentCompletion(report), title: title.success ? title.data.title : 'StageLink booking',
+            targetKind: booking.targetKind === 'gig' ? 'gig' as const : 'rental' as const, endsAt: booking.endsAt.toISOString(),
+            checkedInAt: booking.checkIn?.recordedAt.toISOString() ?? null,
+            verificationReason: report.verificationReason, reviewBlock: blocked };
+        });
+        return { items, nextCursor: reports.length > pageSize ? items[pageSize - 1]!.bookingId : null };
       });
     }
 

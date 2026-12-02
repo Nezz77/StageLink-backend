@@ -10,7 +10,7 @@ Only an email-verified session currently acting as administrator receives `admin
 
 Partial PayHere refunds, PayHere provider payouts, manual bank payouts, production documents and live financial totals remain explicitly disabled. All advertised routes use test/sandbox money. `liveMoneyMovementEnabled` remains false. An internal reservation is not proof of a bank payout.
 
-For hosted merchant evidence, use the existing verified-administrator Stripe capability check and staging payment smoke workflow. Consult [Stripe key modes](https://docs.stripe.com/keys) and [PayHere sandbox testing](https://support.payhere.lk/sandbox-and-testing) when configuring test accounts. Frontend payment-option wiring and corresponding Figma flows remain pending.
+For hosted merchant evidence, use the existing verified-administrator Stripe capability check and staging payment smoke workflow. Consult [Stripe key modes](https://docs.stripe.com/keys) and [PayHere sandbox testing](https://support.payhere.lk/sandbox-and-testing) when configuring test accounts. The connected payment drawer and sandbox checkout UI are available for review in [frontend PR #16](https://github.com/Nezz77/StageLink/pull/16) and [frontend PR #17](https://github.com/Nezz77/StageLink/pull/17), with Figma links in both.
 
 Validation covers default configuration, independent account requirements, administrator visibility, disabled and revoked sessions, credential omission and historical full PayHere refund configuration. The HTTP test rejects external network requests and verifies that the payment order count does not change.
 
@@ -19,3 +19,9 @@ Validation covers default configuration, independent account requirements, admin
 The booking customer can read `GET /api/v1/payment-orders/{id}/checkout-options` before showing checkout controls. The response identifies the selected gateway when an attempt already exists. For each gateway, it returns `available`, `attemptExpiresAt`, and `unavailableReasons`. Those reasons cover account and configuration requirements, booking or order ineligibility, a different gateway already selected, an expired attempt, and too little time to create a new Stripe session.
 
 This read uses PostgreSQL time and does not start checkout, return a checkout URL, or contact a provider. The session creation endpoints recheck eligibility when the customer proceeds. Merchant and currency acceptance still require provider verification.
+
+## Amounts due before an order exists
+
+The booking customer can read `GET /api/v1/bookings/{id}/payment-order-options` for eligible purposes with a positive LKR amount and no existing order. The API uses the accepted agreement for the advance and refundable deposit and uses reported completion and a paid advance for the balance. The result is private and includes the time PostgreSQL checked eligibility.
+
+When the customer selects a purpose, send only that purpose to `POST /api/v1/bookings/{id}/payment-orders`. The write checks current eligibility again, calculates the amount and returns the existing order if the same purpose was already prepared.
