@@ -681,14 +681,32 @@ test('renter owns revisions and public browse only shows approved published equi
     assert.equal((await call('damage-claims', { ...damageInput, amountMinor: 100 }, renter)).data.code, 'DEDUCTION_NOT_ELIGIBLE');
     const damage = await call('damage-claims', damageInput, renter);
     assert.equal(damage.data.status, 'awaiting_customer');
+    const claimEvidence = 'admin/damage-claims/' + damage.data.id + '/evidence';
+    const photoAccess = 'assets/' + evidenceAsset.id + '/access';
+    assert.equal((await call(claimEvidence, undefined, admin)).status, 404);
+    assert.equal((await call(photoAccess, { variant: 'display' }, admin)).status, 404);
     const responsePath = 'damage-claims/' + damage.data.id + '/respond';
     assert.equal((await call(responsePath, { response: 'accepted' }, other)).status, 404);
     assert.equal((await call(responsePath, { response: 'accepted' }, winnerCustomer)).data.status, 'awaiting_admin');
+    assert.equal((await call(claimEvidence, undefined, other)).status, 403);
+    const proof = await call(claimEvidence, undefined, admin);
+    assert.equal(proof.status, 200);
+    assert.equal(proof.data.claimId, damage.data.id);
+    assert.equal(proof.data.reportRevision, returned.data.revision);
+    assert.deepEqual(proof.data.units.map((unit: { serial: string }) => unit.serial).sort(), [...inspection.data.units.map((unit: { serial: string }) => unit.serial)].sort());
+    assert.deepEqual(proof.data.accessories, [{ name: 'Power cable', present: true }]);
+    assert.deepEqual(proof.data.photoIds, [evidenceAsset.id]);
+    const evidenceCapability = await call(photoAccess, { variant: 'display' }, admin);
+    assert.equal(evidenceCapability.status, 200);
     const resolved = await call('admin/damage-claims/' + damage.data.id + '/resolve', {
       approveDeduction: false, reason: 'The agreement has no collected deposit.',
     }, admin);
     assert.equal(resolved.data.status, 'resolved_zero_deposit');
     assert.equal(resolved.data.refundMinor, 0);
+    assert.equal((await call(claimEvidence, undefined, admin)).status, 404);
+    assert.equal((await call(photoAccess, { variant: 'display' }, admin)).status, 404);
+    assert.equal((await fetch(base + evidenceCapability.data.url)).status, 401);
+    assert.equal((await call(photoAccess, { variant: 'display' }, winnerCustomer)).status, 200);
     assert.equal((await deps.db.damageClaim.findUniqueOrThrow({ where: { id: damage.data.id } })).reservationId, null);
     const chat = 'conversations/' + winner.id;
     assert.equal((await call(chat + '/messages', undefined, other)).status, 404);
