@@ -129,12 +129,35 @@ test('completion requires a paid advance, provider check-in and resolved overtim
     assert.equal((await call(checkoutPath, billing, customer)).status, 409);
 
     const verifyPath = 'admin/' + path + '/completion-verification';
+    const reportsPath = 'admin/bookings/completion-reports';
     const evidence = { reason: 'Confirmed the service took place.' };
+    const readReport = async (query = '') => {
+      const reply = await call(reportsPath + query, undefined, admin);
+      assert.equal(reply.status, 200);
+      return reply.data.items.find((item: { bookingId: string }) => item.bookingId === bookingId);
+    };
+    assert.equal((await call(reportsPath)).status, 401);
+    assert.equal((await call(reportsPath, undefined, provider)).status, 403);
+    assert.equal((await call(reportsPath + '?cursor=bad', undefined, admin)).status, 400);
+    assert.deepEqual(await readReport(), {
+      ...report.data, title: 'StageLink booking', targetKind: 'gig', endsAt: new Date(now - 90_000).toISOString(),
+      checkedInAt: arrival.data.recordedAt, verificationReason: null, reviewBlock: null,
+    });
+    assert.equal(await readReport('?cursor=' + bookingId), undefined);
+    assert.equal(await readReport('?status=verified'), undefined);
+    await deps.db.booking.update({ where: { id: bookingId }, data: { cancelledAt: new Date(), cancellationReason: 'Fixture cancellation.' } });
+    assert.equal((await readReport()).reviewBlock, 'booking_blocked');
+    await deps.db.booking.update({ where: { id: bookingId }, data: { cancelledAt: null, cancellationReason: null } });
+    await deps.db.authUser.update({ where: { id: admin.user.id }, data: { emailVerifiedAt: null } });
+    assert.equal((await call(reportsPath, undefined, admin)).data.code, 'EMAIL_VERIFICATION_REQUIRED');
+    await deps.db.authUser.update({ where: { id: admin.user.id }, data: { emailVerifiedAt: new Date() } });
     assert.equal((await call(verifyPath, evidence, customer)).status, 403);
     const verified = await serverClock(earlyClock, () => call(verifyPath, evidence, admin));
     assert.equal(verified.status, 200);
     assert.ok(verified.data.verifiedAt);
     assert.ok(Date.parse(verified.data.verifiedAt) <= (await databaseNow(deps.db)).getTime());
+    assert.equal(await readReport(), undefined);
+    assert.equal((await readReport('?status=verified')).verificationReason, evidence.reason);
     const journey = await call(path + '/journey', undefined, customer);
     assert.equal(journey.data.completion.verifiedAt, verified.data.verifiedAt);
     assert.equal(journey.data.completion.verificationReason, undefined);

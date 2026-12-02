@@ -35,12 +35,18 @@ export async function paidAdvance(tx: Prisma.TransactionClient, bookingId: strin
   }))?.status === 'paid';
 }
 
-export async function paymentBlocked(tx: Prisma.TransactionClient, bookingId: string, includeDispute = true) {
-  const booking = await tx.booking.findUniqueOrThrow({
-    where: { id: bookingId }, select: { cancelledAt: true, dispute: { select: { dismissedAt: true } }, refundRequest: { select: { status: true } } },
-  });
+export const paymentBlockFields = {
+  cancelledAt: true, dispute: { select: { dismissedAt: true } }, refundRequest: { select: { status: true } },
+} satisfies Prisma.BookingSelect;
+
+export function isPaymentBlocked(booking: Prisma.BookingGetPayload<{ select: typeof paymentBlockFields }>, includeDispute = true) {
   return Boolean(booking.cancelledAt || (includeDispute && booking.dispute?.dismissedAt === null) ||
     booking.refundRequest?.status === 'requested' || booking.refundRequest?.status === 'approved');
+}
+
+export async function paymentBlocked(tx: Prisma.TransactionClient, bookingId: string, includeDispute = true) {
+  const booking = await tx.booking.findUniqueOrThrow({ where: { id: bookingId }, select: paymentBlockFields });
+  return isPaymentBlocked(booking, includeDispute);
 }
 
 export async function checkoutExpiry(

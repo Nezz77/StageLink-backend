@@ -2773,6 +2773,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/bookings/completion-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CompletionController_reports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/bookings/{id}/completion-verification": {
         parameters: {
             query?: never;
@@ -18010,6 +18026,59 @@ export interface operations {
                         platformFeeMinor: number;
                         /** @enum {string} */
                         currency: "LKR";
+                    };
+                };
+            };
+        };
+    };
+    CompletionController_reports: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                status?: "pending" | "verified";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            bookingId: string;
+                            /** Format: uuid */
+                            reportedBy: string;
+                            /** Format: date-time */
+                            reportedAt: string;
+                            /** Format: date-time */
+                            verifiedAt: string | null;
+                            originalMinor: number;
+                            advanceMinor: number;
+                            overtimeMinor: number;
+                            overtimeMinutes: number;
+                            balanceMinor: number;
+                            platformFeeMinor: number;
+                            /** @enum {string} */
+                            currency: "LKR";
+                            title: string;
+                            /** @enum {string} */
+                            targetKind: "gig" | "rental";
+                            /** Format: date-time */
+                            endsAt: string;
+                            /** Format: date-time */
+                            checkedInAt: string | null;
+                            verificationReason: string | null;
+                            /** @enum {string|null} */
+                            reviewBlock: "booking_blocked" | "participant" | "recent_sign_in_required" | null;
+                        }[];
+                        /** Format: uuid */
+                        nextCursor: string | null;
                     };
                 };
             };
