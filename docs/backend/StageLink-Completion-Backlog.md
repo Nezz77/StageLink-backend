@@ -21,7 +21,7 @@ Full PayHere sandbox arbitration refunds and audited recovery are on `main`. Rec
 
 ## Remaining work in order
 
-The protected Vercel preview connects to the Mac-hosted backend. The customer catalog and shortlist have Figma screens and click-through states. Booking chat passed its hosted WebSocket check. Further frontend integration and hosted end-to-end checks remain open. [Frontend checkpoint](PROGRESS.md#29-november-frontend-connection) · [Hosted chat evidence](PROGRESS.md#1-december-hosted-websocket-verification).
+The Mac-hosted API and worker pass readiness locally. The protected Vercel preview needs a fresh HTTPS tunnel address and Vercel identity verification to update its routing. Booking chat passed its earlier hosted WebSocket check. [Current integration evidence](PROGRESS.md#2-december-payment-and-communications-integration) · [Hosted chat evidence](PROGRESS.md#1-december-hosted-websocket-verification).
 
 | Order | Task | Completion criteria |
 | --- | --- | --- |
@@ -30,6 +30,20 @@ The protected Vercel preview connects to the Mac-hosted backend. The customer ca
 | 3 | AI and private evidence, P15–P16 | Smoke test hosted models, evaluate ranking against representative listings and event briefs, and verify private PDF access on staging storage. |
 | 4 | Hosted communication, P17 | Verify SMTP and SMS delivery. Verify member SMS enrollment, replacement, consent, opt-out and delivery history on the hosted frontend. Update the corresponding Figma flows. |
 | 5 | Frontend and release, all phases | Connect account settings, marketplace bookings, support, payments and staff operations to the API. Update their Figma flows. Run staging end-to-end, access control, accessibility, load, backup restore and rollback checks. |
+
+## Evidence required for the nine open backend checks
+
+| Check | Evidence required |
+| --- | --- |
+| P11 sandbox checkout | Successful signed Stripe and PayHere callbacks matched to the same order, amount and currency in each provider's retrieval API. Include an audited recovery case and merchant evidence for Stripe LKR and Connect eligibility. |
+| P12 refunds and transfers | Confirmed Stripe and PayHere sandbox refunds and a Stripe test transfer for a supported LKR destination. Record the matching provider evidence and journal entries. |
+| P12 manual bank payout | An authorized bank payout route, independently reviewed execution evidence, and a matched settlement entry for the original reservation. |
+| P13 production document issuance | A production booking with an authorized invoice or receipt, generated from its confirmed financial record. Verify its content and authenticated download on the production configuration. |
+| P14 rental deductions | Hosted refund and deduction evidence for a rental claim, including the Stripe payout and the supported PayHere partial refund and deduction routes. Match each amount to its provider result and ledger entry. |
+| P15 live models and ranking | A successful hosted model smoke result and an evaluation report for representative listings and event briefs, with recorded judgments, model version and ranking results. |
+| P16 private evidence and arbitration | Hosted private PDF access has passed. Still needed are hosted arbitration execution, reconciled partial PayHere refunds, and PayHere payout and fee evidence matched to the dispute decision and ledger. |
+| P17 SMTP and SMS | Confirmed delivery to a controlled inbox and handset, along with hosted member enrollment, replacement, consent, opt-out and history checks. Verify administrator reminder and campaign outcomes against provider delivery status. |
+| P18 production release | Live financial totals that reconcile with the supported settlement workflows, plus signed-off security, accessibility, backup restore and rollback checks for the release candidate. |
 
 ## Backend build order
 
