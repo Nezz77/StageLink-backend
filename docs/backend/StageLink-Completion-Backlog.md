@@ -173,7 +173,7 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] The refund receipt and migration-readiness commits are present on `main`. The older draft PRs [#34](https://github.com/Nezz77/StageLink-backend/pull/34) and [#32](https://github.com/Nezz77/StageLink-backend/pull/32) represent those same commits.
 - [x] Combined backend payment capabilities, private support PDFs, case-scoped live refresh, assignee alerts and browser response headers passed Node and Python CI, including integration, contract and container checks. [Backend run](https://github.com/Nezz77/StageLink-backend/actions/runs/44980820024).
 - [x] Member SMS enrollment and delivery history passed frontend tests, TypeScript and production builds. Local HTTP checks exercised real PostgreSQL and Redis with a simulated SMS provider and confirmed account isolation, maintenance-safe controls and session revocation.
-- [ ] Verify the connected member SMS workflows in a hosted browser and update their Figma screens.
+- [ ] Verify the connected member SMS workflows in a hosted browser. Local browser verification, editable designs, wireframes and the prototype are linked from [Frontend PR #25](https://github.com/Nezz77/StageLink/pull/25).
 
 - [x] GitHub CI passed for uncertain PayHere refund recovery and matching database audit evidence at `52e0102`. See [run 44688362522](https://github.com/Nezz77/StageLink-backend/actions/runs/44688362522).
 
