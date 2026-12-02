@@ -6,6 +6,8 @@ Submit backend changes on a separate branch and open a pull request into `main` 
 
 **118 of 127 backend build checklist items are complete (92.9%)** as of 2 December 2026. The Mac and protected Vercel preview support staging. The payment-order options branch passed 103 local Node unit tests, the PostgreSQL checkout and completion suites, and GitHub CI. Browser tests used disposable records for the connected booking payments, invoice downloads, and admin reminder and SMS campaign flows. Their pull requests link to the corresponding Figma designs, wireframes, and prototypes. [Backend checks](https://github.com/Nezz77/StageLink-backend/pull/94/checks) · [Integration evidence](PROGRESS.md#2-december-payment-and-communications-integration) · [Completion checklist](StageLink-Completion-Backlog.md)
 
+Local integration also verified physical serial custody, private inspection photos, customer acknowledgment and correction, and release of cleared equipment. [Serial register](https://github.com/Nezz77/StageLink/pull/29) · [Inspection workflow](https://github.com/Nezz77/StageLink/pull/30)
+
 ## Start locally
 
 Use Node 24.22.1 and Docker. From the repository root:
