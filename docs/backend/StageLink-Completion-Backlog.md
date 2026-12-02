@@ -62,7 +62,7 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] P11 Verified-administrator recovery for confirmed missing sandbox captures and expired Stripe Checkout sessions. Recovery preserves the audit record and deduplicates later webhooks.
 - [x] P11 Read-only Stripe test capability checks for platform LKR and candidate connected destinations.
 - [x] P11 Read-only staging payment smoke command for Stripe and PayHere capture reconciliation, LKR and Connect capability evidence, and recorded checkout recovery.
-- [ ] P11 Verify real PayHere and Stripe sandbox callbacks, retrieval and audited recovery. Confirm Stripe merchant LKR support and Connect eligibility. The customer checkout UI and server-priced order preparation passed local checks. [Integration evidence](PROGRESS.md#2-december-payment-and-communications-integration).
+- [ ] P11 Verify real PayHere and Stripe sandbox callbacks, retrieval and audited recovery. Confirm Stripe merchant LKR support and Connect eligibility. The customer checkout UI passed local checks, and the server-priced advance passed through the Mac preview's HTTPS API. [Integration evidence](PROGRESS.md#2-december-payment-and-communications-integration).
 - [x] P12 provider check-in, counterparty overtime decisions, completion reporting and admin verification.
 - [x] P12 final balance from the accepted agreement and approved overtime, with sandbox checkout after reported completion.
 - [x] P12 cancellation, refund request review and atomic refund fund reservation.
