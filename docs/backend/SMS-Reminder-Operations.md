@@ -1,6 +1,6 @@
 # Booking SMS reminder operations
 
-Implemented 21 November 2026. Backend support for the administrator reminder queue; frontend/Figma queue controls and hosted SMS checks remain pending. The existing email queue API is unchanged.
+The backend supports the administrator SMS reminder queue. The connected System page exposes email and SMS status counts, filters and eligible actions. The frontend pull request includes Figma screens and local browser evidence for SMS cancellation and email retry. Hosted SMS checks remain pending. [Frontend PR #20](https://github.com/Nezz77/StageLink/pull/20).
 
 ## Read the queue
 
@@ -29,4 +29,4 @@ Cancellation remains available when delivery is disabled or read-only maintenanc
 
 The isolated PostgreSQL integration uses synthetic scheduler history and disposable `.test` accounts. It covers seven-state counts, booking/window/status filters, UUID pagination, omitted private fields, administrator/email verification, revoked/disabled sessions, origin/CSRF/body validation, identical concurrent cancellation, changed-command conflicts, preservation of automatic cancellation, unsupported retry, scheduler deduplication, a sender/cancellation race and deterministic rejection of an in-flight cancellation. Fixtures remove their own audit, reminder, payment, booking and account rows.
 
-Local validation passed: 64 Node unit tests, 31 integration scenarios, migrations deployed twice, TypeScript build and API contract generation. Hosted delivery and frontend/Figma behavior are separate pending checks.
+The backend validation passed 64 Node unit tests, 31 integration scenarios, a repeated migration deploy, TypeScript and API contract generation. The connected UI passed local browser tests with disposable records. Hosted delivery and integrated preview checks remain pending.
