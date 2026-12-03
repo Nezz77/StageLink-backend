@@ -1,5 +1,5 @@
-import { Body, Controller, Get, Header, HttpCode, Param, Post, Req } from '@nestjs/common';
-import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiParam, ApiTags, type SchemaObject } from '@nestjs/swagger';
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
+import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiParam, ApiQuery, ApiTags, type SchemaObject } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { z } from 'zod';
 import type { Booking, PaymentOrder, Prisma } from '../../../generated/prisma/client.js';
@@ -9,6 +9,7 @@ import type { AuthService, Identity } from '../auth/service.js';
 import { PublicError } from '../auth/errors.js';
 import { agreementAmounts, checkoutExpiry, lockBooking, paidAdvance, paymentBlocked } from '../bookings/lifecycle.js';
 import { member } from '../bookings/requests.js';
+import { snapshot } from '../bookings/selection.js';
 import { ProfileService } from '../profiles/service.js';
 import { stripeCheckoutDeadline, stripeCheckoutLifetimeMs } from './checkout-timing.js';
 
@@ -22,6 +23,15 @@ const order = z.object({
   status: z.enum(['open', 'pending', 'failed', 'cancelled', 'paid', 'review']), createdAt: z.iso.datetime(),
 });
 const page = z.object({ items: z.array(order) });
+const paymentHistory = z.object({
+  items: z.array(z.object({
+    bookingId: uuid, title: z.string().nullable(), startsAt: z.iso.datetime(),
+    completionReportedAt: z.iso.datetime().nullable(), documentCount: z.number().int().nonnegative(), orders: z.array(order),
+  })),
+  nextCursor: uuid.nullable(),
+});
+const customerDocuments = { kind: { in: ['invoice', 'receipt'] } } satisfies Prisma.BookingDocumentWhereInput;
+const historyPageSize = 20;
 const orderOptions = z.object({
   bookingId: uuid, checkedAt: z.iso.datetime(), currency: z.literal('LKR'),
   items: z.array(z.object({ purpose, amountMinor: minor.positive() })),
@@ -109,6 +119,46 @@ export function makePaymentOrdersController(auth: AuthService) {
   @ApiBearerAuth()
   @Controller()
   class PaymentOrdersController {
+    @Get('me/payment-history')
+    @Header('Cache-Control', 'private, no-store')
+    @ApiQuery({ name: 'cursor', type: String, required: false })
+    @ApiOkResponse({ schema: schema(paymentHistory) })
+    async history(@Req() req: Request, @Query('cursor') raw?: string) {
+      const { user } = await access.identity(req);
+      if (!user.roles.includes('customer')) throw new PublicError(403, 'ROLE_FORBIDDEN', 'A customer membership is required.');
+      const cursor = raw === undefined ? undefined : parse(uuid, raw);
+      const before = cursor ? await db.booking.findFirst({
+        where: { id: cursor, customerId: user.id },
+        select: { createdAt: true, id: true },
+      }) : null;
+      if (cursor && !before) throw new PublicError(404, 'PAYMENT_HISTORY_CURSOR_UNAVAILABLE', 'Refresh your payment history before continuing.');
+      const records = await db.booking.findMany({
+        where: {
+          customerId: user.id,
+          AND: [
+            { OR: [{ paymentOrders: { some: {} } }, { documents: { some: customerDocuments } }] },
+            ...(before ? [{ OR: [{ createdAt: { lt: before.createdAt } }, { createdAt: before.createdAt, id: { lt: before.id } }] }] : []),
+          ],
+        },
+        select: {
+          id: true, startsAt: true, snapshot: true,
+          completion: { select: { reportedAt: true } },
+          paymentOrders: { orderBy: { purpose: 'asc' } },
+          _count: { select: { documents: { where: customerDocuments } } },
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: historyPageSize + 1,
+      });
+      const items = records.slice(0, historyPageSize).map(record => {
+        const saved = snapshot.safeParse(record.snapshot);
+        return {
+          bookingId: record.id, title: saved.success ? saved.data.title : null, startsAt: record.startsAt.toISOString(),
+          completionReportedAt: record.completion?.reportedAt.toISOString() ?? null,
+          orders: record.paymentOrders.map(presentOrder), documentCount: record._count.documents,
+        };
+      });
+      return { items, nextCursor: records.length > historyPageSize ? items[historyPageSize - 1]!.bookingId : null };
+    }
+
     @Post('bookings/:id/payment-orders')
     @HttpCode(200)
     @ApiParam({ name: 'id', format: 'uuid' })

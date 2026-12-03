@@ -457,6 +457,17 @@ test('renter owns revisions and public browse only shows approved published equi
     const invoice = documents.data.items[0];
     assert.equal(invoice.snapshot.kind, 'invoice');
     assert.equal(invoice.snapshot.agreementDigest, agreement.data.digest);
+    const customerHistory = 'me/payment-history';
+    const invoiceHistory = await call(customerHistory, undefined, winnerCustomer);
+    assert.equal(invoiceHistory.status, 200);
+    const invoiceEntry = invoiceHistory.data.items.find((entry: { bookingId: string }) => entry.bookingId === winner.id);
+    assert.equal(invoiceEntry.documentCount, 1);
+    assert.deepEqual(invoiceEntry.orders, []);
+    assert.ok(invoiceEntry.title);
+    const unrelatedCustomer = winner.customerId === customer.user.id ? secondCustomer : customer;
+    assert.equal((await call(customerHistory, undefined, other)).status, 403);
+    assert.equal((await call(customerHistory + '?cursor=' + winner.id, undefined, unrelatedCustomer)).status, 404);
+    assert.equal((await call(customerHistory, undefined, unrelatedCustomer)).data.items.some((entry: { bookingId: string }) => entry.bookingId === winner.id), false);
     const documentPath = 'documents/' + invoice.id;
     assert.equal((await call(documentPath, undefined, other)).status, 404);
     assert.equal((await call(documentPath + '/download', undefined, winnerCustomer)).status, 409);
@@ -517,6 +528,11 @@ test('renter owns revisions and public browse only shows approved published equi
     assert.equal(advanceOrder.id, advanceOrders[1]!.data.id);
     assert.equal(advanceOrder.amountMinor, 175000);
     assert.equal(advanceOrder.status, 'open');
+    const paidHistory = await call(customerHistory, undefined, winnerCustomer);
+    assert.deepEqual(paidHistory.data.items.find((entry: { bookingId: string }) => entry.bookingId === winner.id).orders, [advanceOrder]);
+    const olderHistory = await call(customerHistory + '?cursor=' + winner.id, undefined, winnerCustomer);
+    assert.equal(olderHistory.status, 200);
+    assert.equal(olderHistory.data.items.some((entry: { bookingId: string }) => entry.bookingId === winner.id), false);
     assert.equal((await call(ordersPath, { purpose: 'balance' }, winnerCustomer)).status, 409);
     assert.equal((await call(ordersPath, { purpose: 'deposit' }, winnerCustomer)).status, 409);
     assert.equal((await call(ordersPath, { purpose: 'advance', amountMinor: 1 }, winnerCustomer)).status, 400);
@@ -525,7 +541,6 @@ test('renter owns revisions and public browse only shows approved published equi
     const checkoutPath = 'payment-orders/' + advanceOrder.id + '/sessions';
     const billing = { firstName: 'Test', lastName: 'Customer', phone: '0771234567', address: 'Main Street', city: 'Colombo', country: 'Sri Lanka' };
     assert.equal((await call(checkoutPath, billing, other)).data.code, 'ROLE_FORBIDDEN');
-    const unrelatedCustomer = winnerCustomer === customer ? secondCustomer : customer;
     assert.equal((await call(checkoutPath, billing, unrelatedCustomer)).status, 404);
     const checkout = await call(checkoutPath, billing, winnerCustomer);
     assert.equal(checkout.status, 200);

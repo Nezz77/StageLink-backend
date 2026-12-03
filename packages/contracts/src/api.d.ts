@@ -3269,6 +3269,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/payment-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PaymentOrdersController_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/bookings/{id}/payment-orders": {
         parameters: {
             query?: never;
@@ -20404,6 +20420,55 @@ export interface operations {
                         currency: "LKR";
                         /** @enum {string} */
                         status: "awaiting_customer" | "awaiting_admin" | "reserved" | "resolved_zero_deposit";
+                    };
+                };
+            };
+        };
+    };
+    PaymentOrdersController_history: {
+        parameters: {
+            query?: {
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            bookingId: string;
+                            title: string | null;
+                            /** Format: date-time */
+                            startsAt: string;
+                            /** Format: date-time */
+                            completionReportedAt: string | null;
+                            documentCount: number;
+                            orders: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                bookingId: string;
+                                /** @enum {string} */
+                                purpose: "advance" | "balance" | "deposit";
+                                amountMinor: number;
+                                /** @enum {string} */
+                                currency: "LKR";
+                                /** @enum {string} */
+                                status: "open" | "pending" | "failed" | "cancelled" | "paid" | "review";
+                                /** Format: date-time */
+                                createdAt: string;
+                            }[];
+                        }[];
+                        /** Format: uuid */
+                        nextCursor: string | null;
                     };
                 };
             };
