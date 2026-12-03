@@ -4,9 +4,11 @@ Submit backend changes on a separate branch and open a pull request into `main` 
 
 ## Verified build
 
-**118 of 127 backend build checklist items are complete (92.9%)** as of 2 December 2026. The Mac and protected Vercel preview support staging. The payment-order options branch passed 103 local Node unit tests, the PostgreSQL checkout and completion suites, and GitHub CI. Browser tests used disposable records for the connected booking payments, invoice downloads, and admin reminder and SMS campaign flows. Their pull requests link to the corresponding Figma designs, wireframes, and prototypes. [Backend checks](https://github.com/Nezz77/StageLink-backend/pull/94/checks) · [Integration evidence](PROGRESS.md#2-december-payment-and-communications-integration) · [Completion checklist](StageLink-Completion-Backlog.md)
+**118 of 127 backend build checklist items are complete (92.9%)** as of 3 December 2026. The Mac API passed readiness. The protected Vercel preview redirects to sign-in. The payment-order options branch passed 103 local Node unit tests, the PostgreSQL checkout and completion suites, and GitHub CI. Browser tests used disposable records for the connected booking payments, invoice downloads, and admin reminder and SMS campaign flows. Their pull requests link to the corresponding Figma designs, wireframes, and prototypes. [Backend checks](https://github.com/Nezz77/StageLink-backend/pull/94/checks) · [Integration evidence](PROGRESS.md#2-december-payment-and-communications-integration) · [Completion checklist](StageLink-Completion-Backlog.md)
 
 The 3 December checkpoint includes local verification for serial custody and inspections, deposit claims, administrator reconciliation, and private customer invoice and receipt PDFs. [Payment desk evidence](PROGRESS.md#3-december-payment-desk-integrations)
+
+Artist gig packages and writing suggestions, provider calendars, and approved portfolio previews passed local verification using the existing backend. [Artist integration evidence](PROGRESS.md#3-december-artist-and-provider-integrations)
 
 ## Start locally
 
