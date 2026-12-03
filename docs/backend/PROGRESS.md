@@ -1,6 +1,16 @@
 # StageLink backend checkpoint
 
-Updated 2 December 2026 against `main` and the pull requests below. The [completion backlog](StageLink-Completion-Backlog.md) tracks **118 of 127 backend checklist items complete (92.9%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+Updated 3 December 2026 against `main` and the pull requests below. The [completion backlog](StageLink-Completion-Backlog.md) tracks **118 of 127 backend checklist items complete (92.9%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+
+## 3 December payment desk integrations
+
+| Workflow | Verified evidence |
+| --- | --- |
+| Rental deposit claims | The renter proposed LKR 1,250 on a simulated LKR 3,000 deposit, the customer disputed it, and an administrator reviewed the private return evidence. PostgreSQL recorded balanced reservations of LKR 1,250 and LKR 1,750. Admin evidence access closed after resolution. Both GitHub workflows passed. [Backend #97](https://github.com/Nezz77/StageLink-backend/pull/97) · [Frontend #31](https://github.com/Nezz77/StageLink/pull/31) |
+| Administrator payment desk | The local browser verified LKR payment records, a revisioned payout hold, the recorded reservation, provider reconciliation, and the saved recovery reason. The customer received HTTP 403 on the admin endpoint. [Frontend #32](https://github.com/Nezz77/StageLink/pull/32) · [GitHub checks](https://github.com/Nezz77/StageLink/actions/runs/46998741485) |
+| Customer payment history and PDFs | PostgreSQL and the local browser verified invoice-only bookings, a captured test deposit, private invoice download and receipt preview, PDF retry, and an empty view for a separate customer. The worker issued two invoices and one receipt. [Backend #98](https://github.com/Nezz77/StageLink-backend/pull/98) · [Frontend #33](https://github.com/Nezz77/StageLink/pull/33) |
+
+The Mac API reported ready on 3 December with PostgreSQL and Redis available. The protected Vercel readiness request redirected to authentication. The full protected-preview browser check and hosted provider evidence remain open.
 
 ## 2 December payment and communications integration
 

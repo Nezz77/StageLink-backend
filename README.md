@@ -6,7 +6,7 @@ Backend changes go through feature branches and pull requests into `main` in [Ne
 
 As of 2 December 2026, **118 of 127 backend build checklist items are complete (92.9%)**. Booking chat passed WebSocket reconnect checks, and all eight staging equipment samples have approved manufacturer references. The payment-order options branch passed GitHub's Node and Python checks. Customer sandbox checkout, private PDFs, and administrator email and SMS controls are available for review in frontend pull requests with matching Figma flows. Hosted provider checks and release sign-off are open. [Backend checks](https://github.com/Nezz77/StageLink-backend/pull/94/checks) · [Integration evidence](docs/backend/PROGRESS.md#2-december-payment-and-communications-integration) · [Completion checklist](docs/backend/StageLink-Completion-Backlog.md)
 
-Renter serial custody and the booking inspection flow passed local browser and PostgreSQL checks. [Serial inventory](https://github.com/Nezz77/StageLink/pull/29) · [Dispatch and return inspections](https://github.com/Nezz77/StageLink/pull/30)
+The 3 December checkpoint includes browser and PostgreSQL evidence for renter custody and inspections, rental deposit claims, administrator reconciliation, and customer invoice downloads. [Payment desk evidence](docs/backend/PROGRESS.md#3-december-payment-desk-integrations)
 
 StageLink uses a layered architecture. The core is a modular NestJS REST API, with a separate BullMQ worker process and an internal FastAPI service. Prisma connects the Node services to PostgreSQL, Redis backs the queue and rate limiting, and an S3 adapter stores media. The private FastAPI service exposes health checks and supports opt-in model previews, artist writing suggestions and public gig embeddings.
 
