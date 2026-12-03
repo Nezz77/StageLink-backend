@@ -7336,6 +7336,7 @@ export interface operations {
         parameters: {
             query?: {
                 cursor?: string;
+                state?: "open" | "closed";
             };
             header?: never;
             path?: never;
@@ -7443,6 +7444,8 @@ export interface operations {
                             execution: "awaiting_gateway";
                         } | null;
                         eligibleHeldMinor: number | null;
+                        feeLimitMinor: number | null;
+                        destinationRevision: number | null;
                     };
                 };
             };
@@ -7525,6 +7528,7 @@ export interface operations {
                     mode: "refund" | "provider" | "split";
                     expectedHeldMinor: number;
                     refundMinor: number;
+                    expectedFeeMinor?: number;
                     reason: string;
                     /** @enum {boolean} */
                     evidenceReviewed: true;

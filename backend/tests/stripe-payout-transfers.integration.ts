@@ -271,14 +271,35 @@ async function checkPayoutReconciliation(
         subject: 'Partial service refund', body: 'Please review the captured service funds and approve the split.',
       }, customer);
       assert.equal(dispute.status, 200);
-      const decisionResponse = await post(base + 'admin/disputes/' + (await dispute.json()).id + '/decisions', {
+      const disputeId = (await dispute.json()).id;
+      const reviewPath = base + 'admin/disputes/' + disputeId;
+      assert.equal((await fetch(reviewPath, { headers: provider.headers })).status, 403);
+      const review = await fetch(reviewPath, { headers: admin.headers });
+      assert.equal(review.status, 200, await review.clone().text());
+      const { eligibleHeldMinor, feeLimitMinor, destinationRevision } = await review.json();
+      assert.deepEqual({ eligibleHeldMinor, feeLimitMinor, destinationRevision }, {
+        eligibleHeldMinor: 100000 + awardRefundMinor, feeLimitMinor: 5000, destinationRevision: 1,
+      });
+      const decisionInput = {
         mode: awardRefundMinor ? 'split' : 'provider', expectedHeldMinor: 100000 + awardRefundMinor, refundMinor: awardRefundMinor, destinationRevision: 1,
         evidenceReviewed: true, reason: 'Reviewed the evidence and approved the allocation.',
-      });
+      };
+      const staleFee = await post(reviewPath + '/decisions', { ...decisionInput, expectedFeeMinor: 4999 });
+      assert.equal(staleFee.status, 409);
+      assert.equal((await staleFee.json()).code, 'ARBITRATION_ALLOCATION_CHANGED');
+      const decisionResponse = await post(reviewPath + '/decisions', { ...decisionInput, expectedFeeMinor: 5000 });
       assert.equal(decisionResponse.status, 200, await decisionResponse.clone().text());
       const decision = await decisionResponse.json();
       assert.equal(decision.payoutMinor, 95000);
       assert.equal(decision.feeMinor, 5000);
+      const completed = await fetch(base + 'admin/disputes?state=closed', { headers: admin.headers });
+      assert.equal(completed.status, 200, await completed.clone().text());
+      assert.ok((await completed.json()).items.some((item: { id: string }) => item.id === disputeId));
+      const refreshed = await fetch(reviewPath, { headers: admin.headers });
+      const detail = await refreshed.json();
+      assert.equal(detail.decision.id, decision.id);
+      assert.equal(detail.eligibleHeldMinor, null);
+      assert.equal(detail.destinationRevision, null);
       const awardPath = base + 'admin/arbitrations/' + decision.id;
       const reserveAward = () => post(awardPath + '/payout', { destinationRevision: 1 });
       assert.equal((await post(awardPath + '/payout', { destinationRevision: 1 }, provider)).status, 403);

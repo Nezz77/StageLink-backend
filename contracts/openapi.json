@@ -9032,6 +9032,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "state",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "open",
+                "closed"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -9376,6 +9388,19 @@
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 2147483647
+                    },
+                    "feeLimitMinor": {
+                      "nullable": true,
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 2147483647
+                    },
+                    "destinationRevision": {
+                      "nullable": true,
+                      "type": "integer",
+                      "minimum": 0,
+                      "exclusiveMinimum": true,
+                      "maximum": 9007199254740991
                     }
                   },
                   "required": [
@@ -9389,7 +9414,9 @@
                     "dismissedAt",
                     "dismissalReason",
                     "decision",
-                    "eligibleHeldMinor"
+                    "eligibleHeldMinor",
+                    "feeLimitMinor",
+                    "destinationRevision"
                   ],
                   "additionalProperties": false
                 }
@@ -9641,6 +9668,11 @@
                     "maximum": 2147483647
                   },
                   "refundMinor": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2147483647
+                  },
+                  "expectedFeeMinor": {
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 2147483647
