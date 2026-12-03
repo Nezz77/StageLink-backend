@@ -395,6 +395,8 @@ Semantic calls are limited to five per customer per 24 hours and `AI_SEMANTIC_DA
 
 Use `recommendations:capture` with a plan containing `version: 1` and `mode: "weighted"` to evaluate the weighted ranker without an embedding model. Include the case's `weightedRequestKey` and relevance judgments using the case format below. Omit `expectedModel` and `semanticRequestKey`. The command captures and rereads only weighted results, then reports top-three reciprocal rank, nDCG and judged recall. It excludes cases with stale or unjudged results.
 
+The representative ranking integration covers 14 fictional listings and five Sri Lankan event briefs. It assigns relevance before making API requests. The initial isolated PostgreSQL run scored all five cases with mean reciprocal rank and judged recall of 1.00 and mean nDCG@3 of 0.914. The jazz gala and baila wedding ranked a lower-priced solo act above the preferred ensemble, reflecting the signals available to the weighted ranker. This run establishes a weighted baseline for comparison with the configured hosted model.
+
 ### Paired ranking evaluation
 
 For each staging brief, capture one weighted run and one run with `useSemantic: true`. Use separate request keys and keep the brief revision, requested genres, published catalog and matching weights fixed. Save both responses from `GET /api/v1/recommendations/:id`. Label results before inspecting how the two rankers ordered them.
