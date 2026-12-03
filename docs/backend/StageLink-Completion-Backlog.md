@@ -1,6 +1,6 @@
 # StageLink completion backlog
 
-Updated 2 December 2026. Scope comes from the final proposal, sections 4, 5 and 7, and the [interim report](https://chatgpt.com/library?file_id=libfile_52b19e94cb7c8191abf03766b2de8ca8&account_id=personal), sections 5.11, 6.4–6.8 and 7.6.
+Updated 3 December 2026. Scope comes from the final proposal, sections 4, 5 and 7, and the [interim report](https://chatgpt.com/library?file_id=libfile_52b19e94cb7c8191abf03766b2de8ca8&account_id=personal), sections 5.11, 6.4–6.8 and 7.6.
 
 ## Completed backend work
 
@@ -189,6 +189,8 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] Member SMS enrollment and delivery history passed frontend tests, TypeScript and production builds. Local HTTP checks exercised real PostgreSQL and Redis with a simulated SMS provider and confirmed account isolation, maintenance-safe controls and session revocation.
 - [x] The connected rental listing and serial register passed local API, browser and PostgreSQL checks for listing policy, physical stock and custody. [Listings #28](https://github.com/Nezz77/StageLink/pull/28) · [Serial inventory #29](https://github.com/Nezz77/StageLink/pull/29).
 - [x] The connected rental inspection passed local checks for private image validation, dispatch and return acknowledgment, correction, quarantine, and physical stock release. [Inspections #30](https://github.com/Nezz77/StageLink/pull/30).
+- [x] The connected deposit claim passed local checks across renter, customer and administrator roles, including a balanced test reservation and expiry of administrator evidence access on resolution. [Backend #97](https://github.com/Nezz77/StageLink-backend/pull/97) · [Frontend #31](https://github.com/Nezz77/StageLink/pull/31).
+- [x] Connected payment records passed local administrator reconciliation and customer PDF checks. [Administrator Payments #32](https://github.com/Nezz77/StageLink/pull/32) · [Customer payment history #33](https://github.com/Nezz77/StageLink/pull/33).
 - [ ] Verify the connected member SMS workflows in a hosted browser. Local browser verification, editable designs, wireframes and the prototype are linked from [Frontend PR #25](https://github.com/Nezz77/StageLink/pull/25).
 
 - [x] GitHub CI passed for uncertain PayHere refund recovery and matching database audit evidence at `52e0102`. See [run 44688362522](https://github.com/Nezz77/StageLink-backend/actions/runs/44688362522).
