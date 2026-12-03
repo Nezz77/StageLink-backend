@@ -3237,6 +3237,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/damage-claims/{id}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["DamageClaimsController_evidence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/damage-claims/{id}/resolve": {
         parameters: {
             query?: never;
@@ -20287,6 +20303,52 @@ export interface operations {
                         }[];
                         /** Format: uuid */
                         nextCursor: string | null;
+                    };
+                };
+            };
+        };
+    };
+    DamageClaimsController_evidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        claimId: string;
+                        /** Format: uuid */
+                        bookingId: string;
+                        bookingTitle: string;
+                        reportRevision: number;
+                        /** Format: date-time */
+                        submittedAt: string;
+                        /** Format: date-time */
+                        acknowledgedAt: string;
+                        units: {
+                            /** Format: uuid */
+                            unitId: string;
+                            /** @enum {string} */
+                            condition: "good" | "worn" | "damaged" | "missing";
+                            notes: string;
+                            serial: string;
+                        }[];
+                        accessories: {
+                            name: string;
+                            present: boolean;
+                        }[];
+                        photoIds: string[];
+                        notes: string;
                     };
                 };
             };
