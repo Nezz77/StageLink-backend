@@ -2,6 +2,14 @@
 
 Updated 3 December 2026 against `main` and the pull requests below. The [completion backlog](StageLink-Completion-Backlog.md) tracks **118 of 127 backend checklist items complete (92.9%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 3 December artist and provider integrations
+
+- Artist gig drafts support Standard, Deluxe and VIP packages and separately priced add-ons. Browser checks confirmed saving across reloads, versioned publication, pausing, owner-only gig lists, and review and use of suggested gig and biography text. The existing backend processed writing requests using a controlled responder. [Frontend PR #34](https://github.com/Nezz77/StageLink/pull/34) · [GitHub checks](https://github.com/Nezz77/StageLink/actions/runs/47041596013).
+- Provider calendar and weekly-hours screens use the signed-in account. Browser checks confirmed all-day and timed blocks, reload persistence, removal, rejection over an accepted booking, permitted adjacent time, and owner isolation. An edit to a time field alone can be saved. Unit tests cover Colombo and clock changes. [Frontend PR #35](https://github.com/Nezz77/StageLink/pull/35) · [GitHub checks](https://github.com/Nezz77/StageLink/actions/runs/47044178817).
+- Artist portfolios use stored uploads, draft editing, moderation and approved customer media. The shared upload client passed against the local API and media worker after the browser file picker timed out. Browser checks confirmed the private admin preview, customer playback and the 30-second seek limit, a reel returned for changes, resubmission, approval, and the customer player prompt. Third-party video playback and hosted uploads remain to be verified. [Frontend PR #36](https://github.com/Nezz77/StageLink/pull/36) · [GitHub checks](https://github.com/Nezz77/StageLink/actions/runs/47050732190).
+- The latest frontend stack passed 223 local tests, TypeScript, the production build, and GitHub CI and Vercel deployment checks. Each pull request includes editable Figma designs, wireframes, and linked prototypes.
+- The Mac readiness route returned 200 with migration `20261129020000_event_brief_matching_radius`. The protected Vercel preview returned a 302 sign-in redirect. The 127-item backend checklist remains at **118 complete (92.9%)**. [Evidence requirements](StageLink-Completion-Backlog.md#evidence-required-for-the-nine-open-backend-checks).
+
 ## 3 December payment desk integrations
 
 | Workflow | Verified evidence |

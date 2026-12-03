@@ -2,6 +2,8 @@
 
 The 2 December 2026 checkpoint includes hosted booking chat verification, approved equipment reference coverage across the Mac staging catalog, and locally verified customer payment and administrator communication interfaces. **118 of 127 backend build checklist items are complete (92.9%)**, counting each item equally and excluding frontend-only entries. The [completion backlog](StageLink-Completion-Backlog.md) holds the checkboxes and [build history](PROGRESS.md) records the evidence.
 
+The 3 December checkpoint records local verification for renter inspections, deposit claims, payment records, artist gig and writing tools, provider date blackouts, and moderated artist media. The nine remaining checks require hosted provider evidence or production sign-off. [Payment and artist integration evidence](PROGRESS.md#3-december-artist-and-provider-integrations) · [Evidence requirements](StageLink-Completion-Backlog.md#evidence-required-for-the-nine-open-backend-checks)
+
 The original plan was prepared on 1 November 2026 before backend implementation started. It covers the then-current public, customer, artist, equipment-provider and administrator workflows, the 14 frontend feature extensions, and the backend responsibilities in the proposal.
 
 ## 1. Baseline and source of requirements
