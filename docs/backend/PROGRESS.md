@@ -2,6 +2,12 @@
 
 Updated 4 December 2026 against `main` and the pull requests below. The [completion backlog](StageLink-Completion-Backlog.md) tracks **118 of 127 backend checklist items complete (92.9%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 4 December connected inbox and support desk
+
+The connected Messages inbox reads saved booking conversations and pre-booking enquiries. Browser verification covered customer and artist replies, a renter with no access to the enquiry, unsent reply protection and the same persistent booking message for both participants. The isolated database contained one enquiry, two enquiry replies and one booking message before cleanup. TypeScript, 234 frontend tests, the connected build and GitHub checks passed. [Frontend #48](https://github.com/Nezz77/StageLink/pull/48) · [GitHub checks](https://github.com/Nezz77/StageLink/actions/runs/47354690728).
+
+The connected Help & disputes page and administrator queue use the existing support API. The local browser opened the case form. The file chooser connection dropped, and direct API verification covered the worker's sanitized PDF, owner and administrator access, outsider denial, duplicate submission, stale staff edits, assignment, private notes, public replies, resolution and reopening. TypeScript, 237 frontend tests and the connected build passed. The isolated test stack was removed. The PR includes editable design, wireframe and clickable member and staff flows. End-to-end browser attachment and live refresh verification are pending. [Frontend #49](https://github.com/Nezz77/StageLink/pull/49).
+
 ## 4 December public catalog and guest booking
 
 The connected landing page loads published artist and rental listings with their counts. The local browser hid an unpublished listing, resumed a guest's selected rental after sign-in, checked availability, submitted a request, and opened it in the connected My bookings list. The test database was removed. TypeScript, 231 frontend tests, the connected build, and GitHub verification passed. The pull request includes the editable Figma design, wireframe, and clickable prototype. [Frontend #47](https://github.com/Nezz77/StageLink/pull/47) · [GitHub checks](https://github.com/Nezz77/StageLink/actions/runs/47349040566).
