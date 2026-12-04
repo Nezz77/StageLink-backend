@@ -2,6 +2,10 @@
 
 Updated 4 December 2026 against `main` and the pull requests below. The [completion backlog](StageLink-Completion-Backlog.md) tracks **118 of 127 backend checklist items complete (92.9%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 4 December public catalog and guest booking
+
+The connected landing page loads published artist and rental listings with their counts. The local browser hid an unpublished listing, resumed a guest's selected rental after sign-in, checked availability, submitted a request, and opened it in the connected My bookings list. The test database was removed. TypeScript, 231 frontend tests, the connected build, and GitHub verification passed. The pull request includes the editable Figma design, wireframe, and clickable prototype. [Frontend #47](https://github.com/Nezz77/StageLink/pull/47) · [GitHub checks](https://github.com/Nezz77/StageLink/actions/runs/47349040566).
+
 ## 4 December sandbox payout controls
 
 Two disposable administrators used the connected Payments tab to record sandbox evidence, flag it, save a corrected revision, confirm it, and reverse the posted journal. The browser showed both revisions and blocked the recorder's review and the reviewer's reversal. PostgreSQL confirmed that the reversal restored LKR 1,000 to the original reserve. The typed client verified customer denial and stale revision rejection. The test database was removed. The pull request links the Figma design, wireframe, and clickable prototype. Live bank payout evidence remains open. [Frontend #45](https://github.com/Nezz77/StageLink/pull/45).
