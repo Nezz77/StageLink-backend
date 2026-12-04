@@ -9,7 +9,7 @@ import { hasJournalSqlState, openAccount, postedBalance, postJournal } from '../
 import { PublicError } from '../auth/errors.js';
 import type { AuthService } from '../auth/service.js';
 import { parse, schema, uuid } from '../payments/orders.js';
-import { assertPayoutProvider } from '../payments/payout-eligibility.js';
+import { assertPayoutProvider, reviewedPayoutRevision } from '../payments/payout-eligibility.js';
 import { ProfileService } from '../profiles/service.js';
 import { agreementAmounts, completionAmounts, lockBooking, maxMinor } from './lifecycle.js';
 import { member } from './requests.js';
@@ -23,7 +23,7 @@ const create = z.object({
   assetIds: z.array(uuid).max(5).refine(ids => new Set(ids.map(id => id.toLowerCase())).size === ids.length).optional(),
 }).strict();
 const decide = z.object({
-  mode, expectedHeldMinor: minor.positive(), refundMinor: minor, reason, evidenceReviewed: z.literal(true),
+  mode, expectedHeldMinor: minor.positive(), refundMinor: minor, expectedFeeMinor: minor.optional(), reason, evidenceReviewed: z.literal(true),
   destinationRevision: z.number().int().positive().max(maxMinor).nullable(),
 }).strict();
 const dismissal = z.object({ reason }).strict();
@@ -46,6 +46,10 @@ const dispute = z.object({
   decision: allocation.nullable(),
 });
 const adminDispute = dispute.extend({ eligibleHeldMinor: minor.nullable() });
+const arbitrationReview = adminDispute.extend({
+  feeLimitMinor: minor.nullable(), destinationRevision: z.number().int().positive().nullable(),
+});
+const disputeQueue = z.enum(['open', 'closed']);
 const page = z.object({ items: z.array(adminDispute), nextCursor: uuid.nullable() });
 const include = {
   attachments: { orderBy: { position: 'asc' }, select: { assetId: true } },
@@ -214,14 +218,20 @@ export function makeArbitrationController(auth: AuthService) {
 
     @Get('admin/disputes')
     @ApiQuery({ name: 'cursor', type: String, required: false })
+    @ApiQuery({ name: 'state', enum: disputeQueue.options, required: false })
     @ApiOkResponse({ schema: schema(page) })
-    async queue(@Req() req: Request, @Query('cursor') raw?: string) {
+    async queue(@Req() req: Request, @Query('cursor') raw?: string, @Query('state') rawState?: string) {
       const actor = await identity(req);
       const cursor = raw === undefined ? undefined : parse(uuid, raw);
+      const state = parse(disputeQueue, rawState ?? 'open');
       return db.$transaction(async tx => {
         profiles.verified(await profiles.actor(tx, actor, undefined, true));
         const rows = await tx.bookingDispute.findMany({
-          where: { decision: null, dismissedAt: null, ...(cursor ? { id: { gt: cursor } } : {}) },
+          where: {
+            ...(state === 'open' ? { decision: null, dismissedAt: null }
+              : { OR: [{ decision: { isNot: null } }, { dismissedAt: { not: null } }] }),
+            ...(cursor ? { id: { gt: cursor } } : {}),
+          },
           orderBy: { id: 'asc' }, take: 31, include,
         });
         const items = rows.slice(0, 30).map(row => ({ ...present(row, true), eligibleHeldMinor: null }));
@@ -231,15 +241,27 @@ export function makeArbitrationController(auth: AuthService) {
 
     @Get('admin/disputes/:id')
     @ApiParam({ name: 'id', format: 'uuid' })
-    @ApiOkResponse({ schema: schema(adminDispute) })
+    @ApiOkResponse({ schema: schema(arbitrationReview) })
     async detail(@Req() req: Request, @Param('id') id: string) {
       const actor = await identity(req);
       return db.$transaction(async tx => {
         profiles.verified(await profiles.actor(tx, actor, undefined, true));
-        const row = await tx.bookingDispute.findUnique({ where: { id: parse(uuid, id) }, include });
+        const row = await tx.bookingDispute.findUnique({
+          where: { id: parse(uuid, id) },
+          include: { ...include, booking: { select: { providerId: true, targetKind: true, agreedAt: true, cancelledAt: true } } },
+        });
         if (!row) throw new PublicError(404, 'BOOKING_DISPUTE_NOT_FOUND', 'This booking dispute is unavailable.');
-        const eligible = row.decision || row.dismissedAt ? null : await eligibleFunds(tx, row.bookingId);
-        return { ...present(row, true), eligibleHeldMinor: eligible?.total ?? null };
+        const current = present(row, true);
+        const noAllocation = { ...current, eligibleHeldMinor: null, feeLimitMinor: null, destinationRevision: null };
+        if (row.decision || row.dismissedAt || !row.booking.agreedAt || row.booking.cancelledAt) return noAllocation;
+        const eligible = await eligibleFunds(tx, row.bookingId);
+        if (!eligible) return noAllocation;
+        const [agreement, destinationRevision] = await Promise.all([
+          agreementAmounts(tx, row.bookingId),
+          reviewedPayoutRevision(tx, row.booking),
+        ]);
+        const feeLimitMinor = completionAmounts(agreement, 0).platformFeeMinor;
+        return { ...current, eligibleHeldMinor: eligible.total, feeLimitMinor, destinationRevision };
       }, { isolationLevel: 'RepeatableRead' });
     }
 
@@ -281,7 +303,8 @@ export function makeArbitrationController(auth: AuthService) {
           if (existing) {
             if (existing.decidedBy === actorId && existing.mode === input.mode && existing.refundMinor === input.refundMinor &&
               existing.heldMinor === input.expectedHeldMinor && existing.reason === input.reason &&
-              existing.destinationRevision === input.destinationRevision) return presentDecision(existing);
+              existing.destinationRevision === input.destinationRevision &&
+              (input.expectedFeeMinor === undefined || existing.feeMinor === input.expectedFeeMinor)) return presentDecision(existing);
             throw new PublicError(409, 'ARBITRATION_ALREADY_DECIDED', 'This dispute already has a decision.');
           }
           if (booking.cancelledAt || !booking.agreedAt) unavailable();
@@ -289,6 +312,9 @@ export function makeArbitrationController(auth: AuthService) {
           if (!eligible || eligible.total !== input.expectedHeldMinor) unavailable();
           const fee = completionAmounts(await agreementAmounts(tx, booking.id), 0).platformFeeMinor;
           const amounts = arbitrationAmounts(input.mode, eligible.total, input.refundMinor, fee);
+          if (input.expectedFeeMinor !== undefined && input.expectedFeeMinor !== amounts.feeMinor) {
+            throw new PublicError(409, 'ARBITRATION_ALLOCATION_CHANGED', 'Reload the case before confirming the allocation.');
+          }
           if (!amounts.payoutMinor && input.destinationRevision !== null) {
             throw new PublicError(400, 'INVALID_ARBITRATION_DESTINATION', 'Omit the destination revision when no payout is due.');
           }

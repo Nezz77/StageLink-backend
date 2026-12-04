@@ -177,17 +177,25 @@ export class ProfileService {
   }
 }
 
-// Payment authorization must also enforce provider verification and booking eligibility.
-// An approved destination is bound to its exact revision, never to a mutable user-only reference.
-export async function assertReviewedDestination(tx:Tx,userId:string,revision:number){
-  await tx.$queryRaw`SELECT id FROM auth_users WHERE id=${userId}::uuid FOR UPDATE`;
-  const p=await tx.payoutDestination.findUnique({where:{userId},include:{user:true}});
-  const approved = p && p.revision === revision && p.status === 'approved' && !p.user.disabledAt && p.user.emailVerifiedAt;
-  const version = approved && await tx.payoutDestinationVersion.findUnique({
+export async function reviewedDestination(tx: Tx, userId: string) {
+  const destination = await tx.payoutDestination.findUnique({
+    where: { userId },
+    select: { revision: true, status: true, user: { select: { disabledAt: true, emailVerifiedAt: true } } },
+  });
+  if (!destination || destination.status !== 'approved' || destination.user.disabledAt || !destination.user.emailVerifiedAt) return null;
+  const { revision } = destination;
+  const version = await tx.payoutDestinationVersion.findUnique({
     where: { userId_revision: { userId, revision } }, select: { status: true },
   });
-  if (!p || !version || version.status !== 'approved') {
+  return version?.status === 'approved' ? { userId, revision } : null;
+}
+
+// Payment authorization binds the approval to the exact destination revision under the provider account lock.
+export async function assertReviewedDestination(tx: Tx, userId: string, revision: number) {
+  await tx.$queryRaw`SELECT id FROM auth_users WHERE id=${userId}::uuid FOR UPDATE`;
+  const destination = await reviewedDestination(tx, userId);
+  if (destination?.revision !== revision) {
     throw new PublicError(409, 'DESTINATION_NOT_APPROVED', 'The current payout destination needs review.');
   }
-  return{userId:p.userId,revision:p.revision};
+  return destination;
 }
