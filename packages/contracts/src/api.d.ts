@@ -6416,6 +6416,11 @@ export interface operations {
                     requestKey: string;
                     expectedRevision: number;
                     useSemantic?: boolean;
+                    /**
+                     * @description Explicitly approve the provider that can receive the current brief title and description. Required for Gemini semantic ranking.
+                     * @enum {string}
+                     */
+                    semanticProvider?: "openai" | "gemini";
                     genres?: string[];
                 };
             };

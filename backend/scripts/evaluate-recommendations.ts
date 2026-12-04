@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { listingEmbeddingInput } from '../api/src/ai/embedding-client.js';
 import { briefEmbeddingInput, semanticWeight } from '../api/src/ai/semantic-ranking.js';
+import { embeddingModels } from '../shared/config.js';
 
 const uuid = z.uuid().transform(value => value.toLowerCase());
 const revision = z.number().int().positive().max(2_147_483_647);
@@ -17,7 +18,7 @@ export const recommendationRun = z.object({
 export const caseKey = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/);
 export const judgments = z.array(z.object({ gigId: uuid, relevance: z.number().int().min(0).max(3) }).strict()).min(1).max(500)
   .refine(rows => new Set(rows.map(row => row.gigId)).size === rows.length && rows.some(row => row.relevance > 0));
-export const evaluationModel = z.enum(['text-embedding-3-small', 'text-embedding-3-large']);
+export const evaluationModel = z.enum(embeddingModels);
 const weightedScenario = z.object({
   key: caseKey, judgments,
   weighted: recommendationRun.extend({ method: z.literal('weighted_catalog_v1') }),
