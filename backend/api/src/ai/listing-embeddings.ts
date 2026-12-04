@@ -4,6 +4,7 @@ import type { Request } from 'express';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { ListingEmbedding, Prisma } from '../../../generated/prisma/client.js';
+import { embeddingProvider } from '../../../shared/config.js';
 import { databaseNow } from '../../../shared/database-clock.js';
 import { PublicError } from '../auth/errors.js';
 import type { AuthService } from '../auth/service.js';
@@ -128,7 +129,7 @@ export function makeListingEmbeddingsController(auth: AuthService) {
         throw error;
       }
 
-      const result = await requestEmbedding(config, model, claim.text);
+      const result = await requestEmbedding(config, model, claim.text, 'listing');
       return db.$transaction(async tx => {
         // Check the deadline after waiting for any concurrent retry of this row.
         await tx.$queryRaw`
@@ -145,7 +146,7 @@ export function makeListingEmbeddingsController(auth: AuthService) {
         await tx.listingEmbedding.updateMany({ where: { ...attempt, startedAt: { gt: startedAfter } }, data });
         if (result) {
           await tx.aiModelCall.create({ data: {
-            provider: 'openai', model, capability: 'listing-embedding', outcome: result.outcome,
+            provider: embeddingProvider(model), model, capability: 'listing-embedding', outcome: result.outcome,
             latencyMs: result.latencyMs, inputTokens: result.inputTokens, createdAt: now,
           } });
         }

@@ -6248,6 +6248,14 @@
                   "useSemantic": {
                     "type": "boolean"
                   },
+                  "semanticProvider": {
+                    "description": "Explicitly approve the provider that can receive the current brief title and description. Required for Gemini semantic ranking.",
+                    "type": "string",
+                    "enum": [
+                      "openai",
+                      "gemini"
+                    ]
+                  },
                   "genres": {
                     "maxItems": 10,
                     "type": "array",
