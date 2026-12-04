@@ -6,6 +6,10 @@ Updated 4 December 2026 against `main` and the pull requests below. The [complet
 
 The connected administrator report uses booking events and posted sandbox journals for UTC date ranges. Local tests confirmed three agreed bookings, LKR 2,000 in captured service payments, restricted access, and unavailable live financial totals. The browser checked an empty date range, the live mode, and CSV export. The 30 exported daily rows reconciled with the API totals. The 228 frontend tests and the connected build passed. [Frontend #42](https://github.com/Nezz77/StageLink/pull/42).
 
+## 4 December Mac preview release
+
+The Mac preview upgraded from `3fd54bf` to `56bb54c` using the repository Dockerfile. The PostgreSQL restore drill matched data, sequences, constraints, indexes, triggers and routines. An isolated upgrade and rollback used the same schema and preserved a disposable session and a profile edit. The API, worker, FastAPI and HTTPS gateway passed release readiness. The public tunnel returned HTTP 401 for administrator analytics without a session and HTTP 404 at its root. Vercel still requires authenticator verification before saving the new upstream and redeploying. [Backend #101](https://github.com/Nezz77/StageLink-backend/pull/101) · [GitHub checks](https://github.com/Nezz77/StageLink-backend/actions/runs/47172870898).
+
 ## 3 December AI operations and booking disputes
 
 - Administrator Model Ops reads the configured provider and model health, token totals, prompt revisions, and match weights. A local FastAPI readiness responder and Redis verified the separate latency and lookup counters. Local tests covered administrator access, prompt revision conflicts, publication and restoration, and opt-in model previews using a controlled responder. [Frontend #37](https://github.com/Nezz77/StageLink/pull/37) · [Frontend #38](https://github.com/Nezz77/StageLink/pull/38) · [Backend #99](https://github.com/Nezz77/StageLink-backend/pull/99).
