@@ -5559,6 +5559,13 @@ export interface operations {
                         configured: boolean;
                         capabilities: string[];
                         version: string | null;
+                        /** @description Time for the API to check AI service readiness. */
+                        readinessLatencyMs: number | null;
+                        /** @description Redis server keyspace counters since its most recent statistics reset. */
+                        redisLookups: {
+                            hits: number;
+                            misses: number;
+                        } | null;
                     };
                 };
             };
