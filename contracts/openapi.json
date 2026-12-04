@@ -52990,6 +52990,237 @@
         ]
       }
     },
+    "/api/v1/admin/bookings/{id}/payout-preparation": {
+      "get": {
+        "operationId": "PayoutsController_preparation",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "bookingId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "currency": {
+                      "type": "string",
+                      "enum": [
+                        "LKR"
+                      ]
+                    },
+                    "hold": {
+                      "nullable": true,
+                      "type": "object",
+                      "properties": {
+                        "bookingId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "revision": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 2147483647
+                        },
+                        "held": {
+                          "type": "boolean"
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        }
+                      },
+                      "required": [
+                        "bookingId",
+                        "revision",
+                        "held",
+                        "reason",
+                        "createdAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "payout": {
+                      "nullable": true,
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "bookingId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "providerId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "destinationRevision": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 2147483647
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "grossMinor": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 2147483647
+                        },
+                        "platformFeeMinor": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 2147483647
+                        },
+                        "netMinor": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 2147483647
+                        },
+                        "currency": {
+                          "type": "string",
+                          "enum": [
+                            "LKR"
+                          ]
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "reserved",
+                            "review_required"
+                          ]
+                        },
+                        "stripeTransferStatus": {
+                          "nullable": true,
+                          "type": "string",
+                          "enum": [
+                            "uncertain",
+                            "transferred",
+                            "review_required",
+                            "rejected"
+                          ]
+                        },
+                        "manualSandboxPayoutStatus": {
+                          "nullable": true,
+                          "type": "string",
+                          "enum": [
+                            "awaiting_review",
+                            "settled",
+                            "review_required",
+                            "reversed"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "bookingId",
+                        "providerId",
+                        "destinationRevision",
+                        "createdAt",
+                        "grossMinor",
+                        "platformFeeMinor",
+                        "netMinor",
+                        "currency",
+                        "status",
+                        "stripeTransferStatus",
+                        "manualSandboxPayoutStatus"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "offer": {
+                      "nullable": true,
+                      "type": "object",
+                      "properties": {
+                        "destinationRevision": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 2147483647
+                        },
+                        "grossMinor": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 2147483647
+                        },
+                        "platformFeeMinor": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 2147483647
+                        },
+                        "netMinor": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 2147483647
+                        }
+                      },
+                      "required": [
+                        "destinationRevision",
+                        "grossMinor",
+                        "platformFeeMinor",
+                        "netMinor"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "blockedBy": {
+                      "nullable": true,
+                      "type": "string",
+                      "enum": [
+                        "held",
+                        "completion_unverified",
+                        "destination_unavailable",
+                        "payment_review",
+                        "insufficient_balance"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "bookingId",
+                    "currency",
+                    "hold",
+                    "payout",
+                    "offer",
+                    "blockedBy"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Provider earnings and payout reservations"
+        ]
+      }
+    },
     "/api/v1/admin/bookings/{id}/holds": {
       "post": {
         "operationId": "PayoutsController_hold",
@@ -53107,6 +53338,16 @@
                   "destinationRevision": {
                     "type": "integer",
                     "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "expectedGrossMinor": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2147483647
+                  },
+                  "expectedPlatformFeeMinor": {
+                    "type": "integer",
+                    "minimum": 0,
                     "maximum": 2147483647
                   }
                 },

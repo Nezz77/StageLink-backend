@@ -3429,6 +3429,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/bookings/{id}/payout-preparation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PayoutsController_preparation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/bookings/{id}/holds": {
         parameters: {
             query?: never;
@@ -20996,6 +21012,71 @@ export interface operations {
             };
         };
     };
+    PayoutsController_preparation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        bookingId: string;
+                        /** @enum {string} */
+                        currency: "LKR";
+                        hold: {
+                            /** Format: uuid */
+                            bookingId: string;
+                            revision: number;
+                            held: boolean;
+                            reason: string;
+                            /** Format: date-time */
+                            createdAt: string;
+                        } | null;
+                        payout: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            bookingId: string;
+                            /** Format: uuid */
+                            providerId: string;
+                            destinationRevision: number;
+                            /** Format: date-time */
+                            createdAt: string;
+                            grossMinor: number;
+                            platformFeeMinor: number;
+                            netMinor: number;
+                            /** @enum {string} */
+                            currency: "LKR";
+                            /** @enum {string} */
+                            status: "reserved" | "review_required";
+                            /** @enum {string|null} */
+                            stripeTransferStatus: "uncertain" | "transferred" | "review_required" | "rejected" | null;
+                            /** @enum {string|null} */
+                            manualSandboxPayoutStatus: "awaiting_review" | "settled" | "review_required" | "reversed" | null;
+                        } | null;
+                        offer: {
+                            destinationRevision: number;
+                            grossMinor: number;
+                            platformFeeMinor: number;
+                            netMinor: number;
+                        } | null;
+                        /** @enum {string|null} */
+                        blockedBy: "held" | "completion_unverified" | "destination_unavailable" | "payment_review" | "insufficient_balance" | null;
+                    };
+                };
+            };
+        };
+    };
     PayoutsController_hold: {
         parameters: {
             query?: never;
@@ -21046,6 +21127,8 @@ export interface operations {
                     /** Format: uuid */
                     bookingId: string;
                     destinationRevision: number;
+                    expectedGrossMinor?: number;
+                    expectedPlatformFeeMinor?: number;
                 };
             };
         };
