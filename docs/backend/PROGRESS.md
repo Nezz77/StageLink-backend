@@ -2,13 +2,17 @@
 
 Updated 4 December 2026 against `main` and the pull requests below. The [completion backlog](StageLink-Completion-Backlog.md) tracks **118 of 127 backend checklist items complete (92.9%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 4 December provider overview
+
+The artist and renter overviews load stored booking activity, clearly labeled sandbox payouts, upcoming bookings, and outstanding requests. The local browser showed two requests and LKR 0.00 in posted sandbox payouts for the artist. Accepting the pending request moved it to the upcoming list. The unrelated rental provider's lists were empty. TypeScript, 240 frontend tests and the connected build passed, and the test stack was removed. The pull request links the Figma design, wireframe, and prototype. [Frontend #51](https://github.com/Nezz77/StageLink/pull/51).
+
 ## 4 December private provider verification
 
 The connected verification pages use the existing provider history and administrator case APIs. The local browser attached a validated synthetic PDF and image, submitted the rental provider's case, confirmed the reviewer could open both previews, recorded an approval, and returned to the provider's saved decision and file. The local API and worker also verified PDF sanitization, denial for an unrelated account, revocation of a reviewer grant after case closure, rejection and versioned resubmission. TypeScript, 240 frontend tests and the connected build passed. Disposable cases and assets were removed. The PR includes the Figma design, wireframe and both prototype journeys. P16 still needs the open arbitration and settlement evidence. [Frontend #50](https://github.com/Nezz77/StageLink/pull/50).
 
 ## 4 December Gemini ranking option
 
-The backend can use Gemini Embedding 2 for listing indexing and semantic ranking while retaining OpenAI support. A new Gemini request requires explicit provider consent. The local tests checked private brief fields, model-specific listing vectors, matching weights, fallback, and Gemini usage attribution. The pinned Node runtime passed 103 unit tests and four PostgreSQL-backed tests, and FastAPI passed 26 tests with controlled provider responses. The Mac's AI service currently reports health-only. P15 still requires a live provider call and paired ranking evidence from staging. [Backend #105](https://github.com/Nezz77/StageLink-backend/pull/105).
+The backend can use Gemini Embedding 2 for listing indexing and semantic ranking while retaining OpenAI support. A new Gemini request requires explicit provider consent. The local tests checked private brief fields, model-specific listing vectors, matching weights, fallback, and Gemini usage attribution. The pinned Node runtime passed 103 unit tests and four PostgreSQL-backed tests, and FastAPI passed 26 tests with controlled provider responses. Both GitHub jobs passed after restarting the Node job that was cancelled during package setup. The Mac's AI service currently reports health-only. P15 still requires a live provider call and paired ranking evidence from staging. [Backend #105](https://github.com/Nezz77/StageLink-backend/pull/105) · [GitHub checks](https://github.com/Nezz77/StageLink-backend/actions/runs/47386073564).
 
 ## 4 December connected inbox and support desk
 
