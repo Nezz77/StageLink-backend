@@ -241,7 +241,9 @@ Record the returned sandbox refund number and run without flags to observe the p
 
 Providers can read `GET /api/v1/me/earnings`. Administrators can read `GET /api/v1/admin/payments` and submit `{expectedRevision, held, reason}` to `POST /api/v1/admin/bookings/:id/holds`. Use hold revision `0` for a booking without a prior hold.
 
-`POST /api/v1/admin/payouts` takes `{bookingId, destinationRevision}` and reserves the sandbox service funds once. It requires administrator-verified completion, paid service orders and the current approved destination. `GET /api/v1/payouts/:id` is scoped to the provider and administrators. A reservation status of `review_required` signals a hold, destination change or payment review. `stripeTransferStatus` reports the status of a connected-account transfer separately from reservation eligibility.
+Verified administrators can read `GET /api/v1/admin/bookings/:id/payout-preparation` for the current hold, reservation, or eligible sandbox amounts. The response includes the approved destination revision and any eligibility blocker. A request for a booking the administrator participates in is denied. The route checks the available sandbox balance and uses private, uncached responses.
+
+`POST /api/v1/admin/payouts` takes `{bookingId, destinationRevision}` and reserves the sandbox service funds once. It requires administrator-verified completion, paid service orders and the current approved destination. Send `expectedGrossMinor` and `expectedPlatformFeeMinor` together to bind the reservation to the amounts reviewed in the UI. The server rechecks them under the booking lock and returns `PAYOUT_AMOUNTS_CHANGED` if either differs. `GET /api/v1/payouts/:id` is scoped to the provider and administrators. A reservation status of `review_required` signals a hold, destination change or payment review. `stripeTransferStatus` reports the status of a connected-account transfer separately from reservation eligibility.
 
 ### Repair a stale payout destination
 
