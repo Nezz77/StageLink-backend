@@ -21,7 +21,7 @@ Full PayHere sandbox arbitration refunds and audited recovery are on `main`. Rec
 
 ## Remaining work in order
 
-The Mac-hosted API and worker pass readiness locally. The protected Vercel preview needs a fresh HTTPS tunnel address and Vercel identity verification to update its routing. Booking chat passed its earlier hosted WebSocket check. [Current integration evidence](PROGRESS.md#2-december-payment-and-communications-integration) · [Hosted chat evidence](PROGRESS.md#1-december-hosted-websocket-verification).
+The Mac-hosted API and worker pass readiness. The protected Vercel preview used the Mac API for sign-in, a saved booking, an invoice and participant chat. [Current integration evidence](PROGRESS.md#4-december-protected-booking-preview) · [Hosted chat evidence](PROGRESS.md#1-december-hosted-websocket-verification).
 
 | Order | Task | Completion criteria |
 | --- | --- | --- |
