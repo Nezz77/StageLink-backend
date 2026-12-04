@@ -21,7 +21,7 @@ Full PayHere sandbox arbitration refunds and audited recovery are on `main`. Rec
 
 ## Remaining work in order
 
-The Mac-hosted API and worker pass readiness. The protected Vercel preview used the Mac API for sign-in, a saved booking, an invoice and participant chat. [Current integration evidence](PROGRESS.md#4-december-protected-booking-preview) · [Hosted chat evidence](PROGRESS.md#1-december-hosted-websocket-verification).
+The Mac-hosted API and worker pass readiness. The protected Vercel preview used the Mac API for sign-in, a saved booking, an invoice and participant chat. The latest preview also passed email consent and campaign draft checks. [Current integration evidence](PROGRESS.md#4-december-protected-booking-preview) · [Hosted chat evidence](PROGRESS.md#1-december-hosted-websocket-verification).
 
 | Order | Task | Completion criteria |
 | --- | --- | --- |
