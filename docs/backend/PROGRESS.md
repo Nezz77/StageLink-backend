@@ -2,6 +2,12 @@
 
 Updated 4 December 2026 against `main` and the pull requests below. The [completion backlog](StageLink-Completion-Backlog.md) tracks **118 of 127 backend checklist items complete (92.9%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 4 December communication operations
+
+- System reads the configured mail transport and SMS delivery settings, and can check the mail relay without sending a message. The browser reached the local relay and checked a saved SMS draft, its empty audience, and the paused delivery state. GitHub's frontend verification passed. [Frontend #43](https://github.com/Nezz77/StageLink/pull/43) · [GitHub checks](https://github.com/Nezz77/StageLink/actions/runs/47262941447).
+- Members saved and revoked promotional email consent from Email settings. The admin browser created a draft, reviewed one opted-in sample recipient, scheduled it for Sri Lanka time, and cancelled it. The delivery count changed from Queued to Skipped, and the local mail relay received zero messages. Local API checks covered access control, stale consent, audience changes and scheduling retries. TypeScript, 231 frontend tests and the connected build passed. The PR links the editable screens, wireframes and clickable prototypes for both roles. [Frontend #44](https://github.com/Nezz77/StageLink/pull/44).
+- The P17 hosted check still needs delivery evidence from a controlled inbox and handset, plus member SMS enrollment and history in the connected Vercel preview. [Completion criteria](StageLink-Completion-Backlog.md#evidence-required-for-the-nine-open-backend-checks).
+
 ## 4 December administrator analytics
 
 The connected administrator report uses booking events and posted sandbox journals for UTC date ranges. Local tests confirmed three agreed bookings, LKR 2,000 in captured service payments, restricted access, and unavailable live financial totals. The browser checked an empty date range, the live mode, and CSV export. The 30 exported daily rows reconciled with the API totals. The 228 frontend tests and the connected build passed. [Frontend #42](https://github.com/Nezz77/StageLink/pull/42).
