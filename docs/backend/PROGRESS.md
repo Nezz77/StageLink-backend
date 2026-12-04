@@ -2,6 +2,10 @@
 
 Updated 4 December 2026 against `main` and the pull requests below. The [completion backlog](StageLink-Completion-Backlog.md) tracks **118 of 127 backend checklist items complete (92.9%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 5 December provider earnings
+
+The artist and renter Earnings tab now loads the account's stored payments and payout records. The browser displayed a sandbox reservation with LKR 1,000 gross, LKR 50 platform fee and LKR 950 net. It opened the authenticated booking PDF and refreshed the history. API verification confirmed the rendered PDF and denied access to an unrelated renter. The local test stack was removed. TypeScript, 241 frontend tests, the connected build and GitHub checks passed. The pull request links the Figma design, wireframe and prototype. [Frontend #52](https://github.com/Nezz77/StageLink/pull/52) · [GitHub checks](https://github.com/Nezz77/StageLink/actions/runs/47398132993).
+
 ## 4 December provider overview
 
 The artist and renter overviews load stored booking activity, clearly labeled sandbox payouts, upcoming bookings, and outstanding requests. The local browser showed two requests and LKR 0.00 in posted sandbox payouts for the artist. Accepting the pending request moved it to the upcoming list. The unrelated rental provider's lists were empty. TypeScript, 240 frontend tests and the connected build passed, and the test stack was removed. The pull request links the Figma design, wireframe, and prototype. [Frontend #51](https://github.com/Nezz77/StageLink/pull/51).
