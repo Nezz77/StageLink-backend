@@ -4,7 +4,13 @@ Submit backend changes on a separate branch and open a pull request into `main` 
 
 ## Verified build
 
-**118 of 127 backend build checklist items are complete (92.9%)** as of 2 December 2026. The Mac and protected Vercel preview support staging. The payment-order options branch passed 103 local Node unit tests, the PostgreSQL checkout and completion suites, and GitHub CI. Browser tests used disposable records for the connected booking payments, invoice downloads, and admin reminder and SMS campaign flows. Their pull requests link to the corresponding Figma designs, wireframes, and prototypes. [Backend checks](https://github.com/Nezz77/StageLink-backend/pull/94/checks) · [Integration evidence](PROGRESS.md#2-december-payment-and-communications-integration) · [Completion checklist](StageLink-Completion-Backlog.md)
+**118 of 127 backend build checklist items are complete (92.9%)** as of 4 December 2026. The Mac API passed readiness and the protected Vercel preview passed sign-in, booking, chat and sandbox invoice checks. The payment-order options branch passed 103 local Node unit tests, the PostgreSQL checkout and completion suites, and GitHub CI. Browser tests used disposable records for the connected booking payments, invoice downloads, and admin reminder and SMS campaign flows. Their pull requests link to the corresponding Figma designs, wireframes, and prototypes. [Backend checks](https://github.com/Nezz77/StageLink-backend/pull/94/checks) · [Integration evidence](PROGRESS.md#2-december-payment-and-communications-integration) · [Completion checklist](StageLink-Completion-Backlog.md)
+
+The 4 December local checks covered mail relay readiness, member email preferences, and administrator email and SMS campaigns. [Communication evidence](PROGRESS.md#4-december-communication-operations)
+
+The 3 December checkpoint includes local verification for serial custody and inspections, deposit claims, administrator reconciliation, and private customer invoice and receipt PDFs. [Payment desk evidence](PROGRESS.md#3-december-payment-desk-integrations)
+
+Artist gig packages and writing suggestions, provider calendars, and approved portfolio previews passed local verification using the existing backend. [Artist integration evidence](PROGRESS.md#3-december-artist-and-provider-integrations)
 
 ## Start locally
 
@@ -513,11 +519,11 @@ Booking reminder and SMS verification deadlines use database time, including aft
 
 ## Stop SMS notifications
 
-Members can stop booking SMS, promotional SMS or both through the authenticated off-only action, including during maintenance. Contact revocation now records consent evidence and invalidates queued messages without erasing submitted delivery history. See [SMS contact and opt-out flow](SMS-Contact-Verification.md). Frontend/Figma controls and hosted delivery remain pending.
+Members can stop booking SMS, promotional SMS or both through the authenticated off-only action, including during maintenance. Contact revocation now records consent evidence and invalidates queued messages without erasing submitted delivery history. See [SMS contact and opt-out flow](SMS-Contact-Verification.md). Local member enrollment, consent and history checks passed. Hosted delivery remains open. [Member SMS screens](https://github.com/Nezz77/StageLink/pull/25).
 
 ## Promotional SMS
 
-Verified administrators can draft, preview, schedule, cancel and monitor consent-based SMS campaigns. Delivery defaults off, shares the SMS submission budget, and rechecks saved contact consent before submission. See [promotional SMS workflow](Promotional-SMS.md). Hosted delivery and frontend/Figma controls remain pending.
+Verified administrators can draft, preview, schedule, cancel and monitor consent-based SMS campaigns. Delivery defaults off, shares the SMS submission budget, and rechecks saved contact consent before submission. See [promotional SMS workflow](Promotional-SMS.md). Local administrator draft, audience review and cancellation checks passed. Hosted delivery remains open. [Administrator communications screens](https://github.com/Nezz77/StageLink/pull/43).
 
 ## Booking SMS operations
 

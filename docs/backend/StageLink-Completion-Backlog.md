@@ -1,6 +1,6 @@
 # StageLink completion backlog
 
-Updated 2 December 2026. Scope comes from the final proposal, sections 4, 5 and 7, and the [interim report](https://chatgpt.com/library?file_id=libfile_52b19e94cb7c8191abf03766b2de8ca8&account_id=personal), sections 5.11, 6.4–6.8 and 7.6.
+Updated 4 December 2026. Scope comes from the final proposal, sections 4, 5 and 7, and the [interim report](https://chatgpt.com/library?file_id=libfile_52b19e94cb7c8191abf03766b2de8ca8&account_id=personal), sections 5.11, 6.4–6.8 and 7.6.
 
 ## Completed backend work
 
@@ -21,7 +21,7 @@ Full PayHere sandbox arbitration refunds and audited recovery are on `main`. Rec
 
 ## Remaining work in order
 
-The protected Vercel preview connects to the Mac-hosted backend. The customer catalog and shortlist have Figma screens and click-through states. Booking chat passed its hosted WebSocket check. Further frontend integration and hosted end-to-end checks remain open. [Frontend checkpoint](PROGRESS.md#29-november-frontend-connection) · [Hosted chat evidence](PROGRESS.md#1-december-hosted-websocket-verification).
+The Mac-hosted API and worker pass readiness. The protected Vercel preview used the Mac API for sign-in, a saved booking, an invoice and participant chat. The latest preview also passed email consent and campaign draft checks. [Current integration evidence](PROGRESS.md#4-december-protected-booking-preview) · [Hosted chat evidence](PROGRESS.md#1-december-hosted-websocket-verification).
 
 | Order | Task | Completion criteria |
 | --- | --- | --- |
@@ -30,6 +30,20 @@ The protected Vercel preview connects to the Mac-hosted backend. The customer ca
 | 3 | AI and private evidence, P15–P16 | Smoke test hosted models, evaluate ranking against representative listings and event briefs, and verify private PDF access on staging storage. |
 | 4 | Hosted communication, P17 | Verify SMTP and SMS delivery. Verify member SMS enrollment, replacement, consent, opt-out and delivery history on the hosted frontend. Update the corresponding Figma flows. |
 | 5 | Frontend and release, all phases | Connect account settings, marketplace bookings, support, payments and staff operations to the API. Update their Figma flows. Run staging end-to-end, access control, accessibility, load, backup restore and rollback checks. |
+
+## Evidence required for the nine open backend checks
+
+| Check | Evidence required |
+| --- | --- |
+| P11 sandbox checkout | Successful signed Stripe and PayHere callbacks matched to the same order, amount and currency in each provider's retrieval API. Include an audited recovery case and merchant evidence for Stripe LKR and Connect eligibility. |
+| P12 refunds and transfers | Confirmed Stripe and PayHere sandbox refunds and a Stripe test transfer for a supported LKR destination. Record the matching provider evidence and journal entries. |
+| P12 manual bank payout | An authorized bank payout route, independently reviewed execution evidence, and a matched settlement entry for the original reservation. |
+| P13 production document issuance | A production booking with an authorized invoice or receipt, generated from its confirmed financial record. Verify its content and authenticated download on the production configuration. |
+| P14 rental deductions | Hosted refund and deduction evidence for a rental claim, including the Stripe payout and the supported PayHere partial refund and deduction routes. Match each amount to its provider result and ledger entry. |
+| P15 live models and ranking | A successful hosted model smoke result and an evaluation report for representative listings and event briefs, with recorded judgments, model version and ranking results. |
+| P16 private evidence and arbitration | Hosted private PDF access has passed. Still needed are hosted arbitration execution, reconciled partial PayHere refunds, and PayHere payout and fee evidence matched to the dispute decision and ledger. |
+| P17 SMTP and SMS | Confirmed delivery to a controlled inbox and handset, along with hosted member enrollment, replacement, consent, opt-out and history checks. Verify administrator reminder and campaign outcomes against provider delivery status. |
+| P18 production release | Live financial totals that reconcile with the supported settlement workflows, plus signed-off security, accessibility, backup restore and rollback checks for the release candidate. |
 
 ## Backend build order
 
@@ -118,7 +132,7 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] P15 Offline paired ranking evaluator with graded relevance, fallback counts and snapshot compatibility checks.
 - [x] P15 Staging command to capture and score paired runs using the same briefs, explicit semantic opt-in and replay-safe request keys.
 - [x] P15 Staging smoke command for hosted model readiness, a synthetic prompt preview and recorded usage.
-- [ ] P15 Live model smoke test and ranking evaluation against a representative catalog and event briefs. The weighted evaluator passed the city and matching-radius scenarios in the local PostgreSQL suite. [Weighted evaluation](README.md#weighted-ranking-evaluation).
+- [ ] P15 Live model smoke test and ranking evaluation against a representative catalog and event briefs. The local weighted evaluation scored five representative synthetic briefs against 14 fictional listings. [Ranking evidence](PROGRESS.md#3-december-ai-operations-and-booking-disputes).
 - [x] P15 Manufacturer reference bundle with original and mkII Yamaha DXS and DXR references, QSC K.2 speakers, administrator preview, digest-based approval and safeguards for duplicate, conflicting and retired entries. [Bundle guide](Equipment-Reference-Bundle.md).
 - [x] P15 Read-only equipment reference coverage report for published rental listings and versioned manufacturer/model reviews.
 - [x] P15 Approve the bundled references on staging and expand coverage against the rental catalog. The Mac preview approved all 23 existing references and added two manufacturer sources to cover all eight published staging samples. [Staging coverage evidence](Equipment-Reference-Bundle.md#1-december-staging-coverage).
@@ -142,7 +156,7 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] P16 Stripe test provider arbitration payouts and associated fees, including destination repair, bank settlement and reversal accounting.
 - [x] P16 Stripe test fee settlement for awards with no provider payment, with provider evidence checks, reversal accounting, participant status and analytics.
 - [x] P16 PayHere sandbox customer arbitration refunds for full captured card-payment allocations, with reconciliation, shared reserve settlement and participant status.
-- [ ] P16 Hosted verification PDF access, hosted arbitration execution verification, partial PayHere refund reconciliation, and PayHere provider payout and fee execution. [Private PDF access passed on the Mac preview](PROGRESS.md#1-december-hosted-verification-pdf-check).
+- [ ] P16 Hosted verification PDF access, hosted arbitration execution verification, partial PayHere refund reconciliation, and PayHere provider payout and fee execution. Private PDF access passed on the Mac preview. The booking dispute and administrator case review passed local checks. [Hosted PDF evidence](PROGRESS.md#1-december-hosted-verification-pdf-check) · [Local arbitration evidence](PROGRESS.md#3-december-ai-operations-and-booking-disputes).
 - [x] P17 Maintenance-safe member SMS opt-out, transactional queue invalidation and consent audit records for number revocation.
 - [x] P17 Member web SMS preferences with backend sign-in and maintenance-safe opt-out. [Frontend PR](https://github.com/Nezz77/StageLink/pull/1).
 - [x] P17 Member web SMS enrollment, replacement, separate booking and promotional opt-ins, and contact removal. [Frontend PR](https://github.com/Nezz77/StageLink/pull/4).
@@ -173,6 +187,12 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] The refund receipt and migration-readiness commits are present on `main`. The older draft PRs [#34](https://github.com/Nezz77/StageLink-backend/pull/34) and [#32](https://github.com/Nezz77/StageLink-backend/pull/32) represent those same commits.
 - [x] Combined backend payment capabilities, private support PDFs, case-scoped live refresh, assignee alerts and browser response headers passed Node and Python CI, including integration, contract and container checks. [Backend run](https://github.com/Nezz77/StageLink-backend/actions/runs/44980820024).
 - [x] Member SMS enrollment and delivery history passed frontend tests, TypeScript and production builds. Local HTTP checks exercised real PostgreSQL and Redis with a simulated SMS provider and confirmed account isolation, maintenance-safe controls and session revocation.
+- [x] The connected rental listing and serial register passed local API, browser and PostgreSQL checks for listing policy, physical stock and custody. [Listings #28](https://github.com/Nezz77/StageLink/pull/28) · [Serial inventory #29](https://github.com/Nezz77/StageLink/pull/29).
+- [x] The connected rental inspection passed local checks for private image validation, dispatch and return acknowledgment, correction, quarantine, and physical stock release. [Inspections #30](https://github.com/Nezz77/StageLink/pull/30).
+- [x] The connected deposit claim passed local checks across renter, customer and administrator roles, including a balanced test reservation and expiry of administrator evidence access on resolution. [Backend #97](https://github.com/Nezz77/StageLink-backend/pull/97) · [Frontend #31](https://github.com/Nezz77/StageLink/pull/31).
+- [x] Connected payment records passed local administrator reconciliation and customer PDF checks. [Administrator Payments #32](https://github.com/Nezz77/StageLink/pull/32) · [Customer payment history #33](https://github.com/Nezz77/StageLink/pull/33).
+- [x] Artist gigs, provider calendars and artist media passed local integration, browser, GitHub and Figma checks. [Gig editor #34](https://github.com/Nezz77/StageLink/pull/34) · [Calendar #35](https://github.com/Nezz77/StageLink/pull/35) · [Portfolio #36](https://github.com/Nezz77/StageLink/pull/36).
+- [x] Members saved and revoked promotional email consent. The administrator tested relay readiness, SMS drafts, and email campaign audience review, scheduling and cancellation against the local API. The pull requests include the Figma designs, wireframes and clickable prototypes. [Communication operations #43](https://github.com/Nezz77/StageLink/pull/43) · [Email campaigns #44](https://github.com/Nezz77/StageLink/pull/44).
 - [ ] Verify the connected member SMS workflows in a hosted browser. Local browser verification, editable designs, wireframes and the prototype are linked from [Frontend PR #25](https://github.com/Nezz77/StageLink/pull/25).
 
 - [x] GitHub CI passed for uncertain PayHere refund recovery and matching database audit evidence at `52e0102`. See [run 44688362522](https://github.com/Nezz77/StageLink-backend/actions/runs/44688362522).
