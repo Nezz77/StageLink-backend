@@ -2,6 +2,10 @@
 
 Updated 5 December 2026 against `main` and the pull requests below. The [completion backlog](StageLink-Completion-Backlog.md) tracks **118 of 127 backend checklist items complete (92.9%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 5 December HTTPS ranking baseline
+
+The current Mac release evaluated the fixed set of 14 fictional listings and five judged briefs through its HTTPS gateway. All five scored, with reciprocal rank 1.000, graded nDCG@3 0.914 and judged recall 1.000. The disposable accounts, listings, briefs and runs were removed. P15 still needs a successful live provider smoke and a paired semantic evaluation. [Evidence requirement](StageLink-Completion-Backlog.md#evidence-required-for-the-nine-open-backend-checks).
+
 ## 5 December protected Vercel preview
 
 The protected `integration/live-support-cases` deployment at `963aa76` reached the Mac release `c2d8bc2` through a temporary HTTPS gateway. Anonymous access redirected to Vercel sign-in. The signed-in health page reported the expected Mac fingerprint. A browser session verified the real catalog, administrator public reply, private note and case resolution, then restored the member session and confirmed that the member saw the reply and resolution. The member view withheld the private note. The worker recorded one support notification, and the disposable accounts and case were removed. The current Vercel path used the periodic HTTP refresh. A persistent free gateway still depends on Tailscale device sign-in. [Vercel deployment](https://vercel.com/nezz77/stagelink/F3HY8qYYGQgiHy2pFyex8nNjSLt3).
