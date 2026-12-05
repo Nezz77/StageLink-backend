@@ -2,6 +2,10 @@
 
 Updated 5 December 2026 against `main` and the pull requests below. The [completion backlog](StageLink-Completion-Backlog.md) tracks **118 of 127 backend checklist items complete (92.9%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 5 December protected Vercel preview
+
+The protected `integration/live-support-cases` deployment at `963aa76` reached the Mac release `c2d8bc2` through a temporary HTTPS gateway. Anonymous access redirected to Vercel sign-in. The signed-in health page reported the expected Mac fingerprint. A browser session verified the real catalog, administrator public reply, private note and case resolution, then restored the member session and confirmed that the member saw the reply and resolution. The member view withheld the private note. The worker recorded one support notification, and the disposable accounts and case were removed. The current Vercel path used the periodic HTTP refresh. A persistent free gateway still depends on Tailscale device sign-in. [Vercel deployment](https://vercel.com/nezz77/stagelink/F3HY8qYYGQgiHy2pFyex8nNjSLt3).
+
 ## 5 December combined Mac release
 
 The Mac API, worker and AI service now run `c2d8bc2`. The build retains the previous release's booking and payment features and adds reviewed sandbox payout controls, the opt-in Gemini option, and verified staff case detail. The release image passed 104 unit tests, 17 integration tests and contract regeneration. An isolated upgrade and rollback both accepted an existing test session and preserved its saved profile. The Mac gateway returned the new fingerprint, and the staff case detail rejected an unauthenticated request. The same schema is in use, and the previous images remain available. [Release branch](https://github.com/Nezz77/StageLink-backend/tree/backend/december-preview-integration).
