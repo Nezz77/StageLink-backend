@@ -1,6 +1,6 @@
 # StageLink completion backlog
 
-Updated 4 December 2026. Scope comes from the final proposal, sections 4, 5 and 7, and the [interim report](https://chatgpt.com/library?file_id=libfile_52b19e94cb7c8191abf03766b2de8ca8&account_id=personal), sections 5.11, 6.4–6.8 and 7.6.
+Updated 5 December 2026. Scope comes from the final proposal, sections 4, 5 and 7, and the [interim report](https://chatgpt.com/library?file_id=libfile_52b19e94cb7c8191abf03766b2de8ca8&account_id=personal), sections 5.11, 6.4–6.8 and 7.6.
 
 ## Completed backend work
 
@@ -140,7 +140,7 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] P15 Offline paired ranking evaluator with graded relevance, fallback counts and snapshot compatibility checks.
 - [x] P15 Staging command to capture and score paired runs using the same briefs, explicit semantic opt-in and replay-safe request keys.
 - [x] P15 Staging smoke command for hosted model readiness, a synthetic prompt preview and recorded usage.
-- [ ] P15 Live model smoke test and ranking evaluation against a representative catalog and event briefs. The local weighted evaluation scored five representative synthetic briefs against 14 fictional listings. [Ranking evidence](PROGRESS.md#3-december-ai-operations-and-booking-disputes).
+- [ ] P15 Live model smoke test and ranking evaluation against a representative catalog and event briefs. The HTTPS weighted baseline and an isolated paired rehearsal with simulated Gemini responses each compared five briefs against 14 fictional listings. [Ranking evidence](PROGRESS.md#5-december-https-ranking-baseline).
 - [x] P15 Manufacturer reference bundle with original and mkII Yamaha DXS and DXR references, QSC K.2 speakers, administrator preview, digest-based approval and safeguards for duplicate, conflicting and retired entries. [Bundle guide](Equipment-Reference-Bundle.md).
 - [x] P15 Read-only equipment reference coverage report for published rental listings and versioned manufacturer/model reviews.
 - [x] P15 Approve the bundled references on staging and expand coverage against the rental catalog. The Mac preview approved all 23 existing references and added two manufacturer sources to cover all eight published staging samples. [Staging coverage evidence](Equipment-Reference-Bundle.md#1-december-staging-coverage).
@@ -185,7 +185,7 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] P18 PostgreSQL test backup and restore drill compares data, sequences, constraints, indexes, triggers and routines in CI.
 - [x] P18 Dependency patches for Node and FastAPI runtime packages are merged and covered by the current test and container builds. [PR #43](https://github.com/Nezz77/StageLink-backend/pull/43).
 - [x] P18 Worker scans and queued outbox jobs defer processing while the database has an incompatible or unfinished migration.
-- [ ] P18 Live financial totals for supported workflows and release verification for security, accessibility, backup and rollback. PostgreSQL restore and API and worker readiness passed on the Mac preview. The isolated migration rollback, two-replica catalog load and last-unit contention checks also passed. [Preview checks](HOSTING.md#1-december-2026-preview-checks) · [Local recovery](README.md#local-recovery-rehearsal) · [Local load check](README.md#local-catalog-load-and-booking-contention).
+- [ ] P18 Live financial totals for supported workflows and release verification for security, accessibility, backup and rollback. PostgreSQL restore and API and worker readiness passed on the Mac preview. The isolated migration rollback, two-replica catalog load and last-unit contention checks also passed. Local browser testing found two account-dialog focus issues. [Preview checks](HOSTING.md#1-december-2026-preview-checks) · [Local recovery](README.md#local-recovery-rehearsal) · [Local load check](README.md#local-catalog-load-and-booking-contention) · [Keyboard and reflow checks](PROGRESS.md#5-december-local-keyboard-and-reflow-verification).
 - [x] P18 API and worker readiness use the build's migration version and reject unfinished migrations or a different database version.
 - [x] P18 Deployment and rollback readiness check verifies both services against the expected build and exercises the live endpoints in integration tests.
 

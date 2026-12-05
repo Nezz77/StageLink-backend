@@ -2,6 +2,12 @@
 
 Updated 5 December 2026 against `main` and the pull requests below. The [completion backlog](StageLink-Completion-Backlog.md) tracks **118 of 127 backend checklist items complete (92.9%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 5 December local keyboard and reflow verification
+
+The local release candidate ran frontend `963aa76` against Mac backend image `c2d8bc2` with an isolated PostgreSQL database. Enter opened sign-in and focused the email field. Tab stayed inside the sign-in dialog and wrapped from the last control to the first. Escape closed the dialog. The customer then opened Help & disputes by keyboard, submitted a fictional case, and received a live status message. The saved case had a named history log and fit within a 320 CSS pixel viewport without document-level horizontal overflow. Sign-out returned to the public page after reload, and PostgreSQL confirmed one saved support case and revocation of the account’s only session. The disposable stack and its records were removed.
+
+Two dialog focus checks remain open. Closing sign-in left focus on the page body and requires focus restoration to the invoking button. In the recovery dialog, Shift+Tab from its initially focused close button moved focus outside the dialog. After support submission, focus was on the page body while the success message appeared in the live region. P18 still needs remediation, a broader hosted accessibility pass and reconciled live financial evidence. [W3C modal dialog keyboard behavior](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) · [W3C reflow guidance](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html).
+
 ## 5 December access and recovery checks
 
 The current protected preview redirects anonymous visitors to Vercel sign-in. The Mac gateway exposes the API paths, rejects anonymous staff requests with a non-cacheable response, and permits browser requests from the configured preview origin. An attempted sign-in from a different origin was rejected. The fresh PostgreSQL restore drill matched the preview database's table contents, sequences, constraints, indexes, triggers and routines. The isolated upgrade and rollback and the private support smoke are recorded below. P18 still needs the full production release evidence, including reconciled live financial totals.
@@ -10,9 +16,13 @@ The current protected preview redirects anonymous visitors to Vercel sign-in. Th
 
 The current Mac release evaluated the fixed set of 14 fictional listings and five judged briefs through its HTTPS gateway. All five scored, with reciprocal rank 1.000, graded nDCG@3 0.914 and judged recall 1.000. The disposable accounts, listings, briefs and runs were removed. P15 still needs a successful live provider smoke and a paired semantic evaluation. [Evidence requirement](StageLink-Completion-Backlog.md#evidence-required-for-the-nine-open-backend-checks).
 
+An isolated rehearsal used the release's NestJS and FastAPI images with simulated Gemini responses. It passed model readiness, biography generation, usage recording and all five paired comparisons across 14 fictional listings. The Google model metadata checks passed for both configured models. Live generation and embedding evidence remain pending confirmation of the Google project’s Free tier.
+
 ## 5 December protected Vercel preview
 
-The protected `integration/live-support-cases` deployment at `963aa76` reached the Mac release `c2d8bc2` through a temporary HTTPS gateway. Anonymous access redirected to Vercel sign-in. The signed-in health page reported the expected Mac fingerprint. A browser session verified the real catalog, administrator public reply, private note and case resolution, then restored the member session and confirmed that the member saw the reply and resolution. The member view withheld the private note. The worker recorded one support notification, and the disposable accounts and case were removed. The current Vercel path used the periodic HTTP refresh. A persistent free gateway still depends on Tailscale device sign-in. [Vercel deployment](https://vercel.com/nezz77/stagelink/F3HY8qYYGQgiHy2pFyex8nNjSLt3).
+The protected `integration/live-support-cases` deployment at `963aa76` reached the Mac release `c2d8bc2` through a temporary HTTPS gateway. Anonymous access redirected to Vercel sign-in. The signed-in health page reported the expected Mac fingerprint. A browser session verified the real catalog, administrator public reply, private note and case resolution, then restored the member session and confirmed that the member saw the reply and resolution. The member view withheld the private note. The worker recorded one support notification, and the disposable accounts and case were removed. The Vercel path used periodic HTTP refresh. [Vercel deployment](https://vercel.com/nezz77/stagelink/F3HY8qYYGQgiHy2pFyex8nNjSLt3).
+
+That tunnel address later stopped resolving. Its replacement reached the same Mac build and returned HTTP 401 for anonymous AI operations requests. The new upstream was saved for `integration/live-support-cases`. The redeploy was still waiting for Vercel identity verification at the checkpoint. A persistent free gateway still depends on Tailscale device sign-in.
 
 ## 5 December combined Mac release
 
