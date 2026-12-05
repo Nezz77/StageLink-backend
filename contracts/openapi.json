@@ -60374,6 +60374,100 @@
         ]
       }
     },
+    "/api/v1/admin/arbitrations/{id}/manual-sandbox-fee/audit": {
+      "get": {
+        "operationId": "ManualArbitrationFeesController_audit",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "environment": {
+                      "type": "string",
+                      "enum": [
+                        "sandbox"
+                      ]
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "settled",
+                        "reversed"
+                      ]
+                    },
+                    "passed": {
+                      "type": "boolean"
+                    },
+                    "checks": {
+                      "type": "object",
+                      "properties": {
+                        "independentlyReviewed": {
+                          "type": "boolean"
+                        },
+                        "confirmedRefunds": {
+                          "type": "boolean"
+                        },
+                        "feeOnlyAllocation": {
+                          "type": "boolean"
+                        },
+                        "originalPosting": {
+                          "type": "boolean"
+                        },
+                        "currentReserve": {
+                          "type": "boolean"
+                        },
+                        "reversalPosting": {
+                          "nullable": true,
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "independentlyReviewed",
+                        "confirmedRefunds",
+                        "feeOnlyAllocation",
+                        "originalPosting",
+                        "currentReserve",
+                        "reversalPosting"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "environment",
+                    "state",
+                    "passed",
+                    "checks"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Manual sandbox arbitration fees"
+        ]
+      }
+    },
     "/api/v1/admin/arbitrations/{id}/manual-sandbox-fee/reversals": {
       "post": {
         "operationId": "ManualArbitrationFeesController_reverse",

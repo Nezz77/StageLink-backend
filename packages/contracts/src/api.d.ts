@@ -4021,6 +4021,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/arbitrations/{id}/manual-sandbox-fee/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ManualArbitrationFeesController_audit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/arbitrations/{id}/manual-sandbox-fee/reversals": {
         parameters: {
             query?: never;
@@ -23542,6 +23558,41 @@ export interface operations {
                         reversedAt: string | null;
                         /** @enum {string} */
                         state: "settled" | "review_required";
+                    };
+                };
+            };
+        };
+    };
+    ManualArbitrationFeesController_audit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        environment: "sandbox";
+                        /** @enum {string} */
+                        state: "settled" | "reversed";
+                        passed: boolean;
+                        checks: {
+                            independentlyReviewed: boolean;
+                            confirmedRefunds: boolean;
+                            feeOnlyAllocation: boolean;
+                            originalPosting: boolean;
+                            currentReserve: boolean;
+                            reversalPosting: boolean | null;
+                        };
                     };
                 };
             };
