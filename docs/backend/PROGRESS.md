@@ -2,6 +2,14 @@
 
 Updated 5 December 2026 against `main` and the pull requests below. The [completion backlog](StageLink-Completion-Backlog.md) tracks **118 of 127 backend checklist items complete (92.9%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 5 December combined Mac release
+
+The Mac API, worker and AI service now run `c2d8bc2`. The build retains the previous release's booking and payment features and adds reviewed sandbox payout controls, the opt-in Gemini option, and verified staff case detail. The release image passed 104 unit tests, 17 integration tests and contract regeneration. An isolated upgrade and rollback both accepted an existing test session and preserved its saved profile. The Mac gateway returned the new fingerprint, and the staff case detail rejected an unauthenticated request. The same schema is in use, and the previous images remain available. [Release branch](https://github.com/Nezz77/StageLink-backend/tree/backend/december-preview-integration).
+
+## 5 December live support cases
+
+The open support case now receives authenticated update signals. A local browser showed the public reply within 308 ms and the resolution within 223 ms of the saves. The member view omitted staff notes and assignment information, and the administrator saw the stored note and current assignment. The backend verified staff-only detail, cross-replica signaling, assignment and private PDF access. Both pull requests passed GitHub checks. The frontend PR links the Figma design, wireframe and prototype. The protected Vercel preview needs a reachable HTTPS gateway for the combined build. [Backend #106](https://github.com/Nezz77/StageLink-backend/pull/106) · [Frontend #54](https://github.com/Nezz77/StageLink/pull/54).
+
 ## 5 December live booking messages
 
 The booking conversation uses authenticated Socket.IO signals to refresh stored messages through HTTP. The artist received a synthetic customer's message within 266 ms of the save in a timed local browser test, replied, and found both messages after reopening. An unrelated renter's read was denied. The same-origin HTTP-only proxy displayed the periodic-refresh state and loaded the stored history. TypeScript, 241 frontend tests, both build configurations and GitHub checks passed. The PR links the updated Figma design, wireframe and prototype. WebSocket delivery through the current protected Vercel preview still needs verification. [Frontend #53](https://github.com/Nezz77/StageLink/pull/53) · [GitHub checks](https://github.com/Nezz77/StageLink/actions/runs/47461943768).
