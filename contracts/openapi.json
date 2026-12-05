@@ -11318,6 +11318,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "filter",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "all",
+                "unread"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -11478,6 +11490,69 @@
                     "sourceId",
                     "createdAt",
                     "readAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Member notifications"
+        ]
+      }
+    },
+    "/api/v1/me/notifications/read": {
+      "put": {
+        "operationId": "NotificationsController_readPage",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "throughId": {
+                    "type": "string",
+                    "pattern": "^[1-9]\\d{0,18}$"
+                  }
+                },
+                "required": [
+                  "throughId"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "marked": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "unread": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "marked",
+                    "unread"
                   ],
                   "additionalProperties": false
                 }
