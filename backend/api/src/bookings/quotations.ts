@@ -189,7 +189,7 @@ export function makeQuotationsController(auth: AuthService) {
             version: 1, kind: 'invoice', issuedAt: now.toISOString(), agreementDigest: acceptedAgreement.digest,
             totalMinor: latest.totalMinor, advanceMinor: Math.round(latest.totalMinor / 2), depositMinor,
             startsAt: booking.startsAt.toISOString(), endsAt: booking.endsAt.toISOString(),
-          });
+          }, auth.config.BOOKING_DOCUMENT_ISSUER);
         }
         return { quotation: presentQuote(decided, latest.version, updated, now), bookingRevision: updated.revision, agreement: evidence };
       });
