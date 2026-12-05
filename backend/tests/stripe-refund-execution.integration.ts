@@ -5,6 +5,7 @@ import { SignJWT } from 'jose';
 import { createApp } from '../api/src/app.js';
 import { csrfFor } from '../api/src/auth/security.js';
 import { recordCapture } from '../api/src/payments/capture.js';
+import { payoutStatementSmokeConfig, runPayoutStatementSmoke } from '../scripts/payout-statement-smoke.js';
 import { documentKey, processBookingDocuments, renderBookingDocument } from '../shared/booking-documents.js';
 import { readConfig } from '../shared/config.js';
 import { databaseNow } from '../shared/database-clock.js';
@@ -1069,11 +1070,44 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       expectedRevision: 1, requestKey: randomUUID(), reason: 'Confirmed the fictional transfer and fee reversal.',
     });
     assert.equal(reversal.status, 200, await reversal.clone().text());
+    const reversedAward = await reversal.json();
     assert.equal((await providerDecision()).manualSandboxPayoutState, 'reversed');
     assert.equal((await providerDecision()).execution, 'review_required');
     const reversedTotals = (await dashboard(arbitrationProvider)).settled;
     assert.equal(reversedTotals.paidOutMinor, beforeAwardPayout.paidOutMinor);
     assert.equal(reversedTotals.feeRevenueMinor, beforeAwardPayout.feeRevenueMinor);
+
+    const statementFor = (journalId: string) => deps.db.bookingDocument.findFirstOrThrow({ where: { sourceId: journalId } });
+    const awardStatement = await statementFor(awardTransfer.settled.journalId);
+    const reversalStatement = await statementFor(reversedAward.reversal.journalId);
+    const pendingDocuments = await deps.db.bookingDocument.count({ where: { status: 'pending' } });
+    for (let index = 0; index < Math.ceil(pendingDocuments / 4); index++) await processBookingDocuments(deps.db, store);
+    for (const item of [
+      {
+        bookingId: partial.bookingId, payoutId: deductionPayout.id, documentId: deductionStatement.id, provider: renter,
+        settings: { STAGELINK_SMOKE_DAMAGE_CLAIM_ID: partial.id },
+      },
+      {
+        bookingId: payHerePartial.bookingId, payoutId: awardPayout.id, documentId: awardStatement.id, provider: arbitrationProvider,
+        settings: { STAGELINK_SMOKE_ARBITRATION_ID: payHerePartial.decision.id, STAGELINK_SMOKE_PAYOUT_REVERSAL_DOCUMENT_ID: reversalStatement.id },
+      },
+    ]) {
+      const accessToken = (actor: typeof customer) => actor.headers.Authorization.slice('Bearer '.length);
+      const smoke = payoutStatementSmokeConfig({
+        STAGELINK_SMOKE_ORIGIN: 'https://stage.test', STAGELINK_SMOKE_BOOKING_ID: item.bookingId,
+        STAGELINK_SMOKE_PAYOUT_ORDER_ID: item.payoutId, STAGELINK_SMOKE_PAYOUT_SETTLEMENT_DOCUMENT_ID: item.documentId,
+        ...item.settings,
+      }, { admin: accessToken(manualReviewer), customer: accessToken(customer), provider: accessToken(item.provider) });
+      const report = await runPayoutStatementSmoke(smoke, (input, init) => {
+        const url = new URL(String(input));
+        assert.equal(url.origin, smoke.origin);
+        assert.equal(init?.method, 'GET');
+        assert.equal(init?.redirect, 'error');
+        return localFetch(new URL(url.pathname, base), init);
+      });
+      assert.equal(report.passed, true, JSON.stringify(report));
+    }
+
     const mixed = await arbitration(0, 'mixed');
     const mixedResponse = await reserveAward(mixed.decision.id);
     assert.equal(mixedResponse.status, 200, await mixedResponse.clone().text());
@@ -1084,6 +1118,10 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.equal(feeDecision.payoutMinor, 0);
     assert.equal(feeDecision.feeMinor, 2000);
     const feeRoute = 'admin/arbitrations/' + feeDecision.id + '/manual-sandbox-fee';
+    const auditFee = (actor = manualReviewer) => fetch(base + feeRoute + '/audit', actor);
+    assert.equal((await auditFee()).status, 404);
+    assert.equal((await auditFee(customer)).status, 403);
+    assert.equal((await fetch(base + feeRoute + '/audit')).status, 401);
     const feeCommand = { requestKey: randomUUID(), expectedFeeMinor: 2000, reason: 'Checked the fictional PayHere arbitration captures and refunds.' };
     assert.equal((await mark(feeRoute, feeCommand)).status, 409);
     assert.equal((await mark(feeRoute, feeCommand, customer)).status, 403);
@@ -1120,6 +1158,30 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     const feePosted = (await dashboard(arbitrationProvider)).settled;
     assert.equal(BigInt(feePosted.feeRevenueMinor) - BigInt(feeBaseline.feeRevenueMinor), 2000n);
     assert.equal(feePosted.paidOutMinor, feeBaseline.paidOutMinor);
+    const postedAudit = await auditFee();
+    assert.equal(postedAudit.status, 200);
+    assert.equal(postedAudit.headers.get('cache-control'), 'private, no-store');
+    const auditedFee = await postedAudit.json();
+    assert.deepEqual(auditedFee, {
+      environment: 'sandbox', state: 'settled', passed: true, checks: {
+        independentlyReviewed: true, confirmedRefunds: true, feeOnlyAllocation: true,
+        originalPosting: true, currentReserve: true, reversalPosting: null,
+      },
+    });
+    const feeReserve = await deps.db.financialAccount.findFirstOrThrow({ where: {
+      scope: 'sandbox:arbitration:' + feeDecision.id + ':fee', kind: 'reserved', purpose: 'service', currency: 'LKR',
+    } });
+    const addReserve = (amountMinor: bigint) => deps.db.$transaction(async tx => {
+      const clearing = await openAccount(tx, { scope: 'test:fee-audit:' + feeDecision.id, currency: 'LKR', purpose: 'service', kind: 'clearing' });
+      return postJournal(tx, { source: 'test.fee.audit.reserve', reference: randomUUID(), currency: 'LKR', purpose: 'service' }, [
+        { accountId: clearing.id, amountMinor: -amountMinor }, { accountId: feeReserve.id, amountMinor },
+      ]);
+    });
+    await addReserve(1n);
+    assert.deepEqual(await (await auditFee()).json(), {
+      ...auditedFee, passed: false, checks: { ...auditedFee.checks, currentReserve: false },
+    });
+    await addReserve(-1n);
     const manualFeeView = () => fetch(base + 'arbitrations/' + feeDecision.id, customer).then(response => response.json());
     assert.equal((await manualFeeView()).execution, 'settled');
     const reverseFeeCommand = { requestKey: randomUUID(), reason: 'Independently verified the adjustment to reverse the sandbox fee.' };
@@ -1129,6 +1191,9 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     const reversedManualFee = await feeReversal.json();
     assert.deepEqual(await (await mark(feeRoute + '/reversals', reverseFeeCommand, manualReviewer)).json(), reversedManualFee);
     assert.equal(await reserveBalance(feeDecision.id, 'fee'), 2000n);
+    assert.deepEqual(await (await auditFee()).json(), {
+      ...auditedFee, state: 'reversed', checks: { ...auditedFee.checks, reversalPosting: true },
+    });
     assert.equal((await manualFeeView()).manualSandboxFeeState, 'review_required');
     assert.equal((await dashboard(arbitrationProvider)).settled.feeRevenueMinor, feeBaseline.feeRevenueMinor);
   } finally {

@@ -12,7 +12,10 @@ const settings = z.object({
   STAGELINK_SMOKE_ORIGIN: httpsOrigin,
   STAGELINK_SMOKE_BOOKING_ID: id,
   STAGELINK_SMOKE_PAYOUT_SETTLEMENT_DOCUMENT_ID: id,
-  STAGELINK_SMOKE_PAYOUT_REVERSAL_DOCUMENT_ID: id,
+  STAGELINK_SMOKE_PAYOUT_REVERSAL_DOCUMENT_ID: id.optional(),
+  STAGELINK_SMOKE_PAYOUT_ORDER_ID: id.optional(),
+  STAGELINK_SMOKE_DAMAGE_CLAIM_ID: id.optional(),
+  STAGELINK_SMOKE_ARBITRATION_ID: id.optional(),
 });
 const token = z.string().max(4096).regex(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
 const sessions = z.object({ admin: token, provider: token, customer: token }).strict();
@@ -20,6 +23,29 @@ const document = z.object({
   id, bookingId: id, number: z.string(), status: z.literal('ready'),
   currency: z.literal('LKR'), environment: z.literal('sandbox'), snapshot: documentSnapshot,
 });
+const minor = z.number().int().nonnegative().max(2_147_483_647);
+const positive = minor.positive();
+const payoutEvidence = z.object({ settlement: z.object({
+  id, payoutId: id, journalId: id, revision: positive, amountMinor: positive, destinationRevision: positive,
+  currency: z.literal('LKR'), environment: z.literal('sandbox'), state: z.enum(['settled', 'reversed']),
+  recordedBy: id, reviewedBy: id, reviewedAt: z.iso.datetime(),
+  reversal: z.object({ settlementId: id, journalId: id, actorId: id }).nullable(),
+}) });
+const claimEvidence = z.object({ claim: z.object({
+  id, bookingId: id, status: z.literal('reserved'), currency: z.literal('LKR'),
+  depositMinor: positive, deductionMinor: positive, refundMinor: minor,
+  payHereRefundState: z.string().nullable(), manualPayHereRefundState: z.string().nullable(),
+}) });
+const arbitrationEvidence = z.object({
+  id, disputeId: id, payoutId: id, currency: z.literal('LKR'), execution: z.enum(['settled', 'review_required']),
+  manualSandboxPayoutState: z.enum(['settled', 'reversed']), heldMinor: positive,
+  payoutMinor: positive, feeMinor: minor, refundMinor: minor,
+  refundItems: z.array(z.object({
+    orderId: id, capturedMinor: positive, refundMinor: minor,
+    stripeRefundState: z.string().nullable(), payHereRefundState: z.string().nullable(), manualPayHereRefundState: z.string().nullable(),
+  })),
+});
+const disputeEvidence = z.object({ id, bookingId: id, decision: z.object({ id }) });
 
 class SmokeConfigError extends Error {}
 
@@ -37,9 +63,14 @@ export function payoutStatementSmokeConfig(env: NodeJS.ProcessEnv, rawSessions: 
     STAGELINK_SMOKE_ORIGIN: origin, STAGELINK_SMOKE_BOOKING_ID: bookingId,
     STAGELINK_SMOKE_PAYOUT_SETTLEMENT_DOCUMENT_ID: settlementId,
     STAGELINK_SMOKE_PAYOUT_REVERSAL_DOCUMENT_ID: reversalId,
+    STAGELINK_SMOKE_PAYOUT_ORDER_ID: payoutId,
+    STAGELINK_SMOKE_DAMAGE_CLAIM_ID: damageClaimId,
+    STAGELINK_SMOKE_ARBITRATION_ID: arbitrationId,
   } = parsed.data;
   if (settlementId === reversalId) throw new SmokeConfigError('Use distinct settlement and reversal documents.');
-  return { origin, bookingId, settlementId, reversalId, ...credentials.data };
+  if (damageClaimId && arbitrationId) throw new SmokeConfigError('Select one payout allocation to check.');
+  if ((damageClaimId || arbitrationId) && !payoutId) throw new SmokeConfigError('Supply the matching payout order ID.');
+  return { origin, bookingId, settlementId, reversalId, payoutId, damageClaimId, arbitrationId, ...credentials.data };
 }
 
 type Config = ReturnType<typeof payoutStatementSmokeConfig>;
@@ -57,20 +88,25 @@ export async function runPayoutStatementSmoke(config: Config, send = fetch) {
     } catch { return null; }
   }
 
-  async function readStatement(documentId: string) {
-    const response = await request(statementPath(documentId), config.admin, 'application/json');
+  async function readJson<T>(path: string, accessToken: string, schema: z.ZodType<T>) {
+    const response = await request(path, accessToken, 'application/json');
     if (response?.status !== 200) {
       await response?.body?.cancel().catch(() => undefined);
       return null;
     }
     try {
-      const row = document.parse(await response.json());
-      const { snapshot } = row;
-      if (row.id === documentId && row.bookingId === config.bookingId && row.number === documentNumber('settlement', documentId) &&
-        snapshot.kind === 'settlement' && snapshot.version === 3 && snapshot.damageClaimId === undefined &&
-        snapshot.arbitrationId === undefined && snapshot.grossMinor === snapshot.platformFeeMinor + snapshot.netMinor) return snapshot;
-    } catch { /* Report fixture failure without logging the response. */ }
-    return null;
+      return schema.parse(await response.json());
+    } catch { return null; }
+  }
+
+  async function readStatement(documentId: string) {
+    const row = await readJson(statementPath(documentId), config.admin, document);
+    if (!row || row.id !== documentId || row.bookingId !== config.bookingId || row.number !== documentNumber('settlement', documentId)) return null;
+    const { snapshot } = row;
+    if (snapshot.kind !== 'settlement' || snapshot.version !== 3 || snapshot.damageClaimId !== config.damageClaimId ||
+      snapshot.arbitrationId !== config.arbitrationId || snapshot.netMinor <= 0 ||
+      snapshot.grossMinor !== snapshot.platformFeeMinor + snapshot.netMinor) return null;
+    return snapshot;
   }
 
   async function download(check: string, documentId: string, accessToken: string) {
@@ -92,20 +128,58 @@ export async function runPayoutStatementSmoke(config: Config, send = fetch) {
     return { check, passed: response?.status === expected, status: response?.status };
   }
 
-  const [settled, reversed] = await Promise.all([readStatement(config.settlementId), readStatement(config.reversalId)]);
+  const [settled, reversed] = await Promise.all([
+    readStatement(config.settlementId), config.reversalId ? readStatement(config.reversalId) : null,
+  ]);
   const original = settled?.manualSettlement;
   const reversal = reversed?.manualSettlement;
-  if (!settled || !reversed || original?.state !== 'settled' || reversal?.state !== 'reversed' ||
-    original.settlementId !== reversal.settlementId || original.journalId !== reversal.originalJournalId ||
-    original.journalId === reversal.journalId || original.revision !== reversal.revision ||
-    settled.destinationRevision !== reversed.destinationRevision || settled.grossMinor !== reversed.grossMinor ||
-    settled.netMinor !== reversed.netMinor) {
+  if (!settled || original?.state !== 'settled' || (config.reversalId && (!reversed || reversal?.state !== 'reversed' ||
+      original.settlementId !== reversal.settlementId || original.journalId !== reversal.originalJournalId ||
+      original.journalId === reversal.journalId || original.revision !== reversal.revision ||
+      settled.destinationRevision !== reversed.destinationRevision || settled.grossMinor !== reversed.grossMinor ||
+      settled.netMinor !== reversed.netMinor))) {
     return { passed: false, checks: [{ check: 'linked_manual_statement_fixtures', passed: false }] };
   }
 
   const checks: Check[] = [{ check: 'linked_manual_statement_fixtures', passed: true }];
+  const state = reversal ? 'reversed' : 'settled';
+  if (config.payoutId) {
+    const result = await readJson(`/api/v1/admin/payouts/${config.payoutId}/manual-sandbox-settlement`, config.admin, payoutEvidence);
+    const evidence = result?.settlement;
+    checks.push({ check: 'reviewed_payout_matches_document', passed: Boolean(evidence &&
+      evidence.id === original.settlementId && evidence.payoutId === config.payoutId && evidence.journalId === original.journalId &&
+      evidence.revision === original.revision && evidence.state === state && evidence.amountMinor === settled.netMinor &&
+      evidence.destinationRevision === settled.destinationRevision && evidence.recordedBy !== evidence.reviewedBy &&
+      (reversal ? evidence.reversal !== null && evidence.reversal.settlementId === evidence.id &&
+        evidence.reversal.journalId === reversal.journalId && evidence.reversal.actorId !== evidence.reviewedBy : evidence.reversal === null)),
+    });
+  }
+  if (config.damageClaimId) {
+    const result = await readJson(`/api/v1/bookings/${config.bookingId}/damage-claim`, config.customer, claimEvidence);
+    const claim = result?.claim;
+    checks.push({ check: 'rental_claim_matches_reviewed_payout', passed: Boolean(claim && claim.id === config.damageClaimId &&
+      claim.bookingId === config.bookingId && claim.deductionMinor === settled.netMinor && settled.platformFeeMinor === 0 &&
+      claim.depositMinor === claim.refundMinor + claim.deductionMinor &&
+      (claim.refundMinor === 0 || claim.manualPayHereRefundState === 'settled' || claim.payHereRefundState === 'succeeded')),
+    });
+  }
+  if (config.arbitrationId) {
+    const decision = await readJson(`/api/v1/arbitrations/${config.arbitrationId}`, config.customer, arbitrationEvidence);
+    const dispute = decision && await readJson(`/api/v1/admin/disputes/${decision.disputeId}`, config.admin, disputeEvidence);
+    checks.push({ check: 'arbitration_matches_reviewed_payout', passed: Boolean(decision && dispute &&
+      decision.id === config.arbitrationId && decision.payoutId === config.payoutId && dispute.id === decision.disputeId &&
+      dispute.bookingId === config.bookingId && dispute.decision.id === decision.id && decision.manualSandboxPayoutState === state &&
+      decision.execution === (reversal ? 'review_required' : 'settled') && decision.payoutMinor === settled.netMinor &&
+      decision.feeMinor === settled.platformFeeMinor && decision.heldMinor === decision.refundMinor + settled.grossMinor &&
+      decision.refundItems.reduce((sum, item) => sum + item.refundMinor, 0) === decision.refundMinor &&
+      new Set(decision.refundItems.map(item => item.orderId)).size === decision.refundItems.length &&
+      decision.refundItems.every(item => item.refundMinor <= item.capturedMinor && (item.refundMinor === 0 ||
+        item.stripeRefundState === 'succeeded' || item.payHereRefundState === 'succeeded' || item.manualPayHereRefundState === 'settled'))),
+    });
+  }
   const providerDigests = new Map<string, string>();
-  for (const [kind, documentId] of [['settlement', config.settlementId], ['reversal', config.reversalId]] as const) {
+  const documents = [['settlement', config.settlementId], ...(config.reversalId ? [['reversal', config.reversalId] as const] : [])] as const;
+  for (const [kind, documentId] of documents) {
     const [provider, admin, customer, anonymous] = await Promise.all([
       download('provider_' + kind, documentId, config.provider),
       download('admin_' + kind, documentId, config.admin),
@@ -117,7 +191,7 @@ export async function runPayoutStatementSmoke(config: Config, send = fetch) {
     }, customer, anonymous);
     if (provider.digest) providerDigests.set(kind, provider.digest);
   }
-  checks.push({
+  if (config.reversalId) checks.push({
     check: 'settlement_and_reversal_pdfs_differ',
     passed: providerDigests.size === 2 && providerDigests.get('settlement') !== providerDigests.get('reversal'),
   });
