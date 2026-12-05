@@ -6,7 +6,7 @@ Updated 5 December 2026. Scope comes from the final proposal, sections 4, 5 and 
 
 **118 of 127 backend build checklist items are complete (92.9%).** The count uses the checkboxes in [Backend build order](#backend-build-order), excluding four frontend-only entries. Each item counts once. Hosted and release gates retain their own acceptance criteria.
 
-The `main` build at `b5abf9a` passed 90 Node unit tests, 44 integration tests, 21 Python tests, the PostgreSQL restore drill, contract regeneration, and both container builds. [GitHub run 46133760621](https://github.com/Nezz77/StageLink-backend/actions/runs/46133760621) · [Build history](PROGRESS.md)
+The `main` build at `195ab4c` passed Node unit and integration tests, Python tests, the PostgreSQL restore drill, contract regeneration, and both container builds. [GitHub run 47278917640](https://github.com/Nezz77/StageLink-backend/actions/runs/47278917640) · [Build history](PROGRESS.md)
 
 Full PayHere sandbox arbitration refunds and audited recovery are on `main`. Recovery covers uncertain full card refunds for cancellations, rental deposits and arbitration. It checks fresh payment evidence, settles the original reservation once, and records the administrator and journal. Hosted verification and partial PayHere refunds remain open.
 
