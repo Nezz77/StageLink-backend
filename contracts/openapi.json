@@ -4301,12 +4301,40 @@
                               "additionalProperties": false
                             }
                           ]
+                        },
+                        "modelEvidence": {
+                          "type": "object",
+                          "properties": {
+                            "provider": {
+                              "type": "string",
+                              "enum": [
+                                "openai",
+                                "gemini"
+                              ]
+                            },
+                            "model": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9_.:-]{1,100}$"
+                            },
+                            "attempts": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 2
+                            }
+                          },
+                          "required": [
+                            "provider",
+                            "model",
+                            "attempts"
+                          ],
+                          "additionalProperties": false
                         }
                       },
                       "required": [
                         "resolved",
                         "modelStatus",
-                        "output"
+                        "output",
+                        "modelEvidence"
                       ],
                       "additionalProperties": false
                     },
