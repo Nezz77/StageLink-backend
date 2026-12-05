@@ -8,15 +8,17 @@ import { PublicError } from '../auth/errors.js';
 import { lockBooking } from '../bookings/lifecycle.js';
 import { ProfileService } from '../profiles/service.js';
 import { assessPayment, makePayHereSandboxClient, observeStripe, providerStatus } from '../../../shared/payments/reconciliation.js';
-import { lockPaymentOrder, recordCapture, updatePaymentStatus } from './capture.js';
+import { captureGateways, lockPaymentOrder, recordCapture, updatePaymentStatus } from './capture.js';
 import { parse, schema, uuid } from './orders.js';
 
 const gateway = z.enum(['stripe', 'payhere']);
+const captureEvidence = z.enum(['signed_callback', 'audited_recovery', 'unverified']);
 const status = z.enum(['open', 'pending', 'failed', 'cancelled', 'paid', 'review']);
 const outcome = z.enum(['captured', 'expired']);
 const reason = z.string().trim().min(10).max(500);
 const result = z.object({
   orderId: uuid, gateway: gateway.nullable(), localStatus: status, localCaptureRecorded: z.boolean(),
+  captureEvidence: captureEvidence.nullable(),
   providerStatus, assessment: z.enum(['consistent', 'needs_review', 'inconclusive']), checkedAt: z.iso.datetime(),
 });
 const recoveryCommand = z.object({ requestKey: uuid, expectedOutcome: outcome, reason }).strict();
@@ -25,10 +27,16 @@ const recoveryResult = z.object({
   journalId: uuid.nullable(), observedAt: z.iso.datetime(), createdAt: z.iso.datetime(),
 });
 
+const journal = { select: {
+  postedAt: true, source: true, reference: true, purpose: true, currency: true,
+  entries: { select: { amountMinor: true, account: { select: { scope: true, kind: true } } } },
+  stripeCaptureEvent: { select: { attemptId: true, eventType: true } },
+  paymentRecovery: { select: { orderId: true, attemptId: true, gateway: true, outcome: true } },
+} } as const;
 const relations = {
-  stripeAttempt: { select: { id: true, sessionId: true, expiresAt: true, journalId: true } },
+  stripeAttempt: { select: { id: true, sessionId: true, expiresAt: true, journalId: true, journal } },
   payhereAttempt: { select: {
-    id: true, events: { where: { statusCode: '2' }, select: { journalId: true, reportedPaymentId: true } },
+    id: true, events: { where: { statusCode: '2' }, select: { journalId: true, reportedPaymentId: true, source: true, journal } },
   } },
 } satisfies Prisma.PaymentOrderInclude;
 type Order = Prisma.PaymentOrderGetPayload<{ include: typeof relations }>;
@@ -43,6 +51,35 @@ function present(row: PaymentRecoveryAction) {
 
 function gatewayFor(order: Order) {
   return order.stripeAttempt ? 'stripe' : order.payhereAttempt ? 'payhere' : null;
+}
+
+function recordedCaptureEvidence(order: Order): z.infer<typeof captureEvidence> | null {
+  const gateway = gatewayFor(order);
+  const stripe = order.stripeAttempt;
+  const payhere = order.payhereAttempt;
+  const callback = payhere?.events[0];
+  const attemptId = stripe?.id ?? payhere?.id;
+  const reference = stripe?.sessionId ?? payhere?.id;
+  const posting = stripe?.journal ?? callback?.journal;
+  if (!gateway || !posting) return null;
+
+  const { clearingScope, journalSource } = captureGateways[gateway];
+  const amount = BigInt(order.amountMinor);
+  const clearingEntry = posting.entries.find(entry => entry.account.scope === clearingScope && entry.account.kind === 'clearing');
+  const bookedEntry = posting.entries.find(entry => entry.account.kind === 'available' &&
+    ['sandbox:booking:' + order.bookingId, 'sandbox:review:' + order.id].includes(entry.account.scope));
+  if (!posting.postedAt || posting.source !== journalSource || posting.reference !== reference || posting.currency !== order.currency ||
+    posting.purpose !== (order.purpose === 'deposit' ? 'deposit' : 'service') || posting.entries.length !== 2 ||
+    clearingEntry?.amountMinor !== -amount || bookedEntry?.amountMinor !== amount) return 'unverified';
+
+  const recovery = posting.paymentRecovery;
+  if (recovery) return recovery.outcome === 'captured' && recovery.orderId === order.id && recovery.gateway === gateway &&
+    recovery.attemptId === attemptId ? 'audited_recovery' : 'unverified';
+  if (callback?.source === 'webhook') return 'signed_callback';
+  const event = posting.stripeCaptureEvent;
+  const stripeCallback = stripe && event?.attemptId === stripe.id &&
+    ['checkout.session.completed', 'checkout.session.async_payment_succeeded'].includes(event.eventType);
+  return stripeCallback ? 'signed_callback' : 'unverified';
 }
 
 function sameProviderReference(before: Order, current: Order) {
@@ -126,6 +163,7 @@ export function makePaymentReconciliationController(auth: AuthService) {
       const evidence = sameProviderReference(order, current) ? observed : { status: 'unavailable' as const };
       return {
         orderId, gateway: gatewayFor(current), localStatus: current.status, localCaptureRecorded,
+        captureEvidence: recordedCaptureEvidence(current),
         providerStatus: evidence.status,
         assessment: assessPayment(current.status, localCaptureRecorded, localPayHere?.reportedPaymentId ?? null, evidence),
         checkedAt: new Date().toISOString(),

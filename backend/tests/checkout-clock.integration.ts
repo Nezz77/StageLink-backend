@@ -16,6 +16,7 @@ const config = readConfig({
   STRIPE_TEST_SECRET_KEY: 'sk_test_checkout_clock', STRIPE_TEST_WEBHOOK_SECRET: 'whsec_checkout_clock',
   PAYHERE_SANDBOX_MERCHANT_ID: merchantId, PAYHERE_SANDBOX_MERCHANT_SECRET: merchantSecret,
   PAYHERE_SANDBOX_NOTIFY_URL: 'https://staging.test/api/v1/payments/webhooks/payhere',
+  PAYHERE_SANDBOX_RETRIEVAL_APP_ID: 'fixture-app', PAYHERE_SANDBOX_RETRIEVAL_APP_SECRET: 'fixture-secret',
 });
 if (config.NODE_ENV !== 'test' || !new URL(config.DATABASE_URL).pathname.endsWith('_test')) {
   throw new Error('Checkout timing requires an isolated *_test database.');
@@ -24,9 +25,21 @@ if (config.NODE_ENV !== 'test' || !new URL(config.DATABASE_URL).pathname.endsWit
 test('checkout deadlines and PayHere capture timing follow PostgreSQL across API clocks', async t => {
   const localFetch = globalThis.fetch;
   const stripeExpiries: number[] = [];
+  const payHereCaptures = new Map<string, { amount: string; payment_id: string }>();
   let beforeStripeResponse: (() => Promise<void>) | undefined;
   t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : input);
+    if (url.hostname === 'sandbox.payhere.lk') {
+      if (url.pathname.endsWith('/oauth/token')) {
+        assert.equal(init?.method, 'POST');
+        return Response.json({ access_token: 'fixture-token', token_type: 'bearer', expires_in: 599, scope: 'SANDBOX' });
+      }
+      assert.equal(url.pathname, '/merchant/v1/payment/search');
+      assert.equal(init?.method, 'GET');
+      const orderId = url.searchParams.get('order_id')!;
+      assert.ok(payHereCaptures.has(orderId));
+      return Response.json({ status: 1, data: [{ ...payHereCaptures.get(orderId), order_id: orderId, currency: 'LKR', status: 'RECEIVED' }] });
+    }
     if (url.hostname !== 'api.stripe.com') return localFetch(input, init);
     assert.equal(url.pathname, '/v1/checkout/sessions');
     assert.equal(init?.method, 'POST');
@@ -55,7 +68,7 @@ test('checkout deadlines and PayHere capture timing follow PostgreSQL across API
   try {
     await app.listen(0, '127.0.0.1');
     const base = await app.getUrl() + '/api/v1/';
-    async function member(role: 'customer' | 'artist') {
+    async function member(role: 'customer' | 'artist' | 'admin') {
       const user = await deps.db.authUser.create({ data: {
         roles: [role], email: randomUUID() + '@stagelink.test', emailVerifiedAt: new Date(),
         displayName: 'Checkout clock fixture', passwordHash: 'unused',
@@ -65,7 +78,7 @@ test('checkout deadlines and PayHere capture timing follow PostgreSQL across API
     }
     const customerId = await member('customer');
     const providerId = await member('artist');
-    async function authHeaders(userId: string, activeRole: 'customer' | 'artist') {
+    async function authHeaders(userId: string, activeRole: 'customer' | 'artist' | 'admin') {
       const session = await deps.db.authSession.create({ data: {
         userId, activeRole, expiresAt: new Date(Date.now() + 600_000),
       } });
@@ -123,6 +136,7 @@ test('checkout deadlines and PayHere capture timing follow PostgreSQL across API
       });
       const response = await fetch(base + 'payments/webhooks/payhere', { method: 'POST', body });
       assert.equal(response.status, 200);
+      payHereCaptures.set(fields.order_id, { amount: fields.amount, payment_id: providerId });
     }
 
     const near = await bookingAt(60_000);
@@ -173,6 +187,12 @@ test('checkout deadlines and PayHere capture timing follow PostgreSQL across API
       assert.ok(locked.gateways[0].unavailableReasons.includes('CHECKOUT_GATEWAY_SELECTED'));
       await notify(advanceCheckout.body.fields, '320025071279');
       assert.equal((await request(paymentPath(advance))).body.status, 'paid');
+      const adminHeaders = await authHeaders(await member('admin'), 'admin');
+      const reconciled = await request('admin/payment-orders/' + advance + '/reconciliation', undefined, adminHeaders);
+      assert.equal(reconciled.status, 200);
+      assert.equal(reconciled.body.captureEvidence, 'signed_callback');
+      assert.equal(reconciled.body.assessment, 'consistent');
+      assert.doesNotMatch(JSON.stringify(reconciled.body), /320025071279/);
       assert.deepEqual((await request(newOptionsPath(near.id))).body.items, []);
       await deps.db.bookingCompletion.create({ data: {
         bookingId: near.id, reportedBy: providerId, reportedAt: await databaseNow(deps.db),

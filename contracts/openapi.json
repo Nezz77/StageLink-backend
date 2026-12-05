@@ -51648,6 +51648,15 @@
                     "localCaptureRecorded": {
                       "type": "boolean"
                     },
+                    "captureEvidence": {
+                      "nullable": true,
+                      "type": "string",
+                      "enum": [
+                        "signed_callback",
+                        "audited_recovery",
+                        "unverified"
+                      ]
+                    },
                     "providerStatus": {
                       "type": "string",
                       "enum": [
@@ -51683,6 +51692,7 @@
                     "gateway",
                     "localStatus",
                     "localCaptureRecorded",
+                    "captureEvidence",
                     "providerStatus",
                     "assessment",
                     "checkedAt"

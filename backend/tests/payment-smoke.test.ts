@@ -16,7 +16,8 @@ const payHereOrder = env.STAGELINK_SMOKE_PAYHERE_ORDER_ID;
 const checkedAt = '2026-11-20T16:30:00.000Z';
 const readiness = { status: 'ready', dependencies: { postgres: 'up', redis: 'up' }, schemaVersion: 'fixture-migration' };
 const order = (orderId: string, gateway: 'stripe' | 'payhere') => ({
-  orderId, gateway, localStatus: 'paid', localCaptureRecorded: true, providerStatus: 'captured', assessment: 'consistent', checkedAt,
+  orderId, gateway, localStatus: 'paid', localCaptureRecorded: true, captureEvidence: 'signed_callback',
+  providerStatus: 'captured', assessment: 'consistent', checkedAt,
 });
 const capabilities = {
   status: 'checked', checkedAt,
@@ -90,6 +91,19 @@ test('a failed readiness request stops before sending credentials', async () => 
   assert.throws(() => paymentSmokeConfig({ ...env, STAGELINK_SMOKE_ORIGIN: 'http://staging.example.test' }, token), /STAGELINK_SMOKE_ORIGIN/);
   assert.throws(() => paymentSmokeConfig({ ...env, STAGELINK_SMOKE_ORIGIN: 'https://user@staging.example.test' }, token), /STAGELINK_SMOKE_ORIGIN/);
   assert.throws(() => paymentSmokeConfig({ ...env, STAGELINK_SMOKE_PAYHERE_ORDER_ID: stripeOrder }, token), /distinct sandbox orders/);
+});
+
+test('payment smoke requires signed callback evidence for the checkout fixture', async () => {
+  const stripeOnly = paymentSmokeConfig({ STAGELINK_SMOKE_ORIGIN: env.STAGELINK_SMOKE_ORIGIN,
+    STAGELINK_SMOKE_GATEWAY: 'stripe', STAGELINK_SMOKE_STRIPE_ORDER_ID: stripeOrder }, token);
+  for (const captureEvidence of ['audited_recovery', 'unverified', undefined]) {
+    const report = await runPaymentSmoke(stripeOnly, async input => {
+      if (new URL(String(input)).pathname.endsWith('/health/ready')) return Response.json(readiness);
+      return Response.json({ ...order(stripeOrder, 'stripe'), captureEvidence });
+    });
+    assert.equal(report.passed, false);
+    assert.equal(report.checks[1]?.status, captureEvidence ? 'review' : 'unavailable');
+  }
 });
 
 const settlementEnv = {

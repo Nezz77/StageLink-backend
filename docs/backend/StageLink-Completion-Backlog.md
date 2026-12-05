@@ -35,7 +35,7 @@ The Mac-hosted API and worker pass readiness. The protected Vercel preview used 
 
 | Check | Evidence required |
 | --- | --- |
-| P11 sandbox checkout | Successful signed Stripe and PayHere callbacks matched to the same order, amount and currency in each provider's retrieval API. Include an audited recovery case and merchant evidence for Stripe LKR and Connect eligibility. |
+| P11 sandbox checkout | Successful signed Stripe and PayHere callbacks matched to the same order, amount and currency in each provider's retrieval API. Include an audited recovery case and merchant evidence for Stripe LKR and Connect eligibility. The [payment smoke check](README.md#sandbox-payment-reconciliation) requires posted capture evidence linked to the signed callback. |
 | P12 refunds and transfers | Confirmed Stripe and PayHere sandbox refunds and a Stripe test transfer for a supported LKR destination. Record the matching provider evidence and journal entries. |
 | P12 manual bank payout | An authorized bank payout route, independently reviewed execution evidence, and a matched settlement entry for the original reservation. |
 | P13 production document issuance | A production booking with an authorized invoice or receipt, generated from its confirmed financial record. Verify its content and authenticated download on the production configuration. |
