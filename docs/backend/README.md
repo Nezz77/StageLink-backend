@@ -227,7 +227,15 @@ PostgreSQL requires a matching recovery record when a successful execution has n
 
 For a resolved rental deposit claim with a zero deduction, use `POST /api/v1/admin/damage-claims/:id/payhere-refund` with the same `{}` body and administrator checks. StageLink requires authenticated evidence of the matching LKR card payment. Once PayHere reports the payment as refunded, repeating the `POST` settles the customer reserve. Use `GET` on the same path to check execution. Booking participants can read `payHereRefundState` at `GET /api/v1/bookings/:id/damage-claim`.
 
-Partial deposit refunds need hosted confirmation of both provider support and evidence of the exact refunded amount. PayHere’s Refund API shows an amount parameter, while its refund guide describes full refunds and its Retrieval API reports payment status. [PayHere Refund API](https://support.payhere.lk/api-%26-mobile-sdk/refund-api) · [PayHere Refund Process](https://support.payhere.lk/refund-process) · [PayHere Retrieval API](https://support.payhere.lk/api-%26-mobile-sdk/retrieval-api)
+PayHere documents manual bank refunds for partial amounts. StageLink offers sandbox recording and independent review for partial rental deposit and arbitration allocations. Enable `PAYHERE_SANDBOX_MANUAL_REFUND_RECONCILIATION=true` with the sandbox Merchant API retrieval credentials. The payment capability read reports this setting to verified administrators. [PayHere refund process](https://support.payhere.lk/refund-process).
+
+### Reconcile a manual PayHere sandbox refund
+
+A verified administrator with a recent sign-in can record a fictional transfer at `POST /api/v1/admin/payment-orders/:orderId/manual-payhere-refunds`. Send a UUID `requestKey`, the booking customer's `recipientId`, the exact approved `amountMinor`, and the transfer's opaque `transferReference`. Select `target: {kind: "deposit_claim", claimId}` or `target: {kind: "arbitration", arbitrationId}`. Use the normal origin and CSRF headers. Use fictional references for this configuration and keep banking details outside StageLink.
+
+A second verified administrator with a recent sign-in posts `{evidenceId, decision, reason}` to the same path with `/review` appended. Use `flagged` to request corrected evidence or `confirmed` after independently checking the reference, recipient and amount. The confirmation retrieves the current PayHere sandbox capture before posting the matching reservation to the sandbox manual refund ledger and issuing a private receipt. This workflow records a transfer for reconciliation. PayHere and the banking network receive zero refund or transfer submissions from this route.
+
+An identical repeated record or review returns the saved outcome. A flagged record stays in the audit history and allows a new evidence revision. Administrators with a recent sign-in can page through the history using the same `GET` route and its `beforeRevision` parameter. Booking participants receive only `manualPayHereRefundState`, with staff and transfer references hidden. Production banking authorization and independently confirmed hosted receipts remain release gates.
 
 ### Collect PayHere partial-refund sandbox evidence
 
