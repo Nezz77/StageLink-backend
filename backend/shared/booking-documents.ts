@@ -22,6 +22,7 @@ const receipt = z.discriminatedUnion('version', [
   z.object({
     ...receiptFields, version: z.literal(2), disposition: z.literal('refunded'), amountMinor: minor.positive(),
     refundExecutionId: z.uuid(), journalId: z.uuid(), refundContext: z.enum(['cancellation', 'deposit_claim', 'arbitration']),
+    refundMethod: z.literal('manual_bank').optional(),
   }),
 ]);
 const settlementReference = { settlementId: z.uuid(), journalId: z.uuid() };
@@ -104,6 +105,7 @@ export function renderBookingDocument(record: Pick<BookingDocument, 'id' | 'kind
       rows.push(['Payment', snapshot.purpose], [snapshot.version === 2 ? 'Refunded amount' : 'Captured amount', amount(snapshot.amountMinor)],
         ['Gateway', snapshot.gateway], ['Payment order', snapshot.orderId]);
       if (snapshot.version === 2) {
+        if (snapshot.refundMethod === 'manual_bank') rows.push(['Refund method', 'Manual bank refund (sandbox)']);
         rows.push(['Refund context', refundContexts[snapshot.refundContext]], ['Refund execution', snapshot.refundExecutionId],
           ['Ledger journal', snapshot.journalId], ['Refund status', 'Posted in the sandbox ledger']);
       } else {

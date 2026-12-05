@@ -21,3 +21,12 @@ test('historical PayHere refund execution configuration does not require checkou
  const config=readConfig({...base,PAYHERE_SANDBOX_REFUND_EXECUTION:'true',PAYHERE_SANDBOX_RETRIEVAL_APP_ID:'fixture-app',PAYHERE_SANDBOX_RETRIEVAL_APP_SECRET:'fixture-secret'});
  const view=paymentCapabilities(config,admin);assert.equal(view.checkout.gateways.find(row=>row.gateway==='payhere')!.configured,false);assert.equal(view.adminExecution!.payhereFullSandboxRefundsEnabled,true);assert.equal(view.adminExecution!.payherePartialSandboxRefundsEnabled,false);
 });
+test('manual PayHere refund reconciliation requires sandbox retrieval and keeps gateway partial refunds disabled', () => {
+ const toggle = { PAYHERE_SANDBOX_MANUAL_REFUND_RECONCILIATION: 'true' };
+ assert.throws(() => readConfig({ ...base, ...toggle }), /PAYHERE_SANDBOX_MANUAL_REFUND_RECONCILIATION/);
+ const config = readConfig({ ...base, ...toggle, PAYHERE_SANDBOX_RETRIEVAL_APP_ID: 'fixture-app', PAYHERE_SANDBOX_RETRIEVAL_APP_SECRET: 'fixture-secret' });
+ const { adminExecution, liveMoneyMovementEnabled } = paymentCapabilities(config, admin);
+ assert.equal(adminExecution?.payhereManualSandboxRefundReconciliationEnabled, true);
+ assert.equal(adminExecution?.payherePartialSandboxRefundsEnabled, false);
+ assert.equal(liveMoneyMovementEnabled, false);
+});
