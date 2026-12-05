@@ -39,6 +39,8 @@ test('a Stripe test arbitration payout settles its provider and fee allocations 
   checkPayoutReconciliation(t, { arbitrationAward: true }));
 test('a provider-only arbitration payout settles without a customer refund execution', t =>
   checkPayoutReconciliation(t, { arbitrationAward: true, awardRefundMinor: 0 }));
+test('payout preparation uses the current hold, approved destination, and reviewed amounts', t =>
+  checkPayoutReconciliation(t, { prepareOnly: true }));
 test('independent manual sandbox confirmation settles the original reserve once', t =>
   checkPayoutReconciliation(t, { manualDecision: 'confirm' }));
 test('a corrected sandbox payout preserves the audit and reverses its settlement exactly once', t =>
@@ -47,9 +49,9 @@ test('a corrected sandbox payout preserves the audit and reverses its settlement
 async function checkPayoutReconciliation(
   t: TestContext,
   { initialReversedMinor = 0, rejectFirst = false, useWebhooks = false, damageDeduction = false, arbitrationAward = false,
-    awardRefundMinor = 50000, manualDecision, expireReplay = false }:
+    awardRefundMinor = 50000, manualDecision, expireReplay = false, prepareOnly = false }:
     { initialReversedMinor?: number; rejectFirst?: boolean; useWebhooks?: boolean; damageDeduction?: boolean; arbitrationAward?: boolean;
-      awardRefundMinor?: number; manualDecision?: 'confirm' | 'flag'; expireReplay?: boolean } = {},
+      awardRefundMinor?: number; manualDecision?: 'confirm' | 'flag'; expireReplay?: boolean; prepareOnly?: boolean } = {},
 ) {
   const config = {
     ...testConfig, AUTH_RATE_PREFIX: 'stripe-transfer-test-' + randomUUID(),
@@ -378,6 +380,51 @@ async function checkPayoutReconciliation(
       assert.equal((await (await fetch(base + 'arbitrations/' + decision.id, customer)).json()).execution, 'review_required');
       assert.equal(await deps.db.payoutOrder.count({ where: { bookingId } }), 1);
       assert.equal(submissions, 1);
+      return;
+    }
+
+    if (prepareOnly) {
+      const preparation = base + 'admin/bookings/' + bookingId + '/payout-preparation';
+      assert.equal((await fetch(preparation, provider)).status, 403);
+      const initial = await fetch(preparation, admin);
+      assert.equal(initial.status, 200);
+      assert.equal(initial.headers.get('cache-control'), 'no-store');
+      assert.deepEqual(await initial.json(), {
+        bookingId, currency: 'LKR', hold: null, payout: null, blockedBy: null,
+        offer: { destinationRevision: 1, grossMinor: 100000, platformFeeMinor: 5000, netMinor: 95000 },
+      });
+      const holdPath = base + 'admin/bookings/' + bookingId + '/holds';
+      const writeHold = (held: boolean, expectedRevision: number) => fetch(holdPath, {
+        method: 'POST', headers: admin.headers,
+        body: JSON.stringify({ held, expectedRevision, reason: 'Review the fixture payout reservation.' }),
+      });
+      assert.equal((await writeHold(true, 0)).status, 200);
+      const blocked = await (await fetch(preparation, admin)).json();
+      assert.equal(blocked.blockedBy, 'held');
+      assert.equal(blocked.offer, null);
+      assert.equal(blocked.hold.revision, 1);
+      assert.equal((await writeHold(false, 0)).status, 409);
+      assert.equal((await writeHold(false, 1)).status, 200);
+      const reserve = (expectedGrossMinor: number) => fetch(base + 'admin/payouts', {
+        method: 'POST', headers: admin.headers,
+        body: JSON.stringify({ bookingId, destinationRevision: 1, expectedGrossMinor, expectedPlatformFeeMinor: 5000 }),
+      });
+      assert.equal((await (await reserve(99999)).json()).code, 'PAYOUT_AMOUNTS_CHANGED');
+      assert.equal(await deps.db.payoutOrder.count({ where: { bookingId } }), 0);
+      const response = await reserve(100000);
+      assert.equal(response.status, 200);
+      const created = await response.json();
+      payoutId = created.id;
+      assert.equal(created.netMinor, 95000);
+      assert.equal((await (await reserve(100000)).json()).id, created.id);
+      assert.equal((await (await reserve(99999)).json()).code, 'PAYOUT_AMOUNTS_CHANGED');
+      const current = await (await fetch(preparation, admin)).json();
+      assert.equal(current.payout.id, created.id);
+      assert.equal(current.offer, null);
+      assert.equal(current.hold.revision, 2);
+      assert.equal(current.blockedBy, null);
+      const account = await deps.db.financialAccount.findFirstOrThrow({ where: { scope: 'sandbox:payout:' + created.id, kind: 'reserved' } });
+      assert.equal(await postedBalance(deps.db, account.id), 100000n);
       return;
     }
 
