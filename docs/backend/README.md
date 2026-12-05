@@ -369,7 +369,9 @@ Provider-reported usage and template source are recorded in PostgreSQL per attem
 
 To check the hosted model, set `STAGELINK_SMOKE_ORIGIN` and `STAGELINK_SMOKE_WEB_ORIGIN` to the staging API and configured web HTTPS origins. From `backend/`, run `npm run build` and then `npm run --silent ai:smoke`, piping a JSON object with `accessToken` and `csrfToken` from a verified administrator session through protected stdin.
 
-Run during a quiet staging window so other biography previews do not affect the usage comparison. The command checks the service's preview capability, takes a usage baseline, and sends one synthetic biography preview with an inline prompt. It consumes one preview quota entry and may use the configured provider fallback. It checks that the rolling 24-hour `preview-bio` request and success counters increase. The report contains check outcomes and HTTP/model status codes. No prompt, generated text, or session data appears in the report. A failed check exits with a nonzero status.
+The command checks the service's preview capability and sends one synthetic biography preview with an inline prompt. After PostgreSQL stores the attempts, the API returns the responding provider, model and attempt count for that request. The smoke report uses this evidence directly, so concurrent previews cannot affect the result.
+
+Set both `STAGELINK_SMOKE_MODEL_PROVIDER` and `STAGELINK_SMOKE_MODEL` to require the exact responding provider and model in a single attempt. Configure the staging AI service with the planned provider and disable fallback before starting a provider-specific run. The command consumes one preview quota entry. The report contains statuses and model evidence, with no prompt, generated text or session data. A failed check exits with a nonzero status.
 
 ## Artist writing suggestions
 
