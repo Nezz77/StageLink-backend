@@ -2,6 +2,10 @@
 
 Updated 5 December 2026 against `main` and the pull requests below. The [completion backlog](StageLink-Completion-Backlog.md) tracks **118 of 127 backend checklist items complete (92.9%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 5 December access and recovery checks
+
+The current protected preview redirects anonymous visitors to Vercel sign-in. The Mac gateway exposes the API paths, rejects anonymous staff requests with a non-cacheable response, and permits browser requests from the configured preview origin. An attempted sign-in from a different origin was rejected. The fresh PostgreSQL restore drill matched the preview database's table contents, sequences, constraints, indexes, triggers and routines. The isolated upgrade and rollback and the private support smoke are recorded below. P18 still needs the full production release evidence, including reconciled live financial totals.
+
 ## 5 December HTTPS ranking baseline
 
 The current Mac release evaluated the fixed set of 14 fictional listings and five judged briefs through its HTTPS gateway. All five scored, with reciprocal rank 1.000, graded nDCG@3 0.914 and judged recall 1.000. The disposable accounts, listings, briefs and runs were removed. P15 still needs a successful live provider smoke and a paired semantic evaluation. [Evidence requirement](StageLink-Completion-Backlog.md#evidence-required-for-the-nine-open-backend-checks).
