@@ -149,6 +149,13 @@ async function financialFacts(tx: Prisma.TransactionClient, period: Period, prov
       JOIN financial_accounts a ON a.id = e.account_id AND a.kind = 'clearing' AND a.scope = 'gateway:payhere:sandbox'
       WHERE j.source = 'payhere.sandbox.refund.settle' AND r.status = 'succeeded'
       UNION ALL
+      SELECT j.posted_at, o.booking_id, 'refundedMinor', e.amount_minor
+      FROM journal j JOIN manual_payhere_refund_evidence m ON m.settlement_id = j.id
+      JOIN payment_orders o ON o.id = m.order_id
+      JOIN journal_entries e ON e.transaction_id = j.id AND e.amount_minor = m.amount_minor
+      JOIN financial_accounts a ON a.id = e.account_id AND a.kind = 'clearing' AND a.scope = 'sandbox:payhere:manual-refunds'
+      WHERE j.source = 'payhere.sandbox.manual.refund.settle' AND m.decision = 'confirmed'
+      UNION ALL
       SELECT j.posted_at, p.booking_id,
         CASE WHEN a.scope = 'gateway:stripe:test:bank' THEN 'paidOutMinor' ELSE 'feeRevenueMinor' END,
         e.amount_minor
