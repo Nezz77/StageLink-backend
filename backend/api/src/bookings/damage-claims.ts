@@ -6,6 +6,7 @@ import type { Booking, DamageClaim, Prisma } from '../../../generated/prisma/cli
 import { hasJournalSqlState, openAccount, postJournal } from '../../../shared/payments/journal.js';
 import { PublicError } from '../auth/errors.js';
 import type { AuthService } from '../auth/service.js';
+import { latestManualPayHereRefund, manualPayHereRefundState, manualPayHereRefundStatus } from '../payments/manual-payhere-refunds.js';
 import { parse, schema, uuid } from '../payments/orders.js';
 import { ProfileService } from '../profiles/service.js';
 import { hasDiscrepancy } from './inspection-state.js';
@@ -30,7 +31,7 @@ const view = z.object({
 });
 const queue = z.object({ items: z.array(view), nextCursor: uuid.nullable() });
 const refundState = z.enum(['pending', 'uncertain', 'failed', 'succeeded']).nullable();
-const participantView = view.extend({ stripeRefundState: refundState, payHereRefundState: refundState });
+const participantView = view.extend({ stripeRefundState: refundState, payHereRefundState: refundState, manualPayHereRefundState: manualPayHereRefundState.nullable() });
 const discrepancyEvidence = z.object({
   units: z.array(z.object({ condition: z.enum(['good', 'worn', 'damaged', 'missing']) })),
   accessories: z.array(z.boolean()),
@@ -158,12 +159,14 @@ export function makeDamageClaimsController(auth: AuthService) {
       const booking = await member(db, parse(uuid, id), actor.user.id);
       const row = await db.damageClaim.findUnique({
         where: { bookingId: booking.id },
-        include: { stripeExecution: { select: { status: true } }, payHereExecution: { select: { status: true } } },
+        include: { stripeExecution: { select: { status: true } }, payHereExecution: { select: { status: true } },
+          manualPayHereRefunds: latestManualPayHereRefund },
       });
       if (!row) return { claim: null };
-      const { stripeExecution, payHereExecution, ...claim } = row;
+      const { stripeExecution, payHereExecution, manualPayHereRefunds: [manual], ...claim } = row;
       return { claim: {
         ...present(claim), stripeRefundState: stripeExecution?.status ?? null, payHereRefundState: payHereExecution?.status ?? null,
+        manualPayHereRefundState: manual ? manualPayHereRefundStatus(manual) : null,
       } };
     }
 

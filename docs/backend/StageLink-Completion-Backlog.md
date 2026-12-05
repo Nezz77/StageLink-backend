@@ -115,7 +115,7 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] P14 PayHere sandbox execution and reconciliation of full rental card deposit refunds for resolved claims with a zero deduction.
 - [x] P14 Separate Stripe test payout reservations, transfers, bank settlement and reversal accounting for approved rental deductions.
 - [ ] P13 Production document issuance. Sandbox rendering and download passed on the Mac preview. The customer PDF controls passed local browser checks. [Preview checks](HOSTING.md#1-december-2026-preview-checks) · [Frontend PR #19](https://github.com/Nezz77/StageLink/pull/19).
-- [ ] P14 Hosted rental deposit refund and Stripe deduction payout verification, PayHere partial refund support and evidence, and PayHere deduction settlement.
+- [ ] P14 Hosted rental deposit refund and Stripe deduction payout verification, hosted manual PayHere partial refund evidence, and PayHere deduction settlement. Local PostgreSQL tests verified the manual evidence and customer settlement while retaining the provider deduction reserve. [Sandbox manual refund workflow](README.md#reconcile-a-manual-payhere-sandbox-refund).
 - [x] P14 Dedicated PayHere sandbox probe for a partial refund request and sanitized payment status evidence.
 - [x] P15 AI service status, revisioned matching weights and persisted usage queries.
 - [x] P15 Prompt drafts, placeholder validation, preview, published history and rollback.
@@ -156,7 +156,7 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] P16 Stripe test provider arbitration payouts and associated fees, including destination repair, bank settlement and reversal accounting.
 - [x] P16 Stripe test fee settlement for awards with no provider payment, with provider evidence checks, reversal accounting, participant status and analytics.
 - [x] P16 PayHere sandbox customer arbitration refunds for full captured card-payment allocations, with reconciliation, shared reserve settlement and participant status.
-- [ ] P16 Hosted verification PDF access, hosted arbitration execution verification, partial PayHere refund reconciliation, and PayHere provider payout and fee execution. Private PDF access passed on the Mac preview. The booking dispute and administrator case review passed local checks. [Hosted PDF evidence](PROGRESS.md#1-december-hosted-verification-pdf-check) · [Local arbitration evidence](PROGRESS.md#3-december-ai-operations-and-booking-disputes).
+- [ ] P16 Hosted verification PDF access, hosted arbitration execution verification, hosted partial PayHere refund evidence, and PayHere provider payout and fee execution. Private PDF access passed on the Mac preview. Local PostgreSQL tests verified that a confirmed manual partial refund settles only its approved arbitration allocation. [Hosted PDF evidence](PROGRESS.md#1-december-hosted-verification-pdf-check) · [Sandbox manual refund workflow](README.md#reconcile-a-manual-payhere-sandbox-refund).
 - [x] P17 Maintenance-safe member SMS opt-out, transactional queue invalidation and consent audit records for number revocation.
 - [x] P17 Member web SMS preferences with backend sign-in and maintenance-safe opt-out. [Frontend PR](https://github.com/Nezz77/StageLink/pull/1).
 - [x] P17 Member web SMS enrollment, replacement, separate booking and promotional opt-ins, and contact removal. [Frontend PR](https://github.com/Nezz77/StageLink/pull/4).

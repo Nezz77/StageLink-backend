@@ -5,7 +5,7 @@ import { SignJWT } from 'jose';
 import { createApp } from '../api/src/app.js';
 import { csrfFor } from '../api/src/auth/security.js';
 import { recordCapture } from '../api/src/payments/capture.js';
-import { documentKey, processBookingDocuments } from '../shared/booking-documents.js';
+import { documentKey, processBookingDocuments, renderBookingDocument } from '../shared/booking-documents.js';
 import { readConfig } from '../shared/config.js';
 import { databaseNow } from '../shared/database-clock.js';
 import { MediaStore } from '../shared/media-store.js';
@@ -18,6 +18,7 @@ const config = readConfig({
   STRIPE_TEST_REFUND_EXECUTION: 'true', STRIPE_TEST_PAYOUT_TRANSFERS: 'true',
   STRIPE_TEST_SECRET_KEY: 'sk_test_refund', STRIPE_TEST_WEBHOOK_SECRET: 'whsec_refund',
   PAYHERE_SANDBOX_REFUND_EXECUTION: 'true', PAYHERE_SANDBOX_RETRIEVAL_APP_ID: 'fixture-app', PAYHERE_SANDBOX_RETRIEVAL_APP_SECRET: 'fixture-secret',
+  PAYHERE_SANDBOX_MANUAL_REFUND_RECONCILIATION: 'true',
 });
 if (config.NODE_ENV !== 'test' || !new URL(config.DATABASE_URL).pathname.endsWith('_test')) {
   throw new Error('Stripe refund execution requires an isolated *_test database.');
@@ -892,6 +893,103 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.equal(racingRow.status, 'succeeded');
     assert.equal(racingRow.providerRefundId, null);
     assert.ok(racingRow.settlementId);
+
+    const manualRecorder = await fixture('admin');
+    const manualReviewer = await fixture('admin');
+    const manualPath = (orderId: string) => base + 'admin/payment-orders/' + orderId + '/manual-payhere-refunds';
+    const recordManual = (orderId: string, body: object, actor = manualRecorder) => fetch(manualPath(orderId), {
+      method: 'POST', headers: actor.headers, body: JSON.stringify(body),
+    });
+    const reviewManual = (orderId: string, body: object, actor = manualReviewer) => fetch(manualPath(orderId) + '/review', {
+      method: 'POST', headers: actor.headers, body: JSON.stringify(body),
+    });
+    const depositOrderId = partial.depositOrderId!;
+    const depositCommand = {
+      target: { kind: 'deposit_claim', claimId: partial.id }, requestKey: randomUUID(), recipientId: customer.id,
+      amountMinor: damageRefundMinor, transferReference: 'fixture-' + randomUUID(),
+    };
+    const beforeManual = await dashboard(renter);
+    const gatewaySubmissionsBeforeManual = payHereSubmissions;
+    assert.equal((await recordManual(depositOrderId, depositCommand, customer)).status, 403);
+    assert.equal((await recordManual(depositOrderId, depositCommand, old)).status, 403);
+    assert.equal((await recordManual(depositOrderId, { ...depositCommand, amountMinor: damageRefundMinor + 1 })).status, 409);
+    assert.equal((await recordManual(depositOrderId, { ...depositCommand, recipientId: renter.id })).status, 409);
+    assert.equal((await recordManual(confirmed.orderId, {
+      ...depositCommand, target: { kind: 'deposit_claim', claimId: full.id }, amountMinor: 150001,
+    })).status, 409);
+    const firstRecord = await recordManual(depositOrderId, depositCommand);
+    assert.equal(firstRecord.status, 200, await firstRecord.clone().text());
+    const firstEvidence = await firstRecord.json();
+    assert.equal(firstEvidence.state, 'awaiting_review');
+    assert.deepEqual(await (await recordManual(depositOrderId, depositCommand)).json(), firstEvidence);
+    const flagged = { evidenceId: firstEvidence.id, decision: 'flagged', reason: 'The fictional transfer reference needs correction.' };
+    assert.equal((await reviewManual(depositOrderId, flagged, manualRecorder)).status, 403);
+    assert.equal((await (await reviewManual(depositOrderId, flagged)).json()).state, 'review_required');
+    assert.equal(await postedBalance(deps.db, (await reserveAccount(partial.id, 'customer')).id), BigInt(damageRefundMinor));
+    assert.equal((await recordManual(depositOrderId, { ...depositCommand, requestKey: randomUUID() })).status, 409);
+
+    const correctedCommand = { ...depositCommand, requestKey: randomUUID(), transferReference: 'fixture-' + randomUUID() };
+    const correctedResponse = await recordManual(depositOrderId, correctedCommand);
+    assert.equal(correctedResponse.status, 200, await correctedResponse.clone().text());
+    const evidence = await correctedResponse.json();
+    assert.equal(evidence.revision, 2);
+    const confirmManual = { evidenceId: evidence.id, decision: 'confirmed', reason: 'Matched the fictional transfer reference, recipient and amount.' };
+    assert.equal((await reviewManual(depositOrderId, { ...confirmManual, evidenceId: firstEvidence.id })).status, 409);
+    assert.equal((await fetch(manualPath(depositOrderId), customer)).status, 403);
+    await deps.redis.del(`${config.AUTH_RATE_PREFIX}:reconciliation-gateway:${gatewayKey}`);
+    await selectPayHerePayment(depositOrderId);
+    payHereStatus = 'REFUNDED';
+    assert.equal((await reviewManual(depositOrderId, confirmManual)).status, 409);
+    assert.equal(await postedBalance(deps.db, (await reserveAccount(partial.id, 'customer')).id), BigInt(damageRefundMinor));
+    payHereStatus = 'RECEIVED';
+    const manualConfirmations = await Promise.all([reviewManual(depositOrderId, confirmManual), reviewManual(depositOrderId, confirmManual)]);
+    for (const response of manualConfirmations) assert.equal(response.status, 200, await response.clone().text());
+    const [settledManual, repeatedManual] = await Promise.all(manualConfirmations.map(response => response.json()));
+    assert.deepEqual(settledManual, repeatedManual);
+    assert.equal(settledManual.state, 'settled');
+    assert.equal(await postedBalance(deps.db, (await reserveAccount(partial.id, 'customer')).id), 0n);
+    assert.equal(await postedBalance(deps.db, (await reserveAccount(partial.id, 'provider')).id), BigInt(deductionMinor));
+    const history = await fetch(manualPath(depositOrderId), manualReviewer);
+    assert.equal(history.headers.get('cache-control'), 'no-store');
+    assert.deepEqual((await history.json()).items.map((item: { state: string }) => item.state), ['settled', 'review_required']);
+    assert.equal((await (await fetch(manualPath(depositOrderId) + '?beforeRevision=2', manualReviewer)).json()).items[0].id, firstEvidence.id);
+    assert.equal((await (await executePayHereClaim(partial.id)).json()).code, 'PAYHERE_PARTIAL_REFUND_UNAVAILABLE');
+    const manualReceipt = await refundReceipt(evidence.id);
+    assert.equal(manualReceipt.sourceId, settledManual.settlementId);
+    assert.deepEqual({ ...(manualReceipt.snapshot as object) }, {
+      version: 2, kind: 'receipt', issuedAt: (await deps.db.journalTransaction.findUniqueOrThrow({
+        where: { id: settledManual.settlementId },
+      })).postedAt!.toISOString(), purpose: 'deposit', amountMinor: damageRefundMinor, gateway: 'PayHere',
+      orderId: depositOrderId, disposition: 'refunded', refundExecutionId: evidence.id, journalId: settledManual.settlementId,
+      refundContext: 'deposit_claim', refundMethod: 'manual_bank',
+    });
+    assert.match(renderBookingDocument(manualReceipt).toString('latin1'), /^%PDF-/);
+    const manualDepositView = await (await fetch(base + 'bookings/' + partial.bookingId + '/damage-claim', customer)).json();
+    assert.equal(manualDepositView.claim.manualPayHereRefundState, 'settled');
+    assert.equal(manualDepositView.claim.payHereRefundState, null);
+    assert.doesNotMatch(JSON.stringify(manualDepositView), /fixture-/i);
+    assert.equal(BigInt((await dashboard(renter)).settled.refundedMinor) - BigInt(beforeManual.settled.refundedMinor), BigInt(damageRefundMinor));
+    await assert.rejects(deps.db.$executeRaw`
+      UPDATE manual_payhere_refund_evidence SET amount_minor = amount_minor + 1 WHERE id = ${evidence.id}::uuid
+    `, error => hasJournalSqlState(error, '23514'));
+
+    const awardCommand = {
+      ...depositCommand, target: { kind: 'arbitration', arbitrationId: payHerePartial.decision.id },
+      requestKey: randomUUID(), amountMinor: 50000, transferReference: correctedCommand.transferReference,
+    };
+    assert.equal((await (await recordManual(partialSource.id, awardCommand)).json()).code, 'MANUAL_PAYHERE_REFERENCE_USED');
+    const awardResponse = await recordManual(partialSource.id, { ...awardCommand, transferReference: 'fixture-' + randomUUID() });
+    assert.equal(awardResponse.status, 200, await awardResponse.clone().text());
+    const awardEvidence = await awardResponse.json();
+    await selectPayHerePayment(partialSource.id);
+    await deps.redis.del(`${config.AUTH_RATE_PREFIX}:reconciliation-gateway:${gatewayKey}`);
+    const awardReview = await reviewManual(partialSource.id, { ...confirmManual, evidenceId: awardEvidence.id });
+    assert.equal(awardReview.status, 200, await awardReview.clone().text());
+    assert.equal(await reserveBalance(payHerePartial.decision.id, 'customer'), 150001n);
+    const awardView = await (await fetch(base + 'arbitrations/' + payHerePartial.decision.id, customer)).json();
+    assert.equal(awardView.refundItems.find((item: { orderId: string }) => item.orderId === partialSource.id).manualPayHereRefundState, 'settled');
+    assert.equal(awardView.execution, 'awaiting_gateway');
+    assert.equal(payHereSubmissions, gatewaySubmissionsBeforeManual);
   } finally {
     release();
     try {
@@ -907,6 +1005,7 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
         await deps.db.refundRequest.delete({ where: { id: refundId } });
       }
       for (const bookingId of bookingIds) {
+        await deps.db.manualPayHereRefundEvidence.deleteMany({ where: { order: { bookingId } } });
         await deps.db.payHereRefundExecution.deleteMany({ where: { item: { request: { bookingId } } } });
         await deps.db.stripeRefundExecution.deleteMany({ where: { item: { request: { bookingId } } } });
         await deps.db.refundItem.deleteMany({ where: { request: { bookingId } } });

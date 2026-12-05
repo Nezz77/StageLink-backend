@@ -122,6 +122,8 @@ model AuthUser {
   manualSandboxPayoutReversals ManualSandboxPayoutReversal[]
   payHereRefundExecutions PayHereRefundExecution[]
   payHereRefundRecoveries PayHereRefundRecovery[]
+  manualPayHereRefundRecords ManualPayHereRefundEvidence[] @relation("ManualPayHereRefundRecorder")
+  manualPayHereRefundReviews ManualPayHereRefundEvidence[] @relation("ManualPayHereRefundReviewer")
   openedDisputes BookingDispute[] @relation("DisputeOpener")
   dismissedDisputes BookingDispute[] @relation("DisputeDismisser")
   arbitrationDecisions ArbitrationDecision[] @relation("ArbitrationReviewer")
@@ -849,6 +851,8 @@ model JournalTransaction {
   stripeArbitrationFeeReversal StripeArbitrationFeeSettlement? @relation("StripeArbitrationFeeReversal")
   payHereRefundSettlement PayHereRefundExecution?
   payHereRefundRecovery PayHereRefundRecovery?
+  manualPayHereRefundReservation ManualPayHereRefundEvidence[] @relation("ManualPayHereRefundReservation")
+  manualPayHereRefundSettlement ManualPayHereRefundEvidence? @relation("ManualPayHereRefundSettlement")
   refundReservation RefundItem?
   payoutReservation PayoutOrder?
   manualSandboxPayout ManualSandboxPayout?
@@ -903,6 +907,7 @@ model PaymentOrder {
   refundItems RefundItem[]
   arbitrationSource ArbitrationSource?
   damageClaim DamageClaim?
+  manualPayHereRefunds ManualPayHereRefundEvidence[]
   @@unique([bookingId, purpose])
   @@map("payment_orders")
 }
@@ -1144,6 +1149,45 @@ model PayHereRefundRecovery {
   actor AuthUser @relation(fields: [actorId], references: [id], onDelete: Restrict)
   journal JournalTransaction @relation(fields: [journalId], references: [id], onDelete: Restrict)
   @@map("payhere_refund_recoveries")
+}
+
+enum ManualPayHereRefundDecision {
+  flagged
+  confirmed
+}
+
+model ManualPayHereRefundEvidence {
+  id String @id @default(uuid()) @db.Uuid
+  orderId String @map("order_id") @db.Uuid
+  revision Int
+  requestKey String @map("request_key") @db.Uuid
+  damageClaimId String? @map("damage_claim_id") @db.Uuid
+  arbitrationId String? @map("arbitration_id") @db.Uuid
+  reservationId String @map("reservation_id") @db.Uuid
+  paymentId String @map("payment_id") @db.VarChar(120)
+  transferReference String @unique @map("transfer_reference") @db.VarChar(80)
+  amountMinor Int @map("amount_minor")
+  recordedBy String @map("recorded_by") @db.Uuid
+  recordedAt DateTime @default(now()) @map("recorded_at") @db.Timestamptz(3)
+  decision ManualPayHereRefundDecision?
+  reviewedBy String? @map("reviewed_by") @db.Uuid
+  reviewedAt DateTime? @map("reviewed_at") @db.Timestamptz(3)
+  reviewReason String? @map("review_reason") @db.VarChar(500)
+  captureObservedAt DateTime? @map("capture_observed_at") @db.Timestamptz(3)
+  settlementId String? @unique @map("settlement_id") @db.Uuid
+  order PaymentOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  damageClaim DamageClaim? @relation(fields: [damageClaimId], references: [id], onDelete: Restrict)
+  arbitrationSource ArbitrationSource? @relation(fields: [arbitrationId, orderId], references: [decisionId, orderId], onDelete: Restrict, map: "manual_payhere_refund_arbitration_source_fkey")
+  reservation JournalTransaction @relation("ManualPayHereRefundReservation", fields: [reservationId], references: [id], onDelete: Restrict)
+  settlement JournalTransaction? @relation("ManualPayHereRefundSettlement", fields: [settlementId], references: [id], onDelete: Restrict)
+  recorder AuthUser @relation("ManualPayHereRefundRecorder", fields: [recordedBy], references: [id], onDelete: Restrict)
+  reviewer AuthUser? @relation("ManualPayHereRefundReviewer", fields: [reviewedBy], references: [id], onDelete: Restrict)
+  @@unique([orderId, revision])
+  @@unique([orderId, requestKey])
+  @@index([paymentId])
+  @@index([damageClaimId, revision])
+  @@index([arbitrationId, orderId, revision], map: "manual_payhere_refund_source_revision_idx")
+  @@map("manual_payhere_refund_evidence")
 }
 
 model BookingPayoutHold {
@@ -1499,6 +1543,7 @@ model DamageClaim {
   reservation JournalTransaction? @relation(fields: [reservationId], references: [id], onDelete: Restrict)
   stripeExecution StripeRefundExecution?
   payHereExecution PayHereRefundExecution?
+  manualPayHereRefunds ManualPayHereRefundEvidence[]
   deductionPayout PayoutOrder?
   @@map("damage_claims")
 }
@@ -1854,6 +1899,7 @@ model ArbitrationSource {
   order PaymentOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
   stripeExecution StripeRefundExecution?
   payHereExecution PayHereRefundExecution?
+  manualPayHereRefunds ManualPayHereRefundEvidence[]
   @@id([decisionId, orderId])
   @@map("arbitration_sources")
 }
