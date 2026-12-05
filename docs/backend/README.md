@@ -251,6 +251,14 @@ Providers can read `GET /api/v1/me/earnings`. Administrators can read `GET /api/
 
 `POST /api/v1/admin/payouts` takes `{bookingId, destinationRevision}` and reserves the sandbox service funds once. It requires administrator-verified completion, paid service orders and the current approved destination. `GET /api/v1/payouts/:id` is scoped to the provider and administrators. A reservation status of `review_required` signals a hold, destination change or payment review. `stripeTransferStatus` reports the status of a connected-account transfer separately from reservation eligibility.
 
+### Reconcile PayHere provider allocations in sandbox
+
+With `MANUAL_SANDBOX_PAYOUT_RECONCILIATION=true`, the existing damage-claim and arbitration payout endpoints can reserve a PayHere-funded provider allocation. Each source needs a posted sandbox capture and settlement of its required customer refund. For a partial PayHere refund, use the independently reviewed manual refund record. A mixed arbitration also needs a matching completed Stripe test refund for each Stripe source with a customer allocation.
+
+Use the same `manual-sandbox-settlement` record, review and reversal endpoints for the returned payout ID. The reservation retains the approved destination revision, provider net and platform fee. A second administrator's confirmation posts the provider and any fee amounts once. The existing private statement records the damage claim or arbitration decision, and a reversal restores the original sandbox reserve. A PayHere settlement to the merchant and a StageLink payout to the provider are separate transactions. [PayHere merchant settlement](https://support.payhere.lk/general-questions).
+
+An arbitration with a platform fee and no provider payout needs its own fee settlement. Hosted transfer evidence, the authorized bank route and production fee reconciliation remain release requirements.
+
 ### Repair a stale payout destination
 
 A verified administrator with a recent sign-in can use `POST /api/v1/admin/bookings/:id/payout-destination-repairs` with the standard origin and CSRF headers. Send `requestKey`, the payout's `expectedDestinationRevision`, the newer approved `destinationRevision`, and a review `reason`. StageLink requires verified completion, current provider identity approval, paid service orders, the full original reserve, and clearance of booking and payment holds. An existing Stripe attempt blocks repair until a retry is authorized after a confirmed rejection or full reversal.

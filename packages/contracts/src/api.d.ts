@@ -7604,6 +7604,8 @@ export interface operations {
                         payoutId: string | null;
                         /** @enum {string|null} */
                         stripeFeeState: "settled" | "review_required" | null;
+                        /** @enum {string|null} */
+                        manualSandboxPayoutState: "awaiting_review" | "settled" | "review_required" | "reversed" | null;
                     };
                 };
             };
