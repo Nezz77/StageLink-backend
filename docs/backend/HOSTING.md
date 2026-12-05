@@ -186,6 +186,10 @@ docker exec -i stagelink-local-vercel-postgres-1 bash -s -- --local-preview < ba
 
 The preview mode reads `stagelink_vercel`, restores a temporary archive into a scratch database, compares the restored rows and schema, and removes both temporary copies. The default CI mode uses `stagelink_test`. The dump and row checks use one exported PostgreSQL snapshot, so commits after the snapshot are excluded from both. Sequence counters can advance outside the snapshot. If a sequence differs, pause writes that advance it and repeat the drill. Private media, encryption keys and a deployment rollback require their own recovery checks. [PostgreSQL snapshot synchronization](https://www.postgresql.org/docs/17/functions-admin.html#FUNCTIONS-SNAPSHOT-SYNCHRONIZATION) · [PostgreSQL sequence behavior](https://www.postgresql.org/docs/17/transaction-iso.html)
 
+### 4 December 2026 protected booking preview
+
+The preview deployment uses an HTTPS tunnel to the Mac gateway. The authenticated browser verified customer session restore, the booking drawer, the quote and advance amounts, private invoice access, and chat across the customer and artist accounts. The HTTPS API verified outsider denial and cleanup. The tunnel requires the Mac, Docker and the tunnel container to stay online. [Protected preview](https://stagelink-git-integration-connected-booking-conversation-nezz77.vercel.app) · [Verification record](PROGRESS.md#4-december-protected-booking-preview).
+
 ### 1 December 2026 preview checks
 
 - The public HTTPS API and the private worker passed the readiness check for build `a177d6b`.

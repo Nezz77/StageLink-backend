@@ -4,7 +4,13 @@ Backend changes go through feature branches and pull requests into `main` in [Ne
 
 ## Current status
 
-As of 1 December 2026, **118 of 127 backend build checklist items are complete (92.9%)**. Booking chat passed WebSocket and reconnect checks, and all eight staging equipment samples have approved manufacturer references. The verified `main` build at `b5abf9a` passed 90 Node unit tests, 44 integration tests, 21 Python tests, the PostgreSQL restore drill, contract validation, and both container builds. Hosted provider checks, remaining frontend integration, and release sign-off are open. [GitHub build](https://github.com/Nezz77/StageLink-backend/actions/runs/46133760621) · [Completion checklist](docs/backend/StageLink-Completion-Backlog.md)
+As of 4 December 2026, **118 of 127 backend build checklist items are complete (92.9%)**. The protected Vercel preview passed sign-in, booking chat and private sandbox invoice checks. All eight staging equipment samples have approved manufacturer references. The payment-order options branch passed GitHub's Node and Python checks. Customer sandbox checkout, private PDFs, and administrator email and SMS controls are available for review in frontend pull requests with matching Figma flows. Hosted provider checks and release sign-off are open. [Backend checks](https://github.com/Nezz77/StageLink-backend/pull/94/checks) · [Integration evidence](docs/backend/PROGRESS.md#2-december-payment-and-communications-integration) · [Completion checklist](docs/backend/StageLink-Completion-Backlog.md)
+
+The 4 December local checks covered mail relay readiness, member email preferences, and administrator email and SMS campaigns. [Communication evidence](docs/backend/PROGRESS.md#4-december-communication-operations)
+
+The 3 December checkpoint includes browser and PostgreSQL evidence for renter custody and inspections, rental deposit claims, administrator reconciliation, and customer invoice downloads. [Payment desk evidence](docs/backend/PROGRESS.md#3-december-payment-desk-integrations)
+
+Artist gig packages and writing suggestions, provider calendars, and moderated artist portfolios passed local browser verification. [Artist integration evidence](docs/backend/PROGRESS.md#3-december-artist-and-provider-integrations)
 
 StageLink uses a layered architecture. The core is a modular NestJS REST API, with a separate BullMQ worker process and an internal FastAPI service. Prisma connects the Node services to PostgreSQL, Redis backs the queue and rate limiting, and an S3 adapter stores media. The private FastAPI service exposes health checks and supports opt-in model previews, artist writing suggestions and public gig embeddings.
 
