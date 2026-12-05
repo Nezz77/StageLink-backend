@@ -5788,6 +5788,12 @@ export interface operations {
                             title: string;
                             description: string;
                         };
+                        modelEvidence: {
+                            /** @enum {string} */
+                            provider: "openai" | "gemini";
+                            model: string;
+                            attempts: number;
+                        };
                     } | {
                         resolved: string;
                         /** @enum {string} */
