@@ -693,6 +693,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/cases/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["SupportController_staffDetail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/cases/{id}/entries": {
         parameters: {
             query?: never;
@@ -7005,6 +7021,44 @@ export interface operations {
                         }[];
                         /** Format: uuid */
                         nextCursor: string | null;
+                    };
+                };
+            };
+        };
+    };
+    SupportController_staffDetail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        subject: string;
+                        body: string;
+                        /** Format: uuid */
+                        bookingId: string | null;
+                        /** @enum {string} */
+                        status: "open" | "resolved";
+                        revision: number;
+                        /** Format: date-time */
+                        createdAt: string;
+                        assetIds: string[];
+                        /** Format: uuid */
+                        ownerId: string;
+                        /** Format: uuid */
+                        assigneeId: string | null;
                     };
                 };
             };

@@ -256,6 +256,14 @@ export function makeSupportController(auth: AuthService, notify?: (change: Suppo
       return { items: rows.slice(0, pageSize).map(presentStaffCase), nextCursor: rows.length > pageSize ? rows[pageSize - 1]!.id : null };
     }
 
+    @Get('admin/cases/:id')
+    @ApiParam({ name: 'id', format: 'uuid' })
+    @ApiOkResponse({ schema: schema(staffCase) })
+    async staffDetail(@Req() req: Request, @Param('id') id: string) {
+      await admin(req);
+      return presentStaffCase(await getCase(db, parse(uuid, id)));
+    }
+
     @Get('admin/cases/:id/entries')
     @ApiParam({ name: 'id', format: 'uuid' })
     @ApiQuery({ name: 'before', type: String, required: false })
