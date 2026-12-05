@@ -45,6 +45,14 @@ The Mac-hosted API and worker pass readiness. The protected Vercel preview used 
 | P17 SMTP and SMS | Confirmed delivery to a controlled inbox and handset, along with hosted member enrollment, replacement, consent, opt-out and history checks. Verify administrator reminder and campaign outcomes against provider delivery status. |
 | P18 production release | Live financial totals that reconcile with the supported settlement workflows, plus signed-off security, accessibility, backup restore and rollback checks for the release candidate. |
 
+### Provider requirements checked on 5 December
+
+- The Mac has a private Mailpit inbox. Stripe test credentials, PayHere checkout and retrieval credentials, Text.lk sender credentials and live model keys are absent from the running preview.
+- PayHere Sandbox simulates card payments. Checkout requires its own sandbox merchant configuration, and retrieved payment and refund evidence must belong to the same sandbox merchant. [PayHere Sandbox](https://support.payhere.lk/sandbox-and-testing).
+- PayHere documents full card refunds through its gateway and a separate manual bank route for partial refunds. P14 and P16 still require an authorized route and independently matched evidence for the exact partial amount, reservation and settlement. [PayHere refund process](https://support.payhere.lk/refund-process).
+- Confirm merchant and connected-account eligibility for the StageLink Stripe test flow. The supported Stripe country and region list omits Sri Lanka. Card presentment in LKR and a viable connected-account transfer route require their own provider evidence. [Stripe availability](https://stripe.com/global).
+- Text.lk lists a free demo with a demo sender and ten test units. A controlled handset, a configured demo sender and provider delivery evidence are still required. [Text.lk demo](https://text.lk/demo/).
+
 ## Backend build order
 
 Checked boxes mark completed repository work. Hosted checks and remaining client integration have separate entries.
