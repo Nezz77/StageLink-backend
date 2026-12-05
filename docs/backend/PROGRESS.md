@@ -1,6 +1,10 @@
 # StageLink backend checkpoint
 
-Updated 4 December 2026 against `main` and the pull requests below. The [completion backlog](StageLink-Completion-Backlog.md) tracks **118 of 127 backend checklist items complete (92.9%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+Updated 5 December 2026 against `main` and the pull requests below. The [completion backlog](StageLink-Completion-Backlog.md) tracks **118 of 127 backend checklist items complete (92.9%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+
+## 5 December live booking messages
+
+The booking conversation uses authenticated Socket.IO signals to refresh stored messages through HTTP. The artist received a synthetic customer's message within 266 ms of the save in a timed local browser test, replied, and found both messages after reopening. An unrelated renter's read was denied. The same-origin HTTP-only proxy displayed the periodic-refresh state and loaded the stored history. TypeScript, 241 frontend tests, both build configurations and GitHub checks passed. The PR links the updated Figma design, wireframe and prototype. WebSocket delivery through the current protected Vercel preview still needs verification. [Frontend #53](https://github.com/Nezz77/StageLink/pull/53) · [GitHub checks](https://github.com/Nezz77/StageLink/actions/runs/47461943768).
 
 ## 5 December provider earnings
 
