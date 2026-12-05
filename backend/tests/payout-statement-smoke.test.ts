@@ -80,3 +80,45 @@ test('payout statement smoke rejects invalid fixtures, public access, byte misma
   assert.throws(() => payoutStatementSmokeConfig(env, { ...credentials, customer: credentials.provider }));
   assert.throws(() => payoutStatementSmokeConfig({ ...env, STAGELINK_SMOKE_ORIGIN: env.STAGELINK_SMOKE_ORIGIN + '/api' }, credentials));
 });
+
+test('payout statement smoke makes reversals optional and rejects ambiguous or unapproved allocations', async () => {
+  const settlementOnly = { ...env, STAGELINK_SMOKE_PAYOUT_REVERSAL_DOCUMENT_ID: undefined };
+  const report = await runPayoutStatementSmoke(payoutStatementSmokeConfig(settlementOnly, credentials), transport());
+  assert.equal(report.passed, true);
+  assert.equal(report.checks.length, 6);
+  assert.throws(() => payoutStatementSmokeConfig({ ...settlementOnly, STAGELINK_SMOKE_DAMAGE_CLAIM_ID: bookingId }, credentials), /payout order/);
+  assert.throws(() => payoutStatementSmokeConfig({
+    ...settlementOnly, STAGELINK_SMOKE_DAMAGE_CLAIM_ID: bookingId, STAGELINK_SMOKE_ARBITRATION_ID: settlementId,
+    STAGELINK_SMOKE_PAYOUT_ORDER_ID: reversalId,
+  }, credentials), /one payout allocation/);
+  const wrongAllocation = payoutStatementSmokeConfig({
+    ...settlementOnly, STAGELINK_SMOKE_DAMAGE_CLAIM_ID: bookingId, STAGELINK_SMOKE_PAYOUT_ORDER_ID: reversalId,
+  }, credentials);
+  assert.deepEqual(await runPayoutStatementSmoke(wrongAllocation, transport()), {
+    passed: false, checks: [{ check: 'linked_manual_statement_fixtures', passed: false }],
+  });
+});
+
+test('matching PDFs alone cannot pass an explicitly requested payout evidence check', async () => {
+  const payoutId = '6fe98539-d97a-4c73-905e-db0b965042b3';
+  const checked = payoutStatementSmokeConfig({
+    ...env, STAGELINK_SMOKE_PAYOUT_REVERSAL_DOCUMENT_ID: undefined, STAGELINK_SMOKE_PAYOUT_ORDER_ID: payoutId,
+  }, credentials);
+  const original = transport();
+  const reviewed = {
+    id: settlementId, payoutId, journalId: originalJournalId, revision: 2, amountMinor: 950, destinationRevision: 1,
+    currency: 'LKR', environment: 'sandbox', state: 'settled', recordedBy: settlementId, reviewedBy: reversalId,
+    reviewedAt: '2026-11-27T08:02:00.000Z', reversal: null, reason: 'private evidence',
+  };
+  for (const invalid of [{ journalId: reversalJournalId }, { amountMinor: 951 }, { reviewedBy: reviewed.recordedBy }]) {
+    const result = await runPayoutStatementSmoke(checked, (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname !== `/api/v1/admin/payouts/${payoutId}/manual-sandbox-settlement`) return original(input, init);
+      assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer ' + credentials.admin);
+      return Promise.resolve(Response.json({ settlement: { ...reviewed, ...invalid } }));
+    });
+    assert.equal(result.passed, false);
+    assert.deepEqual(result.checks.filter(check => !check.passed), [{ check: 'reviewed_payout_matches_document', passed: false }]);
+    assert.doesNotMatch(JSON.stringify(result), /private evidence|6fe98539|668bc5c4/);
+  }
+});

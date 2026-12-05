@@ -337,7 +337,9 @@ Manual sandbox settlement and reversal statements use `version: 3` settlement sn
 
 ### Verify payout statements on staging
 
-Use a dedicated sandbox booking with a posted manual payout and reversal. Wait until both PDFs are ready, then set `STAGELINK_SMOKE_ORIGIN` to the staging API HTTPS origin and set `STAGELINK_SMOKE_BOOKING_ID`, `STAGELINK_SMOKE_PAYOUT_SETTLEMENT_DOCUMENT_ID` and `STAGELINK_SMOKE_PAYOUT_REVERSAL_DOCUMENT_ID` to the fixture IDs. After `npm run build`, run `npm run --silent payout-statements:smoke` in `backend/` and supply the three staging access tokens as `{"admin":"...","provider":"...","customer":"..."}` through protected stdin.
+Use a dedicated sandbox booking with a posted manual payout. Wait until its PDF is ready, then set `STAGELINK_SMOKE_ORIGIN` to the staging API HTTPS origin and set `STAGELINK_SMOKE_BOOKING_ID` and `STAGELINK_SMOKE_PAYOUT_SETTLEMENT_DOCUMENT_ID` to the fixture IDs. For a payout with an existing reversal, also set `STAGELINK_SMOKE_PAYOUT_REVERSAL_DOCUMENT_ID` to its ready PDF. After `npm run build`, run `npm run --silent payout-statements:smoke` in `backend/` and supply the three staging access tokens as `{"admin":"...","provider":"...","customer":"..."}` through protected stdin.
+
+Set `STAGELINK_SMOKE_PAYOUT_ORDER_ID` to compare the PDF with the current independently reviewed payout evidence. For a rental deduction, also set `STAGELINK_SMOKE_DAMAGE_CLAIM_ID`. For a dispute award, set `STAGELINK_SMOKE_ARBITRATION_ID` instead. Those modes compare the provider amount, retained fee and confirmed refunds with the booking's approved allocation. The command checks journal references and role-restricted PDF downloads without sending a payment or printing private evidence. Use independently obtained provider evidence for hosted sign-off.
 
 The command reads the linked records, checks that the administrator and booked provider receive identical private bytes for each PDF, and verifies that the customer and anonymous requests receive the expected denials. It exits nonzero on any failure. The report contains check names, outcomes and HTTP status codes.
 
