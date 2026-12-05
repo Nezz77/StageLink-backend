@@ -3797,6 +3797,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/payment-orders/{orderId}/manual-payhere-refunds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ManualPayHereRefundController_read"];
+        put?: never;
+        post: operations["ManualPayHereRefundController_record"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/payment-orders/{orderId}/manual-payhere-refunds/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ManualPayHereRefundController_review"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/payment-orders/{id}/sessions/stripe": {
         parameters: {
             query?: never;
@@ -4031,6 +4063,38 @@ export interface paths {
         get: operations["StripeArbitrationFeesController_read"];
         put?: never;
         post: operations["StripeArbitrationFeesController_settle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/arbitrations/{id}/manual-sandbox-fee": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ManualArbitrationFeesController_read"];
+        put?: never;
+        post: operations["ManualArbitrationFeesController_settle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/arbitrations/{id}/manual-sandbox-fee/reversals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ManualArbitrationFeesController_reverse"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7689,11 +7753,17 @@ export interface operations {
                             stripeRefundState: "uncertain" | "pending" | "failed" | "succeeded" | null;
                             /** @enum {string|null} */
                             payHereRefundState: "uncertain" | "pending" | "failed" | "succeeded" | null;
+                            /** @enum {string|null} */
+                            manualPayHereRefundState: "awaiting_review" | "review_required" | "settled" | null;
                         }[];
                         /** Format: uuid */
                         payoutId: string | null;
                         /** @enum {string|null} */
                         stripeFeeState: "settled" | "review_required" | null;
+                        /** @enum {string|null} */
+                        manualSandboxFeeState: "settled" | "review_required" | null;
+                        /** @enum {string|null} */
+                        manualSandboxPayoutState: "awaiting_review" | "settled" | "review_required" | "reversed" | null;
                     };
                 };
             };
@@ -18527,6 +18597,12 @@ export interface operations {
                                 kind: "invoice";
                                 /** Format: date-time */
                                 issuedAt: string;
+                                issuer?: {
+                                    legalName: string;
+                                    registeredAddress: string;
+                                    registrationNumber?: string;
+                                    taxRegistration?: string;
+                                };
                                 totalMinor: number;
                                 advanceMinor: number;
                                 depositMinor: number;
@@ -18551,6 +18627,12 @@ export interface operations {
                                 version: 1;
                                 /** @enum {string} */
                                 disposition: "captured" | "review";
+                                issuer?: {
+                                    legalName: string;
+                                    registeredAddress: string;
+                                    registrationNumber?: string;
+                                    taxRegistration?: string;
+                                };
                             } | {
                                 /** @enum {string} */
                                 kind: "receipt";
@@ -18573,6 +18655,8 @@ export interface operations {
                                 journalId: string;
                                 /** @enum {string} */
                                 refundContext: "cancellation" | "deposit_claim" | "arbitration";
+                                /** @enum {string} */
+                                refundMethod?: "manual_bank";
                             }) | ({
                                 /** @enum {string} */
                                 kind: "settlement";
@@ -18700,6 +18784,12 @@ export interface operations {
                             kind: "invoice";
                             /** Format: date-time */
                             issuedAt: string;
+                            issuer?: {
+                                legalName: string;
+                                registeredAddress: string;
+                                registrationNumber?: string;
+                                taxRegistration?: string;
+                            };
                             totalMinor: number;
                             advanceMinor: number;
                             depositMinor: number;
@@ -18724,6 +18814,12 @@ export interface operations {
                             version: 1;
                             /** @enum {string} */
                             disposition: "captured" | "review";
+                            issuer?: {
+                                legalName: string;
+                                registeredAddress: string;
+                                registrationNumber?: string;
+                                taxRegistration?: string;
+                            };
                         } | {
                             /** @enum {string} */
                             kind: "receipt";
@@ -18746,6 +18842,8 @@ export interface operations {
                             journalId: string;
                             /** @enum {string} */
                             refundContext: "cancellation" | "deposit_claim" | "arbitration";
+                            /** @enum {string} */
+                            refundMethod?: "manual_bank";
                         }) | ({
                             /** @enum {string} */
                             kind: "settlement";
@@ -18870,6 +18968,12 @@ export interface operations {
                             kind: "invoice";
                             /** Format: date-time */
                             issuedAt: string;
+                            issuer?: {
+                                legalName: string;
+                                registeredAddress: string;
+                                registrationNumber?: string;
+                                taxRegistration?: string;
+                            };
                             totalMinor: number;
                             advanceMinor: number;
                             depositMinor: number;
@@ -18894,6 +18998,12 @@ export interface operations {
                             version: 1;
                             /** @enum {string} */
                             disposition: "captured" | "review";
+                            issuer?: {
+                                legalName: string;
+                                registeredAddress: string;
+                                registrationNumber?: string;
+                                taxRegistration?: string;
+                            };
                         } | {
                             /** @enum {string} */
                             kind: "receipt";
@@ -18916,6 +19026,8 @@ export interface operations {
                             journalId: string;
                             /** @enum {string} */
                             refundContext: "cancellation" | "deposit_claim" | "arbitration";
+                            /** @enum {string} */
+                            refundMethod?: "manual_bank";
                         }) | ({
                             /** @enum {string} */
                             kind: "settlement";
@@ -20301,6 +20413,8 @@ export interface operations {
                             stripeRefundState: "pending" | "uncertain" | "failed" | "succeeded" | null;
                             /** @enum {string|null} */
                             payHereRefundState: "pending" | "uncertain" | "failed" | "succeeded" | null;
+                            /** @enum {string|null} */
+                            manualPayHereRefundState: "awaiting_review" | "review_required" | "settled" | null;
                         } | null;
                     };
                 };
@@ -20796,6 +20910,7 @@ export interface operations {
                             stripeTestTransfersEnabled: boolean;
                             manualSandboxPayoutReconciliationEnabled: boolean;
                             payhereFullSandboxRefundsEnabled: boolean;
+                            payhereManualSandboxRefundReconciliationEnabled: boolean;
                             /** @enum {boolean} */
                             payherePartialSandboxRefundsEnabled: false;
                             /** @enum {boolean} */
@@ -22438,6 +22553,193 @@ export interface operations {
             };
         };
     };
+    ManualPayHereRefundController_read: {
+        parameters: {
+            query?: {
+                beforeRevision?: number;
+            };
+            header?: never;
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            orderId: string;
+                            /** Format: uuid */
+                            claimId: string | null;
+                            /** Format: uuid */
+                            arbitrationId: string | null;
+                            revision: number;
+                            amountMinor: number;
+                            /** @enum {string} */
+                            currency: "LKR";
+                            /** @enum {string} */
+                            mode: "sandbox";
+                            transferReference: string;
+                            /** @enum {string} */
+                            state: "awaiting_review" | "review_required" | "settled";
+                            /** Format: uuid */
+                            recordedBy: string;
+                            /** Format: date-time */
+                            recordedAt: string;
+                            /** Format: uuid */
+                            reviewedBy: string | null;
+                            /** Format: date-time */
+                            reviewedAt: string | null;
+                            reviewReason: string | null;
+                            /** Format: uuid */
+                            settlementId: string | null;
+                        }[];
+                        nextRevision: number | null;
+                    };
+                };
+            };
+        };
+    };
+    ManualPayHereRefundController_record: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    target: {
+                        /** @enum {string} */
+                        kind: "deposit_claim";
+                        /** Format: uuid */
+                        claimId: string;
+                    } | {
+                        /** @enum {string} */
+                        kind: "arbitration";
+                        /** Format: uuid */
+                        arbitrationId: string;
+                    };
+                    /** Format: uuid */
+                    requestKey: string;
+                    /** Format: uuid */
+                    recipientId: string;
+                    amountMinor: number;
+                    transferReference: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        orderId: string;
+                        /** Format: uuid */
+                        claimId: string | null;
+                        /** Format: uuid */
+                        arbitrationId: string | null;
+                        revision: number;
+                        amountMinor: number;
+                        /** @enum {string} */
+                        currency: "LKR";
+                        /** @enum {string} */
+                        mode: "sandbox";
+                        transferReference: string;
+                        /** @enum {string} */
+                        state: "awaiting_review" | "review_required" | "settled";
+                        /** Format: uuid */
+                        recordedBy: string;
+                        /** Format: date-time */
+                        recordedAt: string;
+                        /** Format: uuid */
+                        reviewedBy: string | null;
+                        /** Format: date-time */
+                        reviewedAt: string | null;
+                        reviewReason: string | null;
+                        /** Format: uuid */
+                        settlementId: string | null;
+                    };
+                };
+            };
+        };
+    };
+    ManualPayHereRefundController_review: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    evidenceId: string;
+                    /** @enum {string} */
+                    decision: "flagged" | "confirmed";
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        orderId: string;
+                        /** Format: uuid */
+                        claimId: string | null;
+                        /** Format: uuid */
+                        arbitrationId: string | null;
+                        revision: number;
+                        amountMinor: number;
+                        /** @enum {string} */
+                        currency: "LKR";
+                        /** @enum {string} */
+                        mode: "sandbox";
+                        transferReference: string;
+                        /** @enum {string} */
+                        state: "awaiting_review" | "review_required" | "settled";
+                        /** Format: uuid */
+                        recordedBy: string;
+                        /** Format: date-time */
+                        recordedAt: string;
+                        /** Format: uuid */
+                        reviewedBy: string | null;
+                        /** Format: date-time */
+                        reviewedAt: string | null;
+                        reviewReason: string | null;
+                        /** Format: uuid */
+                        settlementId: string | null;
+                    };
+                };
+            };
+        };
+    };
     StripeController_createSession: {
         parameters: {
             query?: never;
@@ -23461,6 +23763,160 @@ export interface operations {
                             /** Format: date-time */
                             updatedAt: string;
                         } | null;
+                    };
+                };
+            };
+        };
+    };
+    ManualArbitrationFeesController_read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        settlement: {
+                            /** Format: uuid */
+                            arbitrationId: string;
+                            amountMinor: number;
+                            /** @enum {string} */
+                            currency: "LKR";
+                            /** @enum {string} */
+                            environment: "sandbox";
+                            /** Format: uuid */
+                            actorId: string;
+                            reason: string;
+                            /** Format: uuid */
+                            journalId: string;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: uuid */
+                            reversedBy: string | null;
+                            reversalReason: string | null;
+                            /** Format: uuid */
+                            reversalJournalId: string | null;
+                            /** Format: date-time */
+                            reversedAt: string | null;
+                            /** @enum {string} */
+                            state: "settled" | "review_required";
+                        } | null;
+                    };
+                };
+            };
+        };
+    };
+    ManualArbitrationFeesController_settle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    requestKey: string;
+                    reason: string;
+                    expectedFeeMinor: number;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        arbitrationId: string;
+                        amountMinor: number;
+                        /** @enum {string} */
+                        currency: "LKR";
+                        /** @enum {string} */
+                        environment: "sandbox";
+                        /** Format: uuid */
+                        actorId: string;
+                        reason: string;
+                        /** Format: uuid */
+                        journalId: string;
+                        /** Format: date-time */
+                        createdAt: string;
+                        /** Format: uuid */
+                        reversedBy: string | null;
+                        reversalReason: string | null;
+                        /** Format: uuid */
+                        reversalJournalId: string | null;
+                        /** Format: date-time */
+                        reversedAt: string | null;
+                        /** @enum {string} */
+                        state: "settled" | "review_required";
+                    };
+                };
+            };
+        };
+    };
+    ManualArbitrationFeesController_reverse: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    requestKey: string;
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        arbitrationId: string;
+                        amountMinor: number;
+                        /** @enum {string} */
+                        currency: "LKR";
+                        /** @enum {string} */
+                        environment: "sandbox";
+                        /** Format: uuid */
+                        actorId: string;
+                        reason: string;
+                        /** Format: uuid */
+                        journalId: string;
+                        /** Format: date-time */
+                        createdAt: string;
+                        /** Format: uuid */
+                        reversedBy: string | null;
+                        reversalReason: string | null;
+                        /** Format: uuid */
+                        reversalJournalId: string | null;
+                        /** Format: date-time */
+                        reversedAt: string | null;
+                        /** @enum {string} */
+                        state: "settled" | "review_required";
                     };
                 };
             };

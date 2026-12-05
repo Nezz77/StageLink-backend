@@ -15,8 +15,11 @@ import { serverClock } from './fixtures/server-clock.js';
 const merchantId = '1210000';
 const merchantSecret = 'sandbox-fixture-secret';
 const stripeSigningSecret = 'whsec_stage_fixture';
+const issuer = { legalName: 'StageLink Test Issuer', registeredAddress: 'Example Road, Colombo',
+  registrationNumber: 'REG-FIXTURE', taxRegistration: 'TAX-FIXTURE' };
 const config = readConfig({
   ...process.env, AUTH_RATE_PREFIX: 'rentals-test-' + randomUUID(),
+  BOOKING_DOCUMENT_ISSUER: JSON.stringify(issuer),
   PAYHERE_SANDBOX_MERCHANT_ID: merchantId, PAYHERE_SANDBOX_MERCHANT_SECRET: merchantSecret,
   STRIPE_TEST_SECRET_KEY: 'sk_test_stage_fixture', STRIPE_TEST_WEBHOOK_SECRET: stripeSigningSecret,
   PAYHERE_SANDBOX_NOTIFY_URL: 'https://stage.test/api/v1/payments/webhooks/payhere',
@@ -456,6 +459,8 @@ test('renter owns revisions and public browse only shows approved published equi
     assert.equal(documents.data.items.length, 1);
     const invoice = documents.data.items[0];
     assert.equal(invoice.snapshot.kind, 'invoice');
+    assert.equal(invoice.environment, 'sandbox');
+    assert.deepEqual(invoice.snapshot.issuer, issuer);
     assert.equal(invoice.snapshot.agreementDigest, agreement.data.digest);
     const customerHistory = 'me/payment-history';
     const invoiceHistory = await call(customerHistory, undefined, winnerCustomer);
@@ -508,6 +513,7 @@ test('renter owns revisions and public browse only shows approved published equi
     }
     const rendered = await deps.db.bookingDocument.findUniqueOrThrow({ where: { id: invoice.id } });
     assert.equal(rendered.status, 'ready');
+    assert.deepEqual(rendered.snapshot, invoice.snapshot);
     assert.ok(rendered.renderId);
     assert.ok(renderedDocuments.includes(documentKey(rendered.id, rendered.renderId)));
     const pdf = await fetch(base + '/api/v1/' + documentPath + '/download', {

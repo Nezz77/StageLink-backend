@@ -35,6 +35,20 @@ test('Stripe requires paired test-mode configuration', () => {
   assert.throws(() => readConfig({ ...valid, STRIPE_TEST_SECRET_KEY: 'sk_test_fixture' }));
 });
 
+test('booking document issuer requires an explicit registered name and address', () => {
+  const issuer = { legalName: 'Example Stage Services', registeredAddress: 'Example Road, Colombo',
+    registrationNumber: 'REG-FIXTURE', taxRegistration: 'TAX-FIXTURE' };
+  const read = (value: string) => readConfig({ ...valid, BOOKING_DOCUMENT_ISSUER: value }).BOOKING_DOCUMENT_ISSUER;
+  assert.equal(read(''), undefined);
+  assert.deepEqual(read(JSON.stringify(issuer)), issuer);
+  for (const invalid of ['{', 'null', JSON.stringify({ legalName: issuer.legalName }),
+    JSON.stringify({ ...issuer, registeredAddress: ' ' }), JSON.stringify({ ...issuer, legalName: 'Line\nbreak' }),
+    JSON.stringify({ ...issuer, unknown: 'Do not log this value' })]) {
+    assert.throws(() => read(invalid), error => error instanceof Error && /BOOKING_DOCUMENT_ISSUER/.test(error.message) &&
+      !error.message.includes('Do not log this value'));
+  }
+});
+
 test('reverse proxy configuration accepts only exact IP addresses', () => {
   assert.deepEqual(readConfig(valid).TRUSTED_PROXY_IPS, []);
   assert.deepEqual(readConfig({ ...valid, TRUSTED_PROXY_IPS: ' 192.0.2.1, 2001:db8::1 ' }).TRUSTED_PROXY_IPS,

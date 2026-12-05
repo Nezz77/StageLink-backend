@@ -4,11 +4,13 @@ import { z } from 'zod';
 import type { BookingDocument, BookingDocumentKind, Prisma } from '../generated/prisma/client.js';
 import type { MediaStore } from './media-store.js';
 import type { Resources } from './resources.js';
+import { bookingDocumentIssuer, type BookingDocumentIssuer } from './booking-document-issuer.js';
 
 const minor = z.number().int().nonnegative().max(2_147_483_647);
 const time = z.iso.datetime();
 const invoice = z.object({
   version: z.literal(1), kind: z.literal('invoice'), issuedAt: time,
+  issuer: bookingDocumentIssuer.optional(),
   totalMinor: minor, advanceMinor: minor, depositMinor: minor,
   startsAt: time, endsAt: time, agreementDigest: z.string().regex(/^[a-f0-9]{64}$/),
 });
@@ -18,10 +20,11 @@ const receiptFields = {
   gateway: z.enum(['PayHere', 'Stripe']), orderId: z.string().uuid(),
 };
 const receipt = z.discriminatedUnion('version', [
-  z.object({ ...receiptFields, version: z.literal(1), disposition: z.enum(['captured', 'review']) }),
+  z.object({ ...receiptFields, version: z.literal(1), disposition: z.enum(['captured', 'review']), issuer: bookingDocumentIssuer.optional() }),
   z.object({
     ...receiptFields, version: z.literal(2), disposition: z.literal('refunded'), amountMinor: minor.positive(),
     refundExecutionId: z.uuid(), journalId: z.uuid(), refundContext: z.enum(['cancellation', 'deposit_claim', 'arbitration']),
+    refundMethod: z.literal('manual_bank').optional(),
   }),
 ]);
 const settlementReference = { settlementId: z.uuid(), journalId: z.uuid() };
@@ -50,9 +53,12 @@ const settlement = z.discriminatedUnion('version', [
 export const documentSnapshot = z.discriminatedUnion('kind', [invoice, receipt, settlement]);
 export async function issueDocument(
   tx: Prisma.TransactionClient, bookingId: string, sourceId: string, snapshot: z.infer<typeof documentSnapshot>,
+  issuer?: BookingDocumentIssuer,
 ) {
   await tx.bookingDocument.create({
-    data: { bookingId, sourceId, kind: snapshot.kind, snapshot: documentSnapshot.parse(snapshot) },
+    data: { bookingId, sourceId, kind: snapshot.kind, snapshot: documentSnapshot.parse({
+      ...snapshot, ...(issuer ? { issuer } : {}),
+    }) },
   });
 }
 
@@ -94,6 +100,12 @@ export function renderBookingDocument(record: Pick<BookingDocument, 'id' | 'kind
   const rows: [string, string][] = [
     ['Document', number], ['Booking', record.bookingId], ['Issued (UTC)', snapshot.issuedAt],
   ];
+  if ('issuer' in snapshot && snapshot.issuer) {
+    const { legalName, registeredAddress, registrationNumber, taxRegistration } = snapshot.issuer;
+    rows.push(['Issuer', legalName], ['Registered address', registeredAddress]);
+    if (registrationNumber) rows.push(['Company registration', registrationNumber]);
+    if (taxRegistration) rows.push(['Tax registration', taxRegistration]);
+  }
   switch (snapshot.kind) {
     case 'invoice':
       rows.push(['Service price', amount(snapshot.totalMinor)], ['Service advance', amount(snapshot.advanceMinor)],
@@ -104,6 +116,7 @@ export function renderBookingDocument(record: Pick<BookingDocument, 'id' | 'kind
       rows.push(['Payment', snapshot.purpose], [snapshot.version === 2 ? 'Refunded amount' : 'Captured amount', amount(snapshot.amountMinor)],
         ['Gateway', snapshot.gateway], ['Payment order', snapshot.orderId]);
       if (snapshot.version === 2) {
+        if (snapshot.refundMethod === 'manual_bank') rows.push(['Refund method', 'Manual bank refund (sandbox)']);
         rows.push(['Refund context', refundContexts[snapshot.refundContext]], ['Refund execution', snapshot.refundExecutionId],
           ['Ledger journal', snapshot.journalId], ['Refund status', 'Posted in the sandbox ledger']);
       } else {

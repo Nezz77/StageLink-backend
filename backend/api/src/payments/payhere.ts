@@ -141,7 +141,8 @@ export function makePayHereController(auth: AuthService) {
         const status = notificationStatus(order.status, event.status_code, attempt.expiresAt <= now || captureNeedsReview);
         let journalId: string | undefined;
         if (event.status_code === '2') {
-          journalId = await recordCapture(tx, order, 'payhere', attempt.id, status === 'paid' ? 'paid' : 'review', now);
+          journalId = await recordCapture(tx, order, 'payhere', attempt.id, status === 'paid' ? 'paid' : 'review', now,
+            auth.config.BOOKING_DOCUMENT_ISSUER);
         }
         await tx.payHereEvent.create({ data: { ...key, reportedPaymentId: event.payment_id, receivedAt: now, journalId } });
         await updatePaymentStatus(tx, order, status);
