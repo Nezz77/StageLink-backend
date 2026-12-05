@@ -183,6 +183,15 @@ async function financialFacts(tx: Prisma.TransactionClient, period: Period, prov
       JOIN financial_accounts f ON f.id = e.account_id AND f.scope = 'platform:stripe:test:fees' AND f.kind = 'available'
       WHERE j.source IN ('stripe.test.arbitration.fee.settle', 'stripe.test.arbitration.fee.reversal')
       UNION ALL
+      SELECT j.posted_at, d.booking_id, 'feeRevenueMinor', e.amount_minor
+      FROM journal j JOIN manual_arbitration_fee_settlements s ON j.id = s.journal_id OR j.id = s.reversal_journal_id
+      JOIN arbitration_decisions a ON a.id = s.arbitration_id
+      JOIN booking_disputes d ON d.id = a.dispute_id
+      JOIN journal_entries e ON e.transaction_id = j.id
+      JOIN financial_accounts f ON f.id = e.account_id AND f.scope = 'platform:sandbox:manual:fees' AND f.kind = 'available'
+      WHERE (j.source = 'arbitration.sandbox.manual.fee.settle' AND j.id = s.journal_id AND e.amount_minor = s.amount_minor)
+         OR (j.source = 'arbitration.sandbox.manual.fee.reversal' AND j.id = s.reversal_journal_id AND e.amount_minor = -s.amount_minor)
+      UNION ALL
       SELECT j.posted_at, d.booking_id, split.metric, split.minor
       FROM journal j JOIN damage_claims d ON d.reservation_id = j.id
       CROSS JOIN LATERAL (VALUES ('refundReservedMinor', d.refund_minor), ('payoutReservedMinor', d.deduction_minor)) AS split(metric, minor)

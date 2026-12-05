@@ -1078,6 +1078,59 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     const mixedResponse = await reserveAward(mixed.decision.id);
     assert.equal(mixedResponse.status, 200, await mixedResponse.clone().text());
     await settlePayout(await mixedResponse.json());
+
+    const feeOnlyPayHere = await arbitration(298002, 'payhere');
+    const feeDecision = feeOnlyPayHere.decision;
+    assert.equal(feeDecision.payoutMinor, 0);
+    assert.equal(feeDecision.feeMinor, 2000);
+    const feeRoute = 'admin/arbitrations/' + feeDecision.id + '/manual-sandbox-fee';
+    const feeCommand = { requestKey: randomUUID(), expectedFeeMinor: 2000, reason: 'Checked the fictional PayHere arbitration captures and refunds.' };
+    assert.equal((await mark(feeRoute, feeCommand)).status, 409);
+    assert.equal((await mark(feeRoute, feeCommand, customer)).status, 403);
+    assert.equal((await mark(feeRoute, feeCommand, arbitrationAdmin)).status, 403);
+    const fullFeeSource = feeOnlyPayHere.orders.find(order => order.purpose === 'advance')!;
+    await selectPayHerePayment(fullFeeSource.id);
+    payHereStatus = 'RECEIVED';
+    payHereMethod = 'VISA';
+    providerRefundId = firstProviderRefundId + 1001;
+    const feeGatewayAdmin = await fixture('admin');
+    await deps.redis.del(`${config.AUTH_RATE_PREFIX}:reconciliation-gateway:${gatewayKey}`);
+    assert.equal((await (await executePayHereArbitration(feeDecision.id, fullFeeSource.id, feeGatewayAdmin)).json()).state, 'pending');
+    payHereStatus = 'REFUNDED';
+    assert.equal((await (await executePayHereArbitration(feeDecision.id, fullFeeSource.id, feeGatewayAdmin)).json()).state, 'succeeded');
+    const partialFeeSource = feeOnlyPayHere.orders.find(order => order.purpose === 'balance')!;
+    const manualFeeRefund = await recordManual(partialFeeSource.id, {
+      ...awardCommand, target: { kind: 'arbitration', arbitrationId: feeDecision.id }, amountMinor: 148001,
+      requestKey: randomUUID(), transferReference: 'fixture-' + randomUUID(),
+    });
+    assert.equal(manualFeeRefund.status, 200, await manualFeeRefund.clone().text());
+    await selectPayHerePayment(partialFeeSource.id);
+    const confirmFeeRefund = await reviewManual(partialFeeSource.id, { ...confirmManual, evidenceId: (await manualFeeRefund.json()).id });
+    assert.equal(confirmFeeRefund.status, 200, await confirmFeeRefund.clone().text());
+    assert.equal((await reserveAward(feeDecision.id)).status, 409);
+    assert.equal((await mark(feeRoute, { ...feeCommand, expectedFeeMinor: 2001 })).status, 409);
+    const feeBaseline = (await dashboard(arbitrationProvider)).settled;
+    const feePosts = await Promise.all([mark(feeRoute, feeCommand), mark(feeRoute, feeCommand)]);
+    for (const feePost of feePosts) assert.equal(feePost.status, 200, await feePost.clone().text());
+    const [savedFee, repeatedFee] = await Promise.all(feePosts.map(value => value.json()));
+    assert.deepEqual(savedFee, repeatedFee);
+    assert.equal(savedFee.state, 'settled');
+    assert.equal(await reserveBalance(feeDecision.id, 'fee'), 0n);
+    assert.equal(await deps.db.payoutOrder.count({ where: { arbitrationId: feeDecision.id } }), 0);
+    const feePosted = (await dashboard(arbitrationProvider)).settled;
+    assert.equal(BigInt(feePosted.feeRevenueMinor) - BigInt(feeBaseline.feeRevenueMinor), 2000n);
+    assert.equal(feePosted.paidOutMinor, feeBaseline.paidOutMinor);
+    const manualFeeView = () => fetch(base + 'arbitrations/' + feeDecision.id, customer).then(response => response.json());
+    assert.equal((await manualFeeView()).execution, 'settled');
+    const reverseFeeCommand = { requestKey: randomUUID(), reason: 'Independently verified the adjustment to reverse the sandbox fee.' };
+    assert.equal((await mark(feeRoute + '/reversals', reverseFeeCommand)).status, 403);
+    const feeReversal = await mark(feeRoute + '/reversals', reverseFeeCommand, manualReviewer);
+    assert.equal(feeReversal.status, 200, await feeReversal.clone().text());
+    const reversedManualFee = await feeReversal.json();
+    assert.deepEqual(await (await mark(feeRoute + '/reversals', reverseFeeCommand, manualReviewer)).json(), reversedManualFee);
+    assert.equal(await reserveBalance(feeDecision.id, 'fee'), 2000n);
+    assert.equal((await manualFeeView()).manualSandboxFeeState, 'review_required');
+    assert.equal((await dashboard(arbitrationProvider)).settled.feeRevenueMinor, feeBaseline.feeRevenueMinor);
   } finally {
     release();
     try {
@@ -1093,6 +1146,7 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
         await deps.db.refundRequest.delete({ where: { id: refundId } });
       }
       for (const bookingId of bookingIds) {
+        await deps.db.manualArbitrationFeeSettlement.deleteMany({ where: { arbitration: { dispute: { bookingId } } } });
         await deps.db.manualSandboxPayoutReversal.deleteMany({ where: { settlement: { payout: { bookingId } } } });
         await deps.db.manualSandboxPayout.deleteMany({ where: { payout: { bookingId } } });
         await deps.db.payoutOrder.deleteMany({ where: { bookingId } });
