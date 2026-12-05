@@ -91,6 +91,16 @@ test('support invalidations cross replicas and reauthorize private staff changes
     assert.equal(memberEvents.length, beforePrivate, 'Neither private note nor assignment signals reach members');
     await publicWrite(admin, 'admin/' + path + '/replies', { requestKey: randomUUID(), body: 'Public staff reply.' }, otherBase);
     await publicWrite(admin, 'admin/' + path + '/status', { expectedRevision: 2, status: 'resolved', reason: 'The synthetic issue has been resolved.' });
+    const staffDetail = await call(admin, 'admin/' + path, undefined, otherBase);
+    assert.equal(staffDetail.status, 200);
+    assert.equal(staffDetail.data.id, id);
+    assert.equal(staffDetail.data.ownerId, owner.id);
+    assert.equal(staffDetail.data.assigneeId, admin.id);
+    assert.equal(staffDetail.data.revision, 3);
+    assert.equal(staffDetail.data.status, 'resolved');
+    assert.equal((await call(owner, 'admin/' + path)).status, 403);
+    assert.equal((await call(unverified, 'admin/' + path)).status, 403);
+    assert.equal((await call(admin, 'admin/cases/' + randomUUID())).status, 404);
     const beforeRejected = memberEvents.length;
     assert.equal((await call(owner, path + '/replies', { requestKey: randomUUID(), body: 'Rejected while resolved.' })).status, 409);
     await pause(); assert.equal(memberEvents.length, beforeRejected);
