@@ -183,15 +183,14 @@ test('booking chat and notifications cross API replicas while enforcing particip
     assert.deepEqual(await Promise.all(inboxChanges), [{}, {}]);
     assert.deepEqual(await consume(deps.db, event.id), []);
 
-    async function inbox(actor: Awaited<ReturnType<typeof fixture>>, itemId?: string) {
-      const path = itemId ? '/' + itemId + '/read' : '';
+    async function inbox(actor: Awaited<ReturnType<typeof fixture>>, path = '', body?: object) {
       const response = await fetch(base + '/api/v1/me/notifications' + path, {
-        method: itemId ? 'PUT' : 'GET',
+        method: body ? 'PUT' : 'GET',
         headers: {
           'Content-Type': 'application/json', Origin: config.WEB_ORIGIN, 'X-CSRF-Token': actor.csrfToken,
           Authorization: 'Bearer ' + actor.accessToken,
         },
-        body: itemId ? '{}' : undefined,
+        body: body ? JSON.stringify(body) : undefined,
       });
       assert.equal(response.status, 200);
       return response.json();
@@ -201,10 +200,26 @@ test('booking chat and notifications cross API replicas while enforcing particip
     assert.equal(unread.items[0].sourceId, sourceId);
     assert.equal((await inbox(outsider)).unread, 0);
     const readChanged = next(secondTab, 'notifications:changed');
-    const readNotification = await inbox(customer, unread.items[0].id);
+    const readNotification = await inbox(customer, '/' + unread.items[0].id + '/read', {});
     assert.ok(readNotification.readAt);
     assert.deepEqual(await readChanged, {});
     assert.equal((await inbox(customer)).unread, 0);
+
+    const fixtureNotification = (recipientId: string) => deps.db.notification.create({
+      data: { recipientId, kind: 'support', sourceId, eventKey: randomUUID() },
+    });
+    await fixtureNotification(customer.userId);
+    const other = await fixtureNotification(outsider.userId);
+    const latestSeen = await fixtureNotification(customer.userId);
+    const newer = await fixtureNotification(customer.userId);
+    const batchChanged = next(secondTab, 'notifications:changed');
+    const body = { throughId: String(latestSeen.id) };
+    assert.deepEqual(await inbox(customer, '/read', body), { marked: 2, unread: 1 });
+    assert.deepEqual(await batchChanged, {});
+    assert.deepEqual(await inbox(customer, '/read', body), { marked: 0, unread: 1 });
+    const stillUnread = await inbox(customer, '?filter=unread');
+    assert.deepEqual(stillUnread.items.map((row: { id: string }) => row.id), [String(newer.id)]);
+    assert.equal((await deps.db.notification.findUniqueOrThrow({ where: { id: other.id } })).readAt, null);
 
     await deps.db.authSession.update({ where: { id: customer.sessionId }, data: { revokedAt: new Date() } });
     let revokedEvents = 0;

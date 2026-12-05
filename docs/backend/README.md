@@ -481,6 +481,8 @@ To check the staging SMTP transport, load the staging worker environment, build 
 
 Members list notifications at `GET /api/v1/me/notifications` and mark a notification read with `PUT /api/v1/me/notifications/:id/read`. The worker materializes notifications from booking and support outbox events. `PATCH /api/v1/me/notification-preferences` updates the booking reminder email preference using the revision returned by the corresponding GET.
 
+Use `filter=unread` to page over unread rows. The response still carries the account-wide unread count. To mark a visible batch as read, send `PUT /api/v1/me/notifications/read` with `throughId` set to the newest notification ID from the loaded list. The API marks that account's unread rows through that ID and leaves newer notifications unread. Repeating the same request leaves the stored read time intact.
+
 For live inbox updates, send `notifications:subscribe` with `{}` on the authenticated Socket.IO connection, wait for the acknowledgment, then load the inbox over REST. On `notifications:changed`, a signal with payload `{}`, reload the list and unread count. Redis Pub/Sub fans out signals to API replicas after database commits. Reconnect, subscribe again and reload to recover missed changes. Keep the REST inbox available during broker outages and reload periodically while the inbox is open.
 
 ## Administrator system controls
