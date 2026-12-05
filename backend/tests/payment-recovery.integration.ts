@@ -9,8 +9,10 @@ import { databaseNow } from '../shared/database-clock.js';
 import { resources } from '../shared/resources.js';
 import { serverClock } from './fixtures/server-clock.js';
 
+const issuer = { legalName: 'StageLink Recovery Test Issuer', registeredAddress: 'Example Road, Colombo' };
 const config = readConfig({
   ...process.env, AUTH_RATE_PREFIX: 'payment-recovery-test-' + randomUUID(),
+  BOOKING_DOCUMENT_ISSUER: JSON.stringify(issuer),
   STRIPE_TEST_SECRET_KEY: 'sk_test_recovery', STRIPE_TEST_WEBHOOK_SECRET: 'whsec_recovery',
   PAYHERE_SANDBOX_MERCHANT_ID: '1210000', PAYHERE_SANDBOX_MERCHANT_SECRET: 'fixture-secret',
   PAYHERE_SANDBOX_NOTIFY_URL: 'https://staging.test/api/v1/payments/webhooks/payhere',
@@ -187,7 +189,20 @@ test('confirmed sandbox recovery is audited, quarantined and idempotent against 
     });
     assert.equal(postings.length, 2);
     assert.deepEqual(postings.map(item => item.account.scope).sort(), [advance.id, deposit.id].sort().map(id => 'sandbox:review:' + id));
-    assert.equal(await deps.db.bookingDocument.count({ where: { bookingId: booking.id, kind: 'receipt' } }), 2);
+    const receipts = await fetch(base + 'bookings/' + booking.id + '/documents', customer);
+    assert.equal(receipts.status, 200);
+    const providerDocuments = await fetch(base + 'bookings/' + booking.id + '/documents', artist);
+    assert.equal(providerDocuments.status, 200);
+    assert.deepEqual((await providerDocuments.json()).items, []);
+    const documents = (await receipts.json()).items;
+    assert.equal(documents.length, 2);
+    for (const document of documents) {
+      assert.equal(document.environment, 'sandbox');
+      assert.equal(document.snapshot.kind, 'receipt');
+      assert.equal(document.snapshot.disposition, 'review');
+      assert.deepEqual(document.snapshot.issuer, issuer);
+      assert.equal((await fetch(base + 'documents/' + document.id, artist)).status, 404);
+    }
 
     const dayMs = 86_400_000;
     const nextUtcDay = new Date((await databaseNow(deps.db)).getTime() + dayMs).toISOString().slice(0, 10);
