@@ -1,6 +1,72 @@
 # StageLink backend checkpoint
 
-Updated 4 December 2026 against `main` and the pull requests below. The [completion backlog](StageLink-Completion-Backlog.md) tracks **118 of 127 backend checklist items complete (92.9%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+Updated 5 December 2026 against `main` and the pull requests below. The [completion backlog](StageLink-Completion-Backlog.md) tracks **118 of 127 backend checklist items complete (92.9%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+
+## 5 December local keyboard and reflow verification
+
+The local release candidate ran frontend `963aa76` against Mac backend image `c2d8bc2` with an isolated PostgreSQL database. Enter opened sign-in and focused the email field. Tab stayed inside the sign-in dialog and wrapped from the last control to the first. Escape closed the dialog. The customer then opened Help & disputes by keyboard, submitted a fictional case, and received a live status message. The saved case had a named history log and fit within a 320 CSS pixel viewport without document-level horizontal overflow. Sign-out returned to the public page after reload, and PostgreSQL confirmed one saved support case and revocation of the account’s only session. The disposable stack and its records were removed.
+
+Two dialog focus checks remain open. Closing sign-in left focus on the page body and requires focus restoration to the invoking button. In the recovery dialog, Shift+Tab from its initially focused close button moved focus outside the dialog. After support submission, focus was on the page body while the success message appeared in the live region. P18 still needs remediation, a broader hosted accessibility pass and reconciled live financial evidence. [W3C modal dialog keyboard behavior](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) · [W3C reflow guidance](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html).
+
+## 5 December access and recovery checks
+
+The current protected preview redirects anonymous visitors to Vercel sign-in. The Mac gateway exposes the API paths, rejects anonymous staff requests with a non-cacheable response, and permits browser requests from the configured preview origin. An attempted sign-in from a different origin was rejected. The fresh PostgreSQL restore drill matched the preview database's table contents, sequences, constraints, indexes, triggers and routines. The isolated upgrade and rollback and the private support smoke are recorded below. P18 still needs the full production release evidence, including reconciled live financial totals.
+
+## 5 December HTTPS ranking baseline
+
+The current Mac release evaluated the fixed set of 14 fictional listings and five judged briefs through its HTTPS gateway. All five scored, with reciprocal rank 1.000, graded nDCG@3 0.914 and judged recall 1.000. The disposable accounts, listings, briefs and runs were removed. P15 still needs a successful live provider smoke and a paired semantic evaluation. [Evidence requirement](StageLink-Completion-Backlog.md#evidence-required-for-the-nine-open-backend-checks).
+
+An isolated rehearsal used the release's NestJS and FastAPI images with simulated Gemini responses. It passed model readiness, biography generation, usage recording and all five paired comparisons across 14 fictional listings. The Google model metadata checks passed for both configured models. Live generation and embedding evidence remain pending confirmation of the Google project’s Free tier.
+
+## 5 December protected Vercel preview
+
+The protected `integration/live-support-cases` deployment at `963aa76` reached the Mac release `c2d8bc2` through a temporary HTTPS gateway. Anonymous access redirected to Vercel sign-in. The signed-in health page reported the expected Mac fingerprint. A browser session verified the real catalog, administrator public reply, private note and case resolution, then restored the member session and confirmed that the member saw the reply and resolution. The member view withheld the private note. The worker recorded one support notification, and the disposable accounts and case were removed. The Vercel path used periodic HTTP refresh. [Vercel deployment](https://vercel.com/nezz77/stagelink/F3HY8qYYGQgiHy2pFyex8nNjSLt3).
+
+That tunnel address later stopped resolving. Its replacement reached the same Mac build and returned HTTP 401 for anonymous AI operations requests. The new upstream was saved for `integration/live-support-cases`. The redeploy was still waiting for Vercel identity verification at the checkpoint. A persistent free gateway still depends on Tailscale device sign-in.
+
+## 5 December combined Mac release
+
+The Mac API, worker and AI service now run `c2d8bc2`. The build retains the previous release's booking and payment features and adds reviewed sandbox payout controls, the opt-in Gemini option, and verified staff case detail. The release image passed 104 unit tests, 17 integration tests and contract regeneration. An isolated upgrade and rollback both accepted an existing test session and preserved its saved profile. The Mac gateway returned the new fingerprint, and the staff case detail rejected an unauthenticated request. The same schema is in use, and the previous images remain available. [Release branch](https://github.com/Nezz77/StageLink-backend/tree/backend/december-preview-integration).
+
+## 5 December live support cases
+
+The open support case now receives authenticated update signals. A local browser showed the public reply within 308 ms and the resolution within 223 ms of the saves. The member view omitted staff notes and assignment information, and the administrator saw the stored note and current assignment. The backend verified staff-only detail, cross-replica signaling, assignment and private PDF access. Both pull requests passed GitHub checks. The frontend PR links the Figma design, wireframe and prototype. The protected Vercel preview needs a reachable HTTPS gateway for the combined build. [Backend #106](https://github.com/Nezz77/StageLink-backend/pull/106) · [Frontend #54](https://github.com/Nezz77/StageLink/pull/54).
+
+## 5 December live booking messages
+
+The booking conversation uses authenticated Socket.IO signals to refresh stored messages through HTTP. The artist received a synthetic customer's message within 266 ms of the save in a timed local browser test, replied, and found both messages after reopening. An unrelated renter's read was denied. The same-origin HTTP-only proxy displayed the periodic-refresh state and loaded the stored history. TypeScript, 241 frontend tests, both build configurations and GitHub checks passed. The PR links the updated Figma design, wireframe and prototype. WebSocket delivery through the current protected Vercel preview still needs verification. [Frontend #53](https://github.com/Nezz77/StageLink/pull/53) · [GitHub checks](https://github.com/Nezz77/StageLink/actions/runs/47461943768).
+
+## 5 December provider earnings
+
+The artist and renter Earnings tab now loads the account's stored payments and payout records. The browser displayed a sandbox reservation with LKR 1,000 gross, LKR 50 platform fee and LKR 950 net. It opened the authenticated booking PDF and refreshed the history. API verification confirmed the rendered PDF and denied access to an unrelated renter. The local test stack was removed. TypeScript, 241 frontend tests, the connected build and GitHub checks passed. The pull request links the Figma design, wireframe and prototype. [Frontend #52](https://github.com/Nezz77/StageLink/pull/52) · [GitHub checks](https://github.com/Nezz77/StageLink/actions/runs/47398132993).
+
+## 4 December provider overview
+
+The artist and renter overviews load stored booking activity, clearly labeled sandbox payouts, upcoming bookings, and outstanding requests. The local browser showed two requests and LKR 0.00 in posted sandbox payouts for the artist. Accepting the pending request moved it to the upcoming list. The unrelated rental provider's lists were empty. TypeScript, 240 frontend tests and the connected build passed, and the test stack was removed. The pull request links the Figma design, wireframe, and prototype. [Frontend #51](https://github.com/Nezz77/StageLink/pull/51).
+
+## 4 December private provider verification
+
+The connected verification pages use the existing provider history and administrator case APIs. The local browser attached a validated synthetic PDF and image, submitted the rental provider's case, confirmed the reviewer could open both previews, recorded an approval, and returned to the provider's saved decision and file. The local API and worker also verified PDF sanitization, denial for an unrelated account, revocation of a reviewer grant after case closure, rejection and versioned resubmission. TypeScript, 240 frontend tests and the connected build passed. Disposable cases and assets were removed. The PR includes the Figma design, wireframe and both prototype journeys. P16 still needs the open arbitration and settlement evidence. [Frontend #50](https://github.com/Nezz77/StageLink/pull/50).
+
+## 4 December Gemini ranking option
+
+The backend can use Gemini Embedding 2 for listing indexing and semantic ranking while retaining OpenAI support. A new Gemini request requires explicit provider consent. The local tests checked private brief fields, model-specific listing vectors, matching weights, fallback, and Gemini usage attribution. The pinned Node runtime passed 103 unit tests and four PostgreSQL-backed tests, and FastAPI passed 26 tests with controlled provider responses. Both GitHub jobs passed after restarting the Node job that was cancelled during package setup. The Mac's AI service currently reports health-only. P15 still requires a live provider call and paired ranking evidence from staging. [Backend #105](https://github.com/Nezz77/StageLink-backend/pull/105) · [GitHub checks](https://github.com/Nezz77/StageLink-backend/actions/runs/47386073564).
+
+## 4 December connected inbox and support desk
+
+The connected Messages inbox reads saved booking conversations and pre-booking enquiries. Browser verification covered customer and artist replies, a renter with no access to the enquiry, unsent reply protection and the same persistent booking message for both participants. The isolated database contained one enquiry, two enquiry replies and one booking message before cleanup. TypeScript, 234 frontend tests, the connected build and GitHub checks passed. [Frontend #48](https://github.com/Nezz77/StageLink/pull/48) · [GitHub checks](https://github.com/Nezz77/StageLink/actions/runs/47354690728).
+
+The connected Help & disputes page and administrator queue use the existing support API. The local browser opened the case form. The file chooser connection dropped, and direct API verification covered the worker's sanitized PDF, owner and administrator access, outsider denial, duplicate submission, stale staff edits, assignment, private notes, public replies, resolution and reopening. TypeScript, 237 frontend tests and the connected build passed. The isolated test stack was removed. The PR includes editable design, wireframe and clickable member and staff flows. End-to-end browser attachment and live refresh verification are pending. [Frontend #49](https://github.com/Nezz77/StageLink/pull/49).
+
+## 4 December public catalog and guest booking
+
+The connected landing page loads published artist and rental listings with their counts. The local browser hid an unpublished listing, resumed a guest's selected rental after sign-in, checked availability, submitted a request, and opened it in the connected My bookings list. The test database was removed. TypeScript, 231 frontend tests, the connected build, and GitHub verification passed. The pull request includes the editable Figma design, wireframe, and clickable prototype. [Frontend #47](https://github.com/Nezz77/StageLink/pull/47) · [GitHub checks](https://github.com/Nezz77/StageLink/actions/runs/47349040566).
+
+## 4 December sandbox payout controls
+
+Two disposable administrators used the connected Payments tab to record sandbox evidence, flag it, save a corrected revision, confirm it, and reverse the posted journal. The browser showed both revisions and blocked the recorder's review and the reviewer's reversal. PostgreSQL confirmed that the reversal restored LKR 1,000 to the original reserve. The typed client verified customer denial and stale revision rejection. The test database was removed. The pull request links the Figma design, wireframe, and clickable prototype. Live bank payout evidence remains open. [Frontend #45](https://github.com/Nezz77/StageLink/pull/45).
+
+The service payout preparation screen reads the live hold, approved destination and gross, fee and net amounts. The local browser placed and released the hold, then reserved LKR 1,000 once and opened the settlement history. PostgreSQL matched two hold revisions and the exact reserve. The payout suite checked access denial, stale decisions and retry behavior. [Backend #104](https://github.com/Nezz77/StageLink-backend/pull/104) · [Frontend #46](https://github.com/Nezz77/StageLink/pull/46).
 
 ## 4 December protected booking preview
 
@@ -11,6 +77,8 @@ The protected Vercel preview was redeployed after updating its Mac HTTPS upstrea
 - System reads the configured mail transport and SMS delivery settings, and can check the mail relay without sending a message. The browser reached the local relay and checked a saved SMS draft, its empty audience, and the paused delivery state. GitHub's frontend verification passed. [Frontend #43](https://github.com/Nezz77/StageLink/pull/43) · [GitHub checks](https://github.com/Nezz77/StageLink/actions/runs/47262941447).
 - Members saved and revoked promotional email consent from Email settings. The admin browser created a draft, reviewed one opted-in sample recipient, scheduled it for Sri Lanka time, and cancelled it. The delivery count changed from Queued to Skipped, and the local mail relay received zero messages. Local API checks covered access control, stale consent, audience changes and scheduling retries. TypeScript, 231 frontend tests, the connected build and GitHub verification passed. The PR links the editable screens, wireframes and clickable prototypes for both roles. [Frontend #44](https://github.com/Nezz77/StageLink/pull/44).
 - The newest protected frontend at `25cd3fc` uses the Mac backend. On Vercel, the member saved email consent and the administrator checked the local relay, drafted a campaign, reviewed one eligible recipient, and cancelled it. The disposable accounts and campaign were removed. Anonymous requests redirected to Vercel sign-in. The public demo homepage returned 200. [Active preview](https://stagelink-git-integration-connected-email-campaigns-nezz77.vercel.app) · [Vercel deployment](https://vercel.com/nezz77/stagelink/FLDNZV3cT9Wv71LAESVTQBmNwfrG)
+- The running Mac worker delivered a disposable registration's verification message to its local Mailpit inbox. The message contained the active protected preview link. Through the Mac gateway, the code worked once, a repeat received `TOKEN_INVALID`, and sign-in returned a verified account with a secure session cookie. The disposable account and exact inbox message were removed.
+- The temporary HTTPS address later stopped resolving. The Mac API remained ready. The browser evidence above records the earlier successful deployment; connecting a fixed HTTPS address is pending.
 - The P17 hosted check still needs delivery evidence from a controlled inbox and handset, plus member SMS enrollment and history in the connected Vercel preview. [Completion criteria](StageLink-Completion-Backlog.md#evidence-required-for-the-nine-open-backend-checks).
 
 ## 4 December administrator analytics

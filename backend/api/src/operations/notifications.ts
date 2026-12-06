@@ -2,6 +2,7 @@ import { Body, Controller, Get, HttpCode, Param, Patch, Put, Query, Req } from '
 import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { z } from 'zod';
+import { databaseNow } from '../../../shared/database-clock.js';
 import { publishNotificationChange } from '../../../shared/notification-signals.js';
 import { notificationKind } from '../../../shared/notifications.js';
 import type { Notification } from '../../../generated/prisma/client.js';
@@ -17,6 +18,9 @@ const notification = z.object({
   id: sequence, kind: notificationKind,
   sourceId: uuid, createdAt: timestamp, readAt: timestamp.nullable(),
 });
+const filter = z.enum(['all', 'unread']);
+const readThrough = z.object({ throughId: sequence }).strict();
+const readSummary = z.object({ marked: z.number().int().nonnegative(), unread: z.number().int().nonnegative() });
 const page = z.object({ items: z.array(notification), unread: z.number().int().nonnegative(), nextCursor: sequence.nullable() });
 const preferences = z.object({ revision: z.number().int().nonnegative(), bookingReminderEmail: z.boolean() });
 const change = preferences.extend({ revision: z.number().int().min(0).max(2_147_483_646) }).strict();
@@ -47,14 +51,16 @@ export function makeNotificationsController(auth: AuthService) {
   class NotificationsController {
     @Get('notifications')
     @ApiQuery({ name: 'before', type: String, required: false })
+    @ApiQuery({ name: 'filter', enum: filter.options, required: false })
     @ApiOkResponse({ schema: schema(page) })
-    async list(@Req() req: Request, @Query('before') raw?: string) {
+    async list(@Req() req: Request, @Query('before') raw?: string, @Query('filter') selected?: string) {
       const { user } = await identity(req);
       const before = raw === undefined ? undefined : BigInt(parse(sequence, raw));
+      const unreadOnly = selected !== undefined && parse(filter, selected) === 'unread';
       return db.$transaction(async tx => {
         const [rows, unread] = await Promise.all([
           tx.notification.findMany({
-            where: { recipientId: user.id, ...(before ? { id: { lt: before } } : {}) },
+            where: { recipientId: user.id, ...(unreadOnly ? { readAt: null } : {}), ...(before ? { id: { lt: before } } : {}) },
             orderBy: { id: 'desc' }, take: 31,
           }),
           tx.notification.count({ where: { recipientId: user.id, readAt: null } }),
@@ -83,6 +89,26 @@ export function makeNotificationsController(auth: AuthService) {
       });
       if (result.changed) void publishNotificationChange(auth.deps.redis, [actor.user.id]);
       return result.item;
+    }
+
+    @Put('notifications/read')
+    @HttpCode(200)
+    @ApiBody({ schema: schema(readThrough) })
+    @ApiOkResponse({ schema: schema(readSummary) })
+    async readPage(@Req() req: Request, @Body() raw: unknown) {
+      const { throughId } = parse(readThrough, raw);
+      const actor = await mutation(req);
+      const result = await db.$transaction(async tx => {
+        const current = await profiles.actor(tx, actor);
+        const unread = { recipientId: current.user.id, readAt: null };
+        const updated = await tx.notification.updateMany({
+          where: { ...unread, id: { lte: BigInt(throughId) } },
+          data: { readAt: await databaseNow(tx) },
+        });
+        return { marked: updated.count, unread: await tx.notification.count({ where: unread }) };
+      });
+      if (result.marked > 0) void publishNotificationChange(auth.deps.redis, [actor.user.id]);
+      return result;
     }
 
     @Get('notification-preferences')
