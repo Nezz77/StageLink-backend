@@ -11,9 +11,15 @@ export const gigDraft = z.object({
 export const draftOutput = z.union([previewText, gigDraft]);
 
 const tokens = z.number().int().min(0).max(2_147_483_647);
-const usage = z.object({
+export const previewModelIdentity = z.object({
   provider: z.enum(['openai', 'gemini']),
   model: z.string().regex(/^[A-Za-z0-9_.:-]{1,100}$/),
+});
+export const previewModelEvidence = previewModelIdentity.extend({
+  attempts: z.number().int().min(1).max(2),
+});
+
+const usage = previewModelIdentity.extend({
   latencyMs: tokens,
   inputTokens: tokens.nullable(), outputTokens: tokens.nullable(), cachedInputTokens: tokens.nullable(),
 }).refine(value => value.cachedInputTokens === null ||

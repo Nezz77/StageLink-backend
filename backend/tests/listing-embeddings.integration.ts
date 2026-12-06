@@ -5,18 +5,18 @@ import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { SignJWT } from 'jose';
 import { createApp } from '../api/src/app.js';
+import type { EmbeddingModel } from '../api/src/ai/embedding-client.js';
 import { csrfFor } from '../api/src/auth/security.js';
-import { readConfig } from '../shared/config.js';
+import { embeddingProvider, geminiEmbeddingModel, readConfig } from '../shared/config.js';
 import { databaseNow } from '../shared/database-clock.js';
 import { resources } from '../shared/resources.js';
 import { serverClock } from './fixtures/server-clock.js';
 
-const model = 'text-embedding-3-small';
 const capability = 'listing-embedding';
 const secret = 'ab'.repeat(32);
 const vector = [1, ...Array<number>(255).fill(0)];
 
-test('only admins index the current public gig with retries, version isolation and a shared quota', async () => {
+async function listingEmbeddingIntegration(model: EmbeddingModel) {
   const requests: { url?: string; authorization?: string; body: unknown }[] = [];
   let notifyStarted!: () => void;
   let releaseResponse!: () => void;
@@ -143,7 +143,7 @@ test('only admins index the current public gig with retries, version isolation a
     assert.deepEqual(await call(admin.headers, 1), ready);
     assert.deepEqual(requests, [{
       url: '/internal/embeddings', authorization: 'Bearer ' + secret,
-      body: { model, text: 'Jazz set 1\n\nPublic description' },
+      body: { model, text: 'Jazz set 1\n\nPublic description', ...(model === geminiEmbeddingModel ? { kind: 'listing' } : {}) },
     }]);
     const first = await deps.db.listingEmbedding.findFirstOrThrow({ where: { gigId, gigVersion: 1 } });
     assert.deepEqual(first.vector, vector);
@@ -189,6 +189,7 @@ test('only admins index the current public gig with retries, version isolation a
     assert.deepEqual(usage.map(item => item.outcome).sort(), ['failed', 'succeeded', 'succeeded', 'succeeded']);
     const finishedAt = await databaseNow(deps.db);
     assert.ok(usage.every(item => item.inputTokens === 7 && item.createdAt <= finishedAt));
+    assert.ok(usage.every(item => item.provider === embeddingProvider(model)));
 
     await createVersion(4);
     await publish(4);
@@ -211,4 +212,9 @@ test('only admins index the current public gig with retries, version isolation a
       await new Promise<void>((resolve, reject) => service.close(error => error ? reject(error) : resolve()));
     }
   }
-});
+}
+
+test('OpenAI listing indexing enforces admin access, version isolation, retries and shared quota', () =>
+  listingEmbeddingIntegration('text-embedding-3-small'));
+test('Gemini listing indexing sends public listing content and records Gemini model usage', () =>
+  listingEmbeddingIntegration(geminiEmbeddingModel));
