@@ -22,6 +22,10 @@ A fresh stack restored both archives and loaded the matching test configuration.
 
 The active preview had zero private asset or booking document records when the rehearsal ran. P18 still requires recovery evidence for the production object store and its keys, the wider hosted release checks and reconciled live financial totals. [Mac release PR #117](https://github.com/Nezz77/StageLink-backend/pull/117) · [Active database restore PR #120](https://github.com/Nezz77/StageLink-backend/pull/120).
 
+## 6 December booking and quotation alerts
+
+New booking requests and quotation changes now create private inbox alerts through the existing worker. The PostgreSQL integration test covered a rental request retry, an offer, a counter-offer, a decline, a replacement and an acceptance. It confirmed exact recipients, replay deduplication, and an empty inbox for an unrelated account. The focused checks passed as part of 111 unit and 52 integration tests.
+
 ## 5 December local keyboard and reflow verification
 
 The local release candidate ran frontend `963aa76` against Mac backend image `c2d8bc2` with an isolated PostgreSQL database. Enter opened sign-in and focused the email field. Tab stayed inside the sign-in dialog and wrapped from the last control to the first. Escape closed the dialog. The customer then opened Help & disputes by keyboard, submitted a fictional case, and received a live status message. The saved case had a named history log and fit within a 320 CSS pixel viewport without document-level horizontal overflow. Sign-out returned to the public page after reload, and PostgreSQL confirmed one saved support case and revocation of the account’s only session. The disposable stack and its records were removed.

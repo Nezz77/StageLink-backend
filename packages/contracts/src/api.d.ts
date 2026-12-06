@@ -8259,7 +8259,7 @@ export interface operations {
                         items: {
                             id: string;
                             /** @enum {string} */
-                            kind: "provider_decision" | "agreement" | "payment" | "completion" | "arbitration" | "support";
+                            kind: "provider_decision" | "agreement" | "payment" | "completion" | "arbitration" | "support" | "booking_request" | "quotation";
                             /** Format: uuid */
                             sourceId: string;
                             /** Format: date-time */
@@ -8297,7 +8297,7 @@ export interface operations {
                     "application/json": {
                         id: string;
                         /** @enum {string} */
-                        kind: "provider_decision" | "agreement" | "payment" | "completion" | "arbitration" | "support";
+                        kind: "provider_decision" | "agreement" | "payment" | "completion" | "arbitration" | "support" | "booking_request" | "quotation";
                         /** Format: uuid */
                         sourceId: string;
                         /** Format: date-time */

@@ -11595,7 +11595,9 @@
                               "payment",
                               "completion",
                               "arbitration",
-                              "support"
+                              "support",
+                              "booking_request",
+                              "quotation"
                             ]
                           },
                           "sourceId": {
@@ -11702,7 +11704,9 @@
                         "payment",
                         "completion",
                         "arbitration",
-                        "support"
+                        "support",
+                        "booking_request",
+                        "quotation"
                       ]
                     },
                     "sourceId": {

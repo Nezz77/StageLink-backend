@@ -195,6 +195,7 @@ export function makeBookingRequestsController(auth: AuthService) {
             lines: { create: quoted.lines.map(({ capacity: _capacity, ...line }) => line) },
           },
         });
+        await notifyUsers(tx, [record.providerId], 'booking_request', record.id, record.id);
         return present(record, now);
       });
     }
