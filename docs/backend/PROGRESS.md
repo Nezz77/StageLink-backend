@@ -8,6 +8,14 @@ Chromium tested frontend `c166af2` with an isolated copy of Mac backend `0e0667b
 
 The running Mac release returned the expected API fingerprint over HTTPS. Anonymous access to financial analytics returned HTTP 401 with `Cache-Control: private, no-store`. A read-only database check found zero paid orders, zero posted journals, zero recorded Stripe test transfer journals and zero settled PayHere refund journals. P18 still requires reconciled live financial totals and the wider hosted accessibility and release checks. [Backend release PR #117](https://github.com/Nezz77/StageLink-backend/pull/117).
 
+## 6 December private document recovery rehearsal
+
+The current Mac release `0e0667b` ran in an isolated Docker stack. An artist uploaded two fictional verification PDFs and submitted a case for staff review. The worker normalized both PDFs and generated a private invoice from a synthetic booking. The application services and object store stopped before PostgreSQL and the S3Mock volume were archived together.
+
+A fresh stack restored both archives and loaded the matching test configuration. Both uploaded originals, both normalized PDFs and the invoice matched their original SHA-256 checksums. The existing sessions still worked. The artist and verified reviewer could read the pending verification evidence, and both booking participants could download the invoice. Unrelated and signed-out requests were denied. The test containers, volumes and archives were removed.
+
+The active preview had zero private asset or booking document records when the rehearsal ran. P18 still requires recovery evidence for the production object store and its keys, the wider hosted release checks and reconciled live financial totals. [Mac release PR #117](https://github.com/Nezz77/StageLink-backend/pull/117) · [Active database restore PR #120](https://github.com/Nezz77/StageLink-backend/pull/120).
+
 ## 5 December local keyboard and reflow verification
 
 The local release candidate ran frontend `963aa76` against Mac backend image `c2d8bc2` with an isolated PostgreSQL database. Enter opened sign-in and focused the email field. Tab stayed inside the sign-in dialog and wrapped from the last control to the first. Escape closed the dialog. The customer then opened Help & disputes by keyboard, submitted a fictional case, and received a live status message. The saved case had a named history log and fit within a 320 CSS pixel viewport without document-level horizontal overflow. Sign-out returned to the public page after reload, and PostgreSQL confirmed one saved support case and revocation of the account’s only session. The disposable stack and its records were removed.
