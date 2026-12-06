@@ -2,9 +2,19 @@
 
 Updated 6 December 2026 against `main` and the pull requests below. The [completion backlog](StageLink-Completion-Backlog.md) tracks **118 of 127 backend checklist items complete (92.9%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 6 December Mac booking alert release and rollback
+
+The Mac API and worker run the merged backend `f6e316b`. The old services stopped while PostgreSQL was copied to a separate preview database and the local media volume was archived. Row digests and sequence state matched the source after restore and migration. Both notification kinds are present, and repeating the migration applied no further changes. The API, worker and FastAPI passed readiness, and the Mac HTTPS gateway reported schema `20261206141000_booking_quotation_notifications` with fingerprint `ea42cb3b88f17c93f4157194443b207d40ef5c13d010dab8db46884b9ccf1cf7`. [Backend PR #124](https://github.com/Nezz77/StageLink-backend/pull/124) · [Merged build checks](https://github.com/Nezz77/StageLink-backend/actions/runs/47669779277).
+
+The active worker delivered five distinct request, decision and quotation alerts to their intended recipients. Signed-in HTTPS requests verified offer, counter-offer and decline, replay deduplication, outsider denial, CSRF protection, persistent read state after another sign-in, and a bulk-read cutoff that left newer alerts unread. The test removed its accounts, sessions, listing, booking and related rows.
+
+In an isolated stack, the old API and worker returned HTTP 503 on the migrated database. The new build reached readiness there. The original build then reached readiness against a fresh restore of the retained pre-upgrade archive.
+
+Vercel built frontend `2f3eeda`. Anonymous preview requests redirect to Vercel sign-in. The new frontend deployment's API rewrite and signed-in inbox still need verification against this Mac fingerprint. [Frontend PR #56](https://github.com/Nezz77/StageLink/pull/56) · [Protected Vercel preview](https://stagelink-pm607yq0w-nezz77.vercel.app).
+
 ## 6 December active preview restore and HTTPS session checks
 
-The Mac API and worker use `stagelink_preview_checkout_20261206_075939` from the checkout rollout. PostgreSQL was originally initialized with `stagelink_vercel`. The updated restore command obtains the source from both running services. The archive and the source comparison use one PostgreSQL snapshot. The restore matched rows, sequence state, constraints, indexes, triggers and routines. The scratch database and archive were removed, and the API and worker continued using the verified database. [Restore command](HOSTING.md#verify-the-mac-hosted-preview).
+At this checkpoint the Mac API and worker used `stagelink_preview_checkout_20261206_075939` from the checkout rollout. PostgreSQL was originally initialized with `stagelink_vercel`. The updated restore command obtains the source from both running services. The archive and the source comparison use one PostgreSQL snapshot. The restore matched rows, sequence state, constraints, indexes, triggers and routines. The scratch database and archive were removed, and the API and worker continued using the verified database. [Restore command](HOSTING.md#verify-the-mac-hosted-preview).
 
 The current Mac release passed signed-in checks through its temporary public HTTPS gateway. The API rejected requests from an untrusted origin. Refresh cookies were Secure, HttpOnly and SameSite=Strict. Financial analytics allowed only the verified administrator. Session restore required the CSRF token, rotated the cookie and revoked access on logout. The test accounts and their sessions were removed. The protected Vercel path, live settlement totals and wider hosted release checks still need verification.
 
