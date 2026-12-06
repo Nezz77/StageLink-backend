@@ -153,6 +153,7 @@ test('confirmed sandbox recovery is audited, quarantined and idempotent against 
     const stripeRow = await deps.db.stripeAttempt.findUniqueOrThrow({ where: { id: checkout.attempt.id } });
     assert.equal(stripeRow.journalId, saved.journalId);
     assert.equal(await deps.db.stripeEvent.count({ where: { attemptId: stripeRow.id } }), 1);
+    assert.equal(await deps.db.stripeEvent.count({ where: { attemptId: stripeRow.id, captureJournalId: { not: null } } }), 0);
 
     const deposit = await order('deposit');
     const payhere = await deps.db.payHereAttempt.create({ data: {
@@ -173,6 +174,7 @@ test('confirmed sandbox recovery is audited, quarantined and idempotent against 
     assert.equal(events.length, 1);
     assert.equal(events[0]?.source, 'retrieval');
     assert.equal(events[0]?.journalId, deposited.journalId);
+    assert.equal((await (await fetch(recon(deposit.id), admin)).json()).captureEvidence, 'audited_recovery');
 
     const balance = await order('balance');
     await stripe(balance.id, false);

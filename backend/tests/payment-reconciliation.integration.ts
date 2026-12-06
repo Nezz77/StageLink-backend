@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { SignJWT } from 'jose';
 import { createApp } from '../api/src/app.js';
@@ -14,7 +14,7 @@ if (config.NODE_ENV !== 'test' || !new URL(config.DATABASE_URL).pathname.endsWit
   throw new Error('Payment reconciliation requires an isolated *_test database.');
 }
 
-test('verified administrators can compare sandbox checkout evidence without mutating orders', async t => {
+test('administrator reconciliation matches saved signed Stripe captures to fresh sandbox evidence', async t => {
   const originalFetch = globalThis.fetch;
   let matches = true;
   let gatewayReads = 0;
@@ -119,6 +119,7 @@ test('verified administrators can compare sandbox checkout evidence without muta
     const data = await observed.json();
     assert.deepEqual({ ...data, checkedAt: undefined }, {
       orderId, gateway: 'stripe', localStatus: 'pending', localCaptureRecorded: false,
+      captureEvidence: null,
       providerStatus: 'captured', assessment: 'needs_review', checkedAt: undefined,
     });
     assert.ok(!JSON.stringify(data).includes('private@example.test'));
@@ -128,13 +129,51 @@ test('verified administrators can compare sandbox checkout evidence without muta
     assert.equal((await deps.db.paymentOrder.findUniqueOrThrow({ where: { id: orderId } })).status, 'pending');
     assert.equal((await deps.db.stripeAttempt.findUniqueOrThrow({ where: { id: attempt.id } })).journalId, null);
     assert.equal(await deps.db.stripeEvent.count({ where: { attemptId: attempt.id } }), 0);
+
+    const signedNotice = (id: string, paymentStatus: 'paid' | 'unpaid', valid = true) => {
+      const now = Math.floor(Date.now() / 1000);
+      const body = JSON.stringify({ id, object: 'event', type: 'checkout.session.completed', created: now, livemode: false,
+        data: { object: { ...stripePayload, amount_total: order.amountMinor, payment_status: paymentStatus } } });
+      const signature = valid ? createHmac('sha256', config.STRIPE_TEST_WEBHOOK_SECRET!).update(now + '.' + body).digest('hex') : '0'.repeat(64);
+      return fetch(new URL('/api/v1/payments/webhooks/stripe', base), {
+        method: 'POST', body, headers: { 'Content-Type': 'application/json', 'Stripe-Signature': `t=${now},v1=${signature}` },
+      });
+    };
+    const unpaidEvent = 'evt_' + randomUUID().replaceAll('-', '');
+    const paidEvent = 'evt_' + randomUUID().replaceAll('-', '');
+    assert.equal((await signedNotice(paidEvent, 'paid', false)).status, 401);
+    assert.equal((await signedNotice(unpaidEvent, 'unpaid')).status, 200);
+    assert.equal((await deps.db.stripeEvent.findUniqueOrThrow({ where: { id: unpaidEvent } })).captureJournalId, null);
+    assert.equal((await signedNotice(paidEvent, 'paid')).status, 200);
+    matches = true;
+    const paid = await (await fetch(endpoint, admin)).json();
+    assert.equal(paid.localStatus, 'paid');
+    assert.equal(paid.captureEvidence, 'signed_callback');
+    assert.equal(paid.providerStatus, 'captured');
+    assert.equal(paid.assessment, 'consistent');
+    const storedEvent = await deps.db.stripeEvent.findUniqueOrThrow({ where: { id: paidEvent } });
+    const storedAttempt = await deps.db.stripeAttempt.findUniqueOrThrow({ where: { id: attempt.id } });
+    assert.ok(storedEvent.captureJournalId);
+    assert.equal(storedEvent.captureJournalId, storedAttempt.journalId);
+    assert.doesNotMatch(JSON.stringify(paid), new RegExp([paidEvent, storedEvent.captureJournalId, 'private@example.test'].join('|')));
+
+    // Existing captures can lack an event-to-journal link and still retain their accounting history.
+    await deps.db.stripeEvent.update({ where: { id: paidEvent }, data: { captureJournalId: null } });
+    const historical = await (await fetch(endpoint, admin)).json();
+    assert.equal(historical.captureEvidence, 'unverified');
+    assert.equal(historical.localCaptureRecorded, true);
+    assert.equal(historical.providerStatus, 'captured');
   } finally {
     try {
       if (orderId) {
+        await deps.db.stripeEvent.deleteMany({ where: { attempt: { orderId } } });
         await deps.db.stripeAttempt.deleteMany({ where: { orderId } });
         await deps.db.paymentOrder.delete({ where: { id: orderId } });
       }
-      if (bookingId) await deps.db.booking.delete({ where: { id: bookingId } });
+      if (bookingId) {
+        await deps.db.bookingDocument.deleteMany({ where: { bookingId } });
+        await deps.db.booking.delete({ where: { id: bookingId } });
+      }
       await deps.db.authUser.deleteMany({ where: { id: { in: users } } });
     } finally {
       await app.close();

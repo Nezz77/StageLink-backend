@@ -4,7 +4,7 @@ import type { BookingDocumentIssuer } from '../../../shared/booking-document-iss
 import { notifyUsers } from '../../../shared/notifications.js';
 import { openAccount, postJournal } from '../../../shared/payments/journal.js';
 
-const gateways = {
+export const captureGateways = {
   stripe: { label: 'Stripe', clearingScope: 'gateway:stripe:test', journalSource: 'stripe.test.capture' },
   payhere: { label: 'PayHere', clearingScope: 'gateway:payhere:sandbox', journalSource: 'payhere.sandbox.capture' },
 } as const;
@@ -16,11 +16,11 @@ export async function lockPaymentOrder(tx: Prisma.TransactionClient, id: string)
 }
 
 export async function recordCapture(
-  tx: Prisma.TransactionClient, order: Order, gateway: keyof typeof gateways,
+  tx: Prisma.TransactionClient, order: Order, gateway: keyof typeof captureGateways,
   reference: string, disposition: 'paid' | 'review', at: Date,
   issuer?: BookingDocumentIssuer,
 ) {
-  const { label, clearingScope, journalSource } = gateways[gateway];
+  const { label, clearingScope, journalSource } = captureGateways[gateway];
   const fund = { currency: order.currency, purpose: order.purpose === 'deposit' ? 'deposit' as const : 'service' as const };
   const clearing = await openAccount(tx, { ...fund, scope: clearingScope, kind: 'clearing' });
   const destination = await openAccount(tx, {

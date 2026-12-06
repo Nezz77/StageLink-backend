@@ -844,6 +844,7 @@ model JournalTransaction {
   entries JournalEntry[]
   payhereEvent PayHereEvent?
   stripeAttempt StripeAttempt?
+  stripeCaptureEvent StripeEvent?
   paymentRecovery PaymentRecoveryAction?
   stripeRefundSettlement StripeRefundExecution?
   stripePayoutTransfer StripePayoutTransfer?
@@ -981,7 +982,9 @@ model StripeEvent {
   eventType String @map("event_type") @db.VarChar(80)
   createdAt DateTime @map("created_at") @db.Timestamptz(3)
   receivedAt DateTime @default(now()) @map("received_at") @db.Timestamptz(3)
+  captureJournalId String? @unique @map("capture_journal_id") @db.Uuid
   attempt StripeAttempt @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+  captureJournal JournalTransaction? @relation(fields: [captureJournalId], references: [id], onDelete: Restrict)
   @@index([attemptId])
   @@map("stripe_events")
 }

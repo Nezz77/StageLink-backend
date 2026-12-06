@@ -30,6 +30,7 @@ const paymentGateway = z.enum(['stripe', 'payhere']);
 const reconciliation = z.object({
   orderId: z.uuid(), gateway: paymentGateway.nullable(),
   localStatus: z.enum(['open', 'pending', 'failed', 'cancelled', 'paid', 'review']), localCaptureRecorded: z.boolean(),
+  captureEvidence: z.enum(['signed_callback', 'audited_recovery', 'unverified']).nullable(),
   providerStatus, assessment: z.enum(['consistent', 'needs_review', 'inconclusive']), checkedAt: z.iso.datetime(),
 });
 const recoveries = z.object({ items: z.array(z.object({
@@ -127,10 +128,11 @@ export async function runPaymentSmoke(config: ReturnType<typeof paymentSmokeConf
     if ('failure' in result) return unavailable(check, result);
     const row = result.value;
     const matchesFixture = row.orderId === orderId && row.gateway === gateway;
-    const passed = matchesFixture && row.localStatus === 'paid' && row.localCaptureRecorded &&
+    const passed = matchesFixture && row.localStatus === 'paid' && row.localCaptureRecorded && row.captureEvidence === 'signed_callback' &&
       row.providerStatus === 'captured' && row.assessment === 'consistent';
     return { check, status: passed ? 'pass' : 'review', evidence: {
       matchesFixture, localStatus: row.localStatus, localCaptureRecorded: row.localCaptureRecorded,
+      captureEvidence: row.captureEvidence,
       providerStatus: row.providerStatus, assessment: row.assessment,
     } };
   }
