@@ -157,7 +157,7 @@ The booking customer sends `{}` to `POST /api/v1/payment-orders/:id/sessions/str
 
 ## Sandbox payment reconciliation
 
-A verified administrator can call `GET /api/v1/admin/payment-orders/:id/reconciliation` to compare the current StageLink capture record with gateway evidence. The response reports the gateway status and whether the evidence agrees, needs review or is inconclusive. Missing captures, mismatched amounts and duplicate or reversed PayHere payments need review. The check is read-only. Replaying a verified notification follows the existing webhook path.
+A verified administrator can call `GET /api/v1/admin/payment-orders/:id/reconciliation` to compare the current StageLink capture record with gateway evidence. The response reports the gateway status, whether the evidence agrees and how the capture was recorded. `signed_callback` identifies a verified callback linked to the posted journal. `audited_recovery` identifies an administrator recovery, including when the provider sends its callback later. `unverified` covers a journal without a provable origin, including Stripe captures recorded before the event link was added. Historical captures and receipts retain their financial records. Missing captures, mismatched amounts and duplicate or reversed PayHere payments need review.
 
 Stripe uses the existing test key to retrieve the stored Checkout Session. PayHere requires `PAYHERE_SANDBOX_RETRIEVAL_APP_ID` and `PAYHERE_SANDBOX_RETRIEVAL_APP_SECRET` from the sandbox Merchant API settings. StageLink uses those credentials for a short-lived sandbox token. A missing PayHere retrieval result is inconclusive. [Stripe Checkout Session retrieval](https://docs.stripe.com/api/checkout/sessions/retrieve) · [PayHere Retrieval API](https://support.payhere.lk/api-%26-mobile-sdk/retrieval-api)
 
@@ -169,8 +169,8 @@ Run `npm run build` from `backend/`, then run `npm run --silent payments:smoke` 
 | --- | --- |
 | `STAGELINK_SMOKE_ORIGIN` | HTTPS origin of the staging API, such as `https://staging-api.example.com` |
 | `STAGELINK_SMOKE_GATEWAY` | `both` (default), `stripe` or `payhere` |
-| `STAGELINK_SMOKE_STRIPE_ORDER_ID` | ID of a paid Stripe test order with a recorded capture |
-| `STAGELINK_SMOKE_PAYHERE_ORDER_ID` | ID of a paid PayHere sandbox order with a recorded capture |
+| `STAGELINK_SMOKE_STRIPE_ORDER_ID` | ID of a paid Stripe test order captured through a signed callback on the updated backend |
+| `STAGELINK_SMOKE_PAYHERE_ORDER_ID` | ID of a paid PayHere sandbox order captured through a signed callback |
 | `STAGELINK_SMOKE_STRIPE_ACCOUNT_ID` | Stripe test connected account ID, required for `both` and optional for `stripe` |
 | `STAGELINK_SMOKE_RECOVERY_ORDER_ID` | Optional ID of a separate sandbox order with an audited capture recovery |
 | `STAGELINK_SMOKE_PAYHERE_REFUND_EXECUTION_ID` | Optional ID of a PayHere sandbox full refund execution with a recorded recovery |
@@ -178,7 +178,7 @@ Run `npm run build` from `backend/`, then run `npm run --silent payments:smoke` 
 | `STAGELINK_SMOKE_STRIPE_PAYOUT_ORDER_ID` | Optional StageLink payout order ID with a recorded Stripe test bank settlement |
 | `STAGELINK_SMOKE_STRIPE_BANK_PAYOUT_ID` | Stripe bank payout ID beginning with `po_`, required with the StageLink payout order ID |
 
-The command reads API readiness and reconciles the orders for the selected gateways against fresh provider evidence. Use `stripe` or `payhere` with that provider's paid order when setting up the sandboxes separately. Stripe checkout can be checked before Connect onboarding. Supply a connected account ID to also check Stripe LKR and Connect capabilities. The combined mode requires that evidence and both orders.
+The command reads API readiness and requires a signed callback with a matching posted journal and fresh provider evidence for each checkout fixture. Use `stripe` or `payhere` with that provider's paid order when setting up the sandboxes separately. Stripe checkout can be checked before Connect onboarding. Supply a connected account ID to also check Stripe LKR and Connect capabilities. The combined mode requires that evidence and both orders.
 
 Connect checks report available LKR balance as a boolean. The optional checkout recovery fixture verifies a recorded capture recovery and journal for the selected gateway. In combined mode the recovery may be from either provider.
 

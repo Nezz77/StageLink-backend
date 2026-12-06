@@ -20874,6 +20874,8 @@ export interface operations {
                         /** @enum {string} */
                         localStatus: "open" | "pending" | "failed" | "cancelled" | "paid" | "review";
                         localCaptureRecorded: boolean;
+                        /** @enum {string|null} */
+                        captureEvidence: "signed_callback" | "audited_recovery" | "unverified" | null;
                         /** @enum {string} */
                         providerStatus: "not_started" | "unavailable" | "not_found" | "pending" | "expired" | "captured" | "refund_pending" | "refunded" | "chargeback" | "mismatch" | "multiple_payments";
                         /** @enum {string} */
