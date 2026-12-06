@@ -159,7 +159,7 @@ Deploy the API and worker first, run the migrations, and confirm the API and wor
 2. Use the frontend branch with StageLink's [same-origin Vercel routing](https://github.com/Nezz77/StageLink/pull/14). In the Vercel project's environment settings, set `VITE_STAGELINK_API_ORIGIN=same-origin` and `STAGELINK_API_UPSTREAM` to the API's HTTPS origin without a route suffix.
 3. Redeploy the API and frontend. Request `/api/v1/health/ready` through the frontend and confirm it returns the API's JSON readiness response. Sign in, reload the page, and change a saved item to verify that strict session cookies and protected writes work through the frontend's own origin.
 
-Keep provider webhook URLs pointed at the configured backend endpoints. Run the existing hosted WebSocket smoke check separately for booking and support chat. Successful REST routing verifies the account and catalog connection.
+Keep provider webhook URLs pointed at the configured backend endpoints. Run the separate hosted WebSocket checks for booking and support chat. Successful REST routing verifies the account and catalog connection. [Booking chat](README.md#realtime-booking-chat) · [Support WebSockets](Support-Realtime.md#verify-support-websockets-through-the-https-gateway).
 
 ### Forward client addresses for rate limits
 
