@@ -1,12 +1,12 @@
 # StageLink completion backlog
 
-Updated 4 December 2026. Scope comes from the final proposal, sections 4, 5 and 7, and the [interim report](https://chatgpt.com/library?file_id=libfile_52b19e94cb7c8191abf03766b2de8ca8&account_id=personal), sections 5.11, 6.4–6.8 and 7.6.
+Updated 5 December 2026. Scope comes from the final proposal, sections 4, 5 and 7, and the [interim report](https://chatgpt.com/library?file_id=libfile_52b19e94cb7c8191abf03766b2de8ca8&account_id=personal), sections 5.11, 6.4–6.8 and 7.6.
 
 ## Completed backend work
 
 **118 of 127 backend build checklist items are complete (92.9%).** The count uses the checkboxes in [Backend build order](#backend-build-order), excluding four frontend-only entries. Each item counts once. Hosted and release gates retain their own acceptance criteria.
 
-The `main` build at `b5abf9a` passed 90 Node unit tests, 44 integration tests, 21 Python tests, the PostgreSQL restore drill, contract regeneration, and both container builds. [GitHub run 46133760621](https://github.com/Nezz77/StageLink-backend/actions/runs/46133760621) · [Build history](PROGRESS.md)
+The `main` build at `195ab4c` passed Node unit and integration tests, Python tests, the PostgreSQL restore drill, contract regeneration, and both container builds. [GitHub run 47278917640](https://github.com/Nezz77/StageLink-backend/actions/runs/47278917640) · [Build history](PROGRESS.md)
 
 Full PayHere sandbox arbitration refunds and audited recovery are on `main`. Recovery covers uncertain full card refunds for cancellations, rental deposits and arbitration. It checks fresh payment evidence, settles the original reservation once, and records the administrator and journal. Hosted verification and partial PayHere refunds remain open.
 
@@ -44,6 +44,14 @@ The Mac-hosted API and worker pass readiness. The protected Vercel preview used 
 | P16 private evidence and arbitration | Hosted private PDF access has passed. Still needed are hosted arbitration execution, reconciled partial PayHere refunds, and PayHere payout and fee evidence matched to the dispute decision and ledger. |
 | P17 SMTP and SMS | Confirmed delivery to a controlled inbox and handset, along with hosted member enrollment, replacement, consent, opt-out and history checks. Verify administrator reminder and campaign outcomes against provider delivery status. |
 | P18 production release | Live financial totals that reconcile with the supported settlement workflows, plus signed-off security, accessibility, backup restore and rollback checks for the release candidate. |
+
+### Provider requirements checked on 5 December
+
+- The Mac has a private Mailpit inbox. Stripe test credentials, PayHere checkout and retrieval credentials, Text.lk sender credentials and live model keys are absent from the running preview.
+- PayHere Sandbox simulates card payments. Checkout requires its own sandbox merchant configuration, and retrieved payment and refund evidence must belong to the same sandbox merchant. [PayHere Sandbox](https://support.payhere.lk/sandbox-and-testing).
+- PayHere documents full card refunds through its gateway and a separate manual bank route for partial refunds. P14 and P16 still require an authorized route and independently matched evidence for the exact partial amount, reservation and settlement. [PayHere refund process](https://support.payhere.lk/refund-process).
+- Confirm merchant and connected-account eligibility for the StageLink Stripe test flow. The supported Stripe country and region list omits Sri Lanka. Card presentment in LKR and a viable connected-account transfer route require their own provider evidence. [Stripe availability](https://stripe.com/global).
+- Text.lk lists a free demo with a demo sender and ten test units. A controlled handset, a configured demo sender and provider delivery evidence are still required. [Text.lk demo](https://text.lk/demo/).
 
 ## Backend build order
 
@@ -114,8 +122,8 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] P14 Stripe test execution and reconciliation of the approved customer share of a rental deposit.
 - [x] P14 PayHere sandbox execution and reconciliation of full rental card deposit refunds for resolved claims with a zero deduction.
 - [x] P14 Separate Stripe test payout reservations, transfers, bank settlement and reversal accounting for approved rental deductions.
-- [ ] P13 Production document issuance. Sandbox rendering and download passed on the Mac preview. The customer PDF controls passed local browser checks. [Preview checks](HOSTING.md#1-december-2026-preview-checks) · [Frontend PR #19](https://github.com/Nezz77/StageLink/pull/19).
-- [ ] P14 Hosted rental deposit refund and Stripe deduction payout verification, PayHere partial refund support and evidence, and PayHere deduction settlement.
+- [ ] P13 Production document issuance. Sandbox rendering and download passed on the Mac preview. The customer PDF controls passed local browser checks. Local tests verified that new invoices and capture receipts keep the configured issuer details in their snapshots. An authorized issuer and a confirmed live booking financial record are required for production verification. [Booking documents](README.md#booking-documents) · [Preview checks](HOSTING.md#1-december-2026-preview-checks) · [Frontend PR #19](https://github.com/Nezz77/StageLink/pull/19).
+- [ ] P14 Hosted rental deposit refund and deduction payout verification, including manual PayHere partial refund and provider settlement evidence. Local PostgreSQL verified manual customer refund, independent review of the provider deduction, and the private statement. [Sandbox provider settlement](README.md#reconcile-payhere-provider-allocations-in-sandbox).
 - [x] P14 Dedicated PayHere sandbox probe for a partial refund request and sanitized payment status evidence.
 - [x] P15 AI service status, revisioned matching weights and persisted usage queries.
 - [x] P15 Prompt drafts, placeholder validation, preview, published history and rollback.
@@ -132,7 +140,7 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] P15 Offline paired ranking evaluator with graded relevance, fallback counts and snapshot compatibility checks.
 - [x] P15 Staging command to capture and score paired runs using the same briefs, explicit semantic opt-in and replay-safe request keys.
 - [x] P15 Staging smoke command for hosted model readiness, a synthetic prompt preview and recorded usage.
-- [ ] P15 Live model smoke test and ranking evaluation against a representative catalog and event briefs. The local weighted evaluation scored five representative synthetic briefs against 14 fictional listings. [Ranking evidence](PROGRESS.md#3-december-ai-operations-and-booking-disputes).
+- [ ] P15 Live model smoke test and ranking evaluation against a representative catalog and event briefs. The HTTPS weighted baseline and an isolated paired rehearsal with simulated Gemini responses each compared five briefs against 14 fictional listings. [Ranking evidence](PROGRESS.md#5-december-https-ranking-baseline).
 - [x] P15 Manufacturer reference bundle with original and mkII Yamaha DXS and DXR references, QSC K.2 speakers, administrator preview, digest-based approval and safeguards for duplicate, conflicting and retired entries. [Bundle guide](Equipment-Reference-Bundle.md).
 - [x] P15 Read-only equipment reference coverage report for published rental listings and versioned manufacturer/model reviews.
 - [x] P15 Approve the bundled references on staging and expand coverage against the rental catalog. The Mac preview approved all 23 existing references and added two manufacturer sources to cover all eight published staging samples. [Staging coverage evidence](Equipment-Reference-Bundle.md#1-december-staging-coverage).
@@ -156,7 +164,7 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] P16 Stripe test provider arbitration payouts and associated fees, including destination repair, bank settlement and reversal accounting.
 - [x] P16 Stripe test fee settlement for awards with no provider payment, with provider evidence checks, reversal accounting, participant status and analytics.
 - [x] P16 PayHere sandbox customer arbitration refunds for full captured card-payment allocations, with reconciliation, shared reserve settlement and participant status.
-- [ ] P16 Hosted verification PDF access, hosted arbitration execution verification, partial PayHere refund reconciliation, and PayHere provider payout and fee execution. Private PDF access passed on the Mac preview. The booking dispute and administrator case review passed local checks. [Hosted PDF evidence](PROGRESS.md#1-december-hosted-verification-pdf-check) · [Local arbitration evidence](PROGRESS.md#3-december-ai-operations-and-booking-disputes).
+- [ ] P16 Hosted verification PDF access, hosted arbitration execution, hosted partial PayHere refund evidence, and PayHere provider and fee settlement. Private PDF access passed on the Mac preview. Local PostgreSQL verified the manual provider payout, attached fee, fee-only award and reversals. [Hosted PDF evidence](PROGRESS.md#1-december-hosted-verification-pdf-check) · [Sandbox provider and fee settlement](README.md#reconcile-payhere-provider-allocations-in-sandbox).
 - [x] P17 Maintenance-safe member SMS opt-out, transactional queue invalidation and consent audit records for number revocation.
 - [x] P17 Member web SMS preferences with backend sign-in and maintenance-safe opt-out. [Frontend PR](https://github.com/Nezz77/StageLink/pull/1).
 - [x] P17 Member web SMS enrollment, replacement, separate booking and promotional opt-ins, and contact removal. [Frontend PR](https://github.com/Nezz77/StageLink/pull/4).
@@ -177,7 +185,7 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] P18 PostgreSQL test backup and restore drill compares data, sequences, constraints, indexes, triggers and routines in CI.
 - [x] P18 Dependency patches for Node and FastAPI runtime packages are merged and covered by the current test and container builds. [PR #43](https://github.com/Nezz77/StageLink-backend/pull/43).
 - [x] P18 Worker scans and queued outbox jobs defer processing while the database has an incompatible or unfinished migration.
-- [ ] P18 Live financial totals for supported workflows and release verification for security, accessibility, backup and rollback. PostgreSQL restore and API and worker readiness passed on the Mac preview. The isolated migration rollback, two-replica catalog load and last-unit contention checks also passed. [Preview checks](HOSTING.md#1-december-2026-preview-checks) · [Local recovery](README.md#local-recovery-rehearsal) · [Local load check](README.md#local-catalog-load-and-booking-contention).
+- [ ] P18 Live financial totals for supported workflows and release verification for security, accessibility, backup and rollback. PostgreSQL restore and API and worker readiness passed on the Mac preview. The isolated migration rollback, two-replica catalog load and last-unit contention checks also passed. Local browser testing found two account-dialog focus issues. [Preview checks](HOSTING.md#1-december-2026-preview-checks) · [Local recovery](README.md#local-recovery-rehearsal) · [Local load check](README.md#local-catalog-load-and-booking-contention) · [Keyboard and reflow checks](PROGRESS.md#5-december-local-keyboard-and-reflow-verification).
 - [x] P18 API and worker readiness use the build's migration version and reject unfinished migrations or a different database version.
 - [x] P18 Deployment and rollback readiness check verifies both services against the expected build and exercises the live endpoints in integration tests.
 
@@ -190,6 +198,8 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] The connected rental listing and serial register passed local API, browser and PostgreSQL checks for listing policy, physical stock and custody. [Listings #28](https://github.com/Nezz77/StageLink/pull/28) · [Serial inventory #29](https://github.com/Nezz77/StageLink/pull/29).
 - [x] The connected rental inspection passed local checks for private image validation, dispatch and return acknowledgment, correction, quarantine, and physical stock release. [Inspections #30](https://github.com/Nezz77/StageLink/pull/30).
 - [x] The connected deposit claim passed local checks across renter, customer and administrator roles, including a balanced test reservation and expiry of administrator evidence access on resolution. [Backend #97](https://github.com/Nezz77/StageLink-backend/pull/97) · [Frontend #31](https://github.com/Nezz77/StageLink/pull/31).
+- [x] The administrator service payout preparation flow passed local browser and ledger checks for current eligibility, hold placement and release, stale review rejection, and a single reservation. [Backend #104](https://github.com/Nezz77/StageLink-backend/pull/104) · [Frontend #46](https://github.com/Nezz77/StageLink/pull/46).
+- [x] The administrator sandbox payout workflow passed two-account browser checks for audited evidence, independent review, corrections and reversal. PostgreSQL confirmed the original sandbox reserve balance. [Frontend #45](https://github.com/Nezz77/StageLink/pull/45).
 - [x] Connected payment records passed local administrator reconciliation and customer PDF checks. [Administrator Payments #32](https://github.com/Nezz77/StageLink/pull/32) · [Customer payment history #33](https://github.com/Nezz77/StageLink/pull/33).
 - [x] Artist gigs, provider calendars and artist media passed local integration, browser, GitHub and Figma checks. [Gig editor #34](https://github.com/Nezz77/StageLink/pull/34) · [Calendar #35](https://github.com/Nezz77/StageLink/pull/35) · [Portfolio #36](https://github.com/Nezz77/StageLink/pull/36).
 - [x] Members saved and revoked promotional email consent. The administrator tested relay readiness, SMS drafts, and email campaign audience review, scheduling and cancellation against the local API. The pull requests include the Figma designs, wireframes and clickable prototypes. [Communication operations #43](https://github.com/Nezz77/StageLink/pull/43) · [Email campaigns #44](https://github.com/Nezz77/StageLink/pull/44).

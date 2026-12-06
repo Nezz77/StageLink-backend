@@ -11,6 +11,7 @@ import type { AuthService } from '../auth/service.js';
 import { lockBooking, maxMinor, paymentBlocked } from '../bookings/lifecycle.js';
 import { ProfileService } from '../profiles/service.js';
 import { parse, schema, uuid } from './orders.js';
+import { approvedManualPayHereArbitration, approvedManualPayHereDeduction } from './payhere-payout-eligibility.js';
 import { approvedStripeArbitration, approvedStripeDeduction, assertPayoutProvider, payoutBlocked, payoutFund, payoutReservationAccount, payoutReservationSource, providerVerifiedForPayout } from './payout-eligibility.js';
 import { findReservedFunds } from './refund-reservations.js';
 import {
@@ -25,8 +26,11 @@ const revision = z.number().int().min(1).max(maxMinor);
 const holdInput = z.object({
   expectedRevision: z.number().int().min(0).max(maxMinor - 1), held: z.boolean(), reason: z.string().trim().min(1).max(500),
 }).strict();
-const payoutInput = z.object({ bookingId: uuid, destinationRevision: revision }).strict();
-const deductionInput = payoutInput.pick({ destinationRevision: true });
+const reservationIdentity = z.object({ bookingId: uuid, destinationRevision: revision });
+const payoutInput = reservationIdentity.extend({ expectedGrossMinor: minor.optional(), expectedPlatformFeeMinor: minor.optional() })
+  .strict().refine(input => (input.expectedGrossMinor === undefined) === (input.expectedPlatformFeeMinor === undefined),
+    'Provide both reviewed amounts together.');
+const deductionInput = reservationIdentity.pick({ destinationRevision: true }).strict();
 const repairInput = z.object({
   requestKey: uuid, expectedDestinationRevision: revision, destinationRevision: revision, reason: z.string().trim().min(10).max(500),
 }).strict().refine(input => input.destinationRevision > input.expectedDestinationRevision, 'Choose a newer approved destination revision.');
@@ -43,6 +47,12 @@ const payout = z.object({
   status: z.enum(['reserved', 'review_required']),
   stripeTransferStatus: z.enum(['uncertain', 'transferred', 'review_required', 'rejected']).nullable(),
   manualSandboxPayoutStatus: manualSandboxStatus.nullable(),
+});
+const payoutOffer = payout.pick({ destinationRevision: true, grossMinor: true, platformFeeMinor: true, netMinor: true });
+const payoutBlock = z.enum(['held', 'completion_unverified', 'destination_unavailable', 'payment_review', 'insufficient_balance']);
+const payoutPreparation = z.object({
+  bookingId: uuid, currency: z.literal('LKR'), hold: hold.nullable(),
+  payout: payout.nullable(), offer: payoutOffer.nullable(), blockedBy: payoutBlock.nullable(),
 });
 const deductionPayout = payout.extend({ damageClaimId: uuid });
 const arbitrationPayout = payout.extend({ arbitrationId: uuid });
@@ -133,7 +143,7 @@ function destinationChanged(): never {
   throw new PublicError(409, 'PAYOUT_DESTINATION_CHANGED', 'Reload the payout reservation and review its current destination.');
 }
 
-async function payoutAmounts(tx: Prisma.TransactionClient, booking: Booking, revision: number) {
+async function payoutAmounts(tx: Prisma.TransactionClient, booking: Booking, resolveDestination: () => Promise<number>) {
   const [report, hold, orders] = await Promise.all([
     tx.bookingCompletion.findUnique({ where: { bookingId: booking.id } }),
     tx.bookingPayoutHold.findFirst({ where: { bookingId: booking.id }, orderBy: { revision: 'desc' } }),
@@ -146,7 +156,7 @@ async function payoutAmounts(tx: Prisma.TransactionClient, booking: Booking, rev
     }),
   ]);
   if (!report?.verifiedAt || hold?.held || await paymentBlocked(tx, booking.id)) notEligible();
-  const destinationRevision = await assertPayoutProvider(tx, booking, revision);
+  const destinationRevision = await resolveDestination();
   if (orders.some(order => !(order.payhereAttempt?.events[0]?.journalId || order.stripeAttempt?.journalId))) notEligible();
   const advance = orders.find(order => order.purpose === 'advance');
   const balance = orders.find(order => order.purpose === 'balance');
@@ -159,20 +169,27 @@ async function payoutAmounts(tx: Prisma.TransactionClient, booking: Booking, rev
 async function sandboxPayoutReserve(
   tx: Prisma.TransactionClient, booking: Booking, order: PayoutOrder, amountMinor: number, destinationRevision: number,
 ) {
-  if (order.damageClaimId || order.arbitrationId || order.providerId !== booking.providerId ||
+  if (order.providerId !== booking.providerId ||
     order.netMinor !== amountMinor || order.destinationRevision !== destinationRevision) notEligible();
   if (await tx.stripePayoutTransfer.count({ where: { payoutId: order.id } })) {
     throw new PublicError(409, 'PAYOUT_TRANSFER_STARTED', 'This payout is tied to a Stripe transfer attempt.');
   }
-  const amounts = await payoutAmounts(tx, booking, destinationRevision);
+  const amounts = order.arbitrationId
+    ? (await arbitrationAmounts(tx, booking, order.arbitrationId, destinationRevision, 'manual-payhere')).amounts
+    : order.damageClaimId
+      ? (await deductionAmounts(tx, booking, order.damageClaimId, destinationRevision, 'manual-payhere')).amounts
+      : await payoutAmounts(tx, booking, () => assertPayoutProvider(tx, booking, destinationRevision));
   const account = await payoutReservationAccount(tx, order);
   if (amounts.grossMinor !== order.grossMinor || amounts.platformFeeMinor !== order.platformFeeMinor ||
     amounts.netMinor !== amountMinor || !account || await postedBalance(tx, account) !== BigInt(order.grossMinor)) notEligible();
   return account;
 }
 
-async function deductionAmounts(tx: Prisma.TransactionClient, booking: Booking, claimId: string, revision: number) {
-  const deduction = await approvedStripeDeduction(tx, claimId, booking.id);
+type AllocationRail = 'stripe' | 'stripe-or-manual-payhere' | 'manual-payhere';
+
+async function deductionAmounts(tx: Prisma.TransactionClient, booking: Booking, claimId: string, revision: number, rail: AllocationRail) {
+  const stripe = rail === 'manual-payhere' ? null : await approvedStripeDeduction(tx, claimId, booking.id);
+  const deduction = stripe ?? (rail === 'stripe' ? null : await approvedManualPayHereDeduction(tx, claimId, booking.id));
   if (!deduction || await payoutBlocked(tx, booking.id)) notEligible();
   const destinationRevision = await assertPayoutProvider(tx, booking, revision);
   return {
@@ -181,8 +198,9 @@ async function deductionAmounts(tx: Prisma.TransactionClient, booking: Booking, 
   };
 }
 
-async function arbitrationAmounts(tx: Prisma.TransactionClient, booking: Booking, arbitrationId: string, revision: number) {
-  const award = await approvedStripeArbitration(tx, arbitrationId, booking.id);
+async function arbitrationAmounts(tx: Prisma.TransactionClient, booking: Booking, arbitrationId: string, revision: number, rail: AllocationRail) {
+  const stripe = rail === 'manual-payhere' ? null : await approvedStripeArbitration(tx, arbitrationId, booking.id);
+  const award = stripe ?? (rail === 'stripe' ? null : await approvedManualPayHereArbitration(tx, arbitrationId, booking.id));
   if (!award || award.decision.payoutMinor <= 0 || await payoutBlocked(tx, booking.id, arbitrationId)) notEligible();
   const destinationRevision = await assertPayoutProvider(tx, booking, revision);
   return {
@@ -195,6 +213,47 @@ async function arbitrationAmounts(tx: Prisma.TransactionClient, booking: Booking
 }
 
 type PayoutAmounts = Pick<PayoutOrder, 'destinationRevision' | 'grossMinor' | 'netMinor' | 'platformFeeMinor'>;
+
+function matchReviewedAmounts(input: z.infer<typeof payoutInput>, amounts: PayoutAmounts) {
+  if (input.expectedGrossMinor !== undefined && (input.expectedGrossMinor !== amounts.grossMinor ||
+      input.expectedPlatformFeeMinor !== amounts.platformFeeMinor)) {
+    throw new PublicError(409, 'PAYOUT_AMOUNTS_CHANGED', 'Reload the payout amounts and confirm the current reservation.');
+  }
+}
+
+const availableBookingFund = (bookingId: string) => ({
+  currency: 'LKR', purpose: 'service', scope: 'sandbox:booking:' + bookingId, kind: 'available',
+} as const);
+
+async function prepareServicePayout(tx: Prisma.TransactionClient, booking: BookingFinance) {
+  const currentHold = booking.payoutHolds[0];
+  const base = { bookingId: booking.id, currency: 'LKR' as const, hold: currentHold ? presentHold(currentHold) : null };
+  const blocked = (blockedBy: z.infer<typeof payoutBlock>) => ({ ...base, payout: null, offer: null, blockedBy });
+  const existing = booking.payoutOrders.find(order => !order.damageClaimId && !order.arbitrationId);
+  if (existing) return { ...base, payout: presentPayout(existing, booking), offer: null, blockedBy: null };
+  if (currentHold?.held) return blocked('held');
+  if (!booking.completion?.verifiedAt) return blocked('completion_unverified');
+  const provider = booking.provider;
+  const destination = provider.payout;
+  if (provider.disabledAt || !provider.emailVerifiedAt || destination?.status !== 'approved' ||
+    !providerVerifiedForPayout(booking.targetKind, provider.roles, provider.verificationCases)) return blocked('destination_unavailable');
+  const version = await tx.payoutDestinationVersion.findUnique({
+    where: { userId_revision: { userId: booking.providerId, revision: destination.revision } }, select: { status: true },
+  });
+  if (version?.status !== 'approved') return blocked('destination_unavailable');
+
+  try {
+    const offer = await payoutAmounts(tx, booking, async () => destination.revision);
+    const available = await tx.financialAccount.findUnique({
+      where: { scope_currency_purpose_kind: availableBookingFund(booking.id) }, select: { id: true },
+    });
+    if (!available || await postedBalance(tx, available.id) < BigInt(offer.grossMinor)) return blocked('insufficient_balance');
+    return { ...base, payout: null, offer, blockedBy: null };
+  } catch (error) {
+    if (error instanceof PublicError && error.code === 'PAYOUT_NOT_ELIGIBLE') return blocked('payment_review');
+    throw error;
+  }
+}
 
 async function reservePayout(
   tx: Prisma.TransactionClient, booking: Booking, actorId: string, amounts: PayoutAmounts,
@@ -224,6 +283,7 @@ type PayoutKey = { bookingId: string } | { damageClaimId: string } | { arbitrati
 export function makePayoutsController(auth: AuthService) {
   const db = auth.deps.db;
   const profiles = new ProfileService(auth);
+  const allocationRail = auth.config.MANUAL_SANDBOX_PAYOUT_RECONCILIATION === 'true' ? 'stripe-or-manual-payhere' : 'stripe';
   const identity = (req: Request) => auth.authenticate(req.get('Authorization'));
 
   async function adminWrite<T>(
@@ -356,6 +416,25 @@ export function makePayoutsController(auth: AuthService) {
       }, { isolationLevel: 'RepeatableRead' });
     }
 
+    @Get('admin/bookings/:id/payout-preparation')
+    @Header('Cache-Control', 'no-store')
+    @ApiParam({ name: 'id', format: 'uuid' })
+    @ApiOkResponse({ schema: schema(payoutPreparation) })
+    async preparation(@Req() req: Request, @Param('id') rawId: string) {
+      const actor = await identity(req);
+      if (actor.session.activeRole !== 'admin') throw new PublicError(403, 'ROLE_FORBIDDEN', 'Administrator access is required.');
+      profiles.verified(actor);
+      const id = parse(uuid, rawId);
+      return db.$transaction(async tx => {
+        const booking = await tx.booking.findUnique({ where: { id }, include: overviewInclude });
+        if (!booking) throw new PublicError(404, 'BOOKING_NOT_FOUND', 'This booking is unavailable.');
+        if ([booking.customerId, booking.providerId].includes(actor.user.id)) {
+          throw new PublicError(403, 'SELF_REVIEW_FORBIDDEN', 'Another administrator must manage payouts for this booking.');
+        }
+        return prepareServicePayout(tx, booking);
+      }, { isolationLevel: 'RepeatableRead' });
+    }
+
     @Post('admin/bookings/:id/holds')
     @HttpCode(200)
     @ApiParam({ name: 'id', format: 'uuid' })
@@ -392,11 +471,12 @@ export function makePayoutsController(auth: AuthService) {
             if (existing.destinationRevision !== input.destinationRevision) {
               throw new PublicError(409, 'PAYOUT_ALREADY_RESERVED', 'The existing reservation needs review before changing its destination.');
             }
+            matchReviewedAmounts(input, existing);
             return currentPayout(tx, existing);
           }
-          const amounts = await payoutAmounts(tx, booking, input.destinationRevision);
-          const fund = { currency: 'LKR', purpose: 'service' } as const;
-          const available = await openAccount(tx, { ...fund, scope: 'sandbox:booking:' + booking.id, kind: 'available' });
+          const amounts = await payoutAmounts(tx, booking, () => assertPayoutProvider(tx, booking, input.destinationRevision));
+          matchReviewedAmounts(input, amounts);
+          const available = await openAccount(tx, availableBookingFund(booking.id));
           return reservePayout(tx, booking, actorId, amounts, [{ accountId: available.id, amountMinor: amounts.grossMinor }], {});
         });
       } catch (error) {
@@ -422,7 +502,7 @@ export function makePayoutsController(auth: AuthService) {
           }
           return { ...await currentPayout(tx, existing), damageClaimId };
         }
-        const { reservationId, amounts } = await deductionAmounts(tx, booking, damageClaimId, destinationRevision);
+        const { reservationId, amounts } = await deductionAmounts(tx, booking, damageClaimId, destinationRevision, allocationRail);
         const reserved = await findReservedFunds(tx, reservationId, {
           purpose: 'deposit', source: 'deposit.sandbox.reserve', scope: 'sandbox:damage:' + damageClaimId + ':provider', reference: damageClaimId,
         }, amounts.grossMinor);
@@ -449,7 +529,7 @@ export function makePayoutsController(auth: AuthService) {
           }
           return { ...await currentPayout(tx, existing), arbitrationId };
         }
-        const { decision, amounts } = await arbitrationAmounts(tx, booking, arbitrationId, destinationRevision);
+        const { decision, amounts } = await arbitrationAmounts(tx, booking, arbitrationId, destinationRevision, allocationRail);
         const funding = [];
         for (const [recipient, amountMinor] of [['provider', decision.payoutMinor], ['fee', decision.feeMinor]] as const) {
           if (!amountMinor) continue;
@@ -665,9 +745,9 @@ export function makePayoutsController(auth: AuthService) {
         throw new PublicError(409, 'PAYOUT_TRANSFER_STARTED', 'This payout is tied to a transfer attempt. Review it from the Stripe transfer endpoint.');
       }
       if (order.providerId !== booking.providerId) notEligible();
-      const amounts = arbitrationId ? (await arbitrationAmounts(tx, booking, arbitrationId, input.destinationRevision)).amounts
-        : damageClaimId ? (await deductionAmounts(tx, booking, damageClaimId, input.destinationRevision)).amounts
-        : await payoutAmounts(tx, booking, input.destinationRevision);
+      const amounts = arbitrationId ? (await arbitrationAmounts(tx, booking, arbitrationId, input.destinationRevision, allocationRail)).amounts
+        : damageClaimId ? (await deductionAmounts(tx, booking, damageClaimId, input.destinationRevision, allocationRail)).amounts
+        : await payoutAmounts(tx, booking, () => assertPayoutProvider(tx, booking, input.destinationRevision));
       const account = await payoutReservationAccount(tx, order);
       if (amounts.grossMinor !== order.grossMinor || amounts.platformFeeMinor !== order.platformFeeMinor ||
         !account || await postedBalance(tx, account) !== BigInt(order.grossMinor)) notEligible();

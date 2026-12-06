@@ -149,6 +149,13 @@ async function financialFacts(tx: Prisma.TransactionClient, period: Period, prov
       JOIN financial_accounts a ON a.id = e.account_id AND a.kind = 'clearing' AND a.scope = 'gateway:payhere:sandbox'
       WHERE j.source = 'payhere.sandbox.refund.settle' AND r.status = 'succeeded'
       UNION ALL
+      SELECT j.posted_at, o.booking_id, 'refundedMinor', e.amount_minor
+      FROM journal j JOIN manual_payhere_refund_evidence m ON m.settlement_id = j.id
+      JOIN payment_orders o ON o.id = m.order_id
+      JOIN journal_entries e ON e.transaction_id = j.id AND e.amount_minor = m.amount_minor
+      JOIN financial_accounts a ON a.id = e.account_id AND a.kind = 'clearing' AND a.scope = 'sandbox:payhere:manual-refunds'
+      WHERE j.source = 'payhere.sandbox.manual.refund.settle' AND m.decision = 'confirmed'
+      UNION ALL
       SELECT j.posted_at, p.booking_id,
         CASE WHEN a.scope = 'gateway:stripe:test:bank' THEN 'paidOutMinor' ELSE 'feeRevenueMinor' END,
         e.amount_minor
@@ -175,6 +182,15 @@ async function financialFacts(tx: Prisma.TransactionClient, period: Period, prov
       JOIN journal_entries e ON e.transaction_id = j.id
       JOIN financial_accounts f ON f.id = e.account_id AND f.scope = 'platform:stripe:test:fees' AND f.kind = 'available'
       WHERE j.source IN ('stripe.test.arbitration.fee.settle', 'stripe.test.arbitration.fee.reversal')
+      UNION ALL
+      SELECT j.posted_at, d.booking_id, 'feeRevenueMinor', e.amount_minor
+      FROM journal j JOIN manual_arbitration_fee_settlements s ON j.id = s.journal_id OR j.id = s.reversal_journal_id
+      JOIN arbitration_decisions a ON a.id = s.arbitration_id
+      JOIN booking_disputes d ON d.id = a.dispute_id
+      JOIN journal_entries e ON e.transaction_id = j.id
+      JOIN financial_accounts f ON f.id = e.account_id AND f.scope = 'platform:sandbox:manual:fees' AND f.kind = 'available'
+      WHERE (j.source = 'arbitration.sandbox.manual.fee.settle' AND j.id = s.journal_id AND e.amount_minor = s.amount_minor)
+         OR (j.source = 'arbitration.sandbox.manual.fee.reversal' AND j.id = s.reversal_journal_id AND e.amount_minor = -s.amount_minor)
       UNION ALL
       SELECT j.posted_at, d.booking_id, split.metric, split.minor
       FROM journal j JOIN damage_claims d ON d.reservation_id = j.id
