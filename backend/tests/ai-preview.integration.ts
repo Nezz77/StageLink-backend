@@ -35,7 +35,7 @@ test('model previews require opt-in, obey the shared budget and record usage aga
       provider: 'openai', model, outcome: 'succeeded', latencyMs: 14,
       output: 'A biography draft.', inputTokens: 120, outputTokens: 16, cachedInputTokens: 6,
     };
-    const result = requests.length === 1 ? initial : {
+    const result = requests.length !== 2 ? initial : {
       ...initial, provider: 'gemini', model: fallbackModel,
       priorAttempts: [{
         ...initial, outcome: 'failed', output: null, inputTokens: null,
@@ -86,11 +86,16 @@ test('model previews require opt-in, obey the shared budget and record usage aga
     const active = await deps.db.aiPromptVersion.findFirstOrThrow({ where: { key: 'bio' }, orderBy: { version: 'desc' } });
     const generated = await preview({ generate: true });
     assert.equal(generated.status, 200);
-    assert.deepEqual(generated.data, { resolved: dry.data.resolved, output: 'A biography draft.', modelStatus: 'succeeded' });
+    assert.deepEqual(generated.data, {
+      resolved: dry.data.resolved, output: 'A biography draft.', modelStatus: 'succeeded',
+      modelEvidence: { provider: 'openai', model, attempts: 1 },
+    });
     assert.deepEqual(requests[0], { credential: 'Bearer ' + token, key: 'bio', template: active.body, fields });
 
     const inline = 'Draft {{artist_name}} in {{genres}} for {{event_type}}.';
-    assert.equal((await preview({ generate: true, body: inline })).data.modelStatus, 'succeeded');
+    const fallback = await preview({ generate: true, body: inline });
+    assert.equal(fallback.data.modelStatus, 'succeeded');
+    assert.deepEqual(fallback.data.modelEvidence, { provider: 'gemini', model: fallbackModel, attempts: 2 });
     const observed = await deps.db.aiModelCall.findMany({ where: { model: { in: models } } });
     assert.deepEqual(observed.map(row => ({
       provider: row.provider, outcome: row.outcome, source: row.promptSource,
@@ -103,11 +108,14 @@ test('model previews require opt-in, obey the shared budget and record usage aga
 
     const smoke = await runAiModelSmoke({
       origin: base, webOrigin: config.WEB_ORIGIN,
+      expectedModel: { provider: 'openai', model },
       session: { accessToken, csrfToken: headers['X-CSRF-Token'] },
     });
     assert.equal(smoke.passed, true, JSON.stringify(smoke));
     assert.equal(smoke.checks.length, 4);
-    assert.doesNotMatch(JSON.stringify(smoke), /A biography draft\.|Fixture Jazz Ensemble|fixture-/);
+    assert.deepEqual(smoke.modelEvidence, { provider: 'openai', model, attempts: 1 });
+    assert.doesNotMatch(JSON.stringify(smoke), /A biography draft\.|Fixture Jazz Ensemble/);
+    assert.equal(await deps.db.aiModelCall.count({ where: { model, outcome: 'succeeded' } }), 2);
 
     const overBudget = await preview({ generate: true });
     assert.equal(overBudget.status, 429);

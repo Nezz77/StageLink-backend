@@ -8,6 +8,7 @@ import type { ArbitrationDecision, ArbitrationMode, Booking, Prisma } from '../.
 import { hasJournalSqlState, openAccount, postedBalance, postJournal } from '../../../shared/payments/journal.js';
 import { PublicError } from '../auth/errors.js';
 import type { AuthService } from '../auth/service.js';
+import { latestManualPayHereRefund, manualPayHereRefundState, manualPayHereRefundStatus } from '../payments/manual-payhere-refunds.js';
 import { parse, schema, uuid } from '../payments/orders.js';
 import { assertPayoutProvider } from '../payments/payout-eligibility.js';
 import { ProfileService } from '../profiles/service.js';
@@ -35,6 +36,7 @@ const sourceView = z.object({
   orderId: uuid, capturedMinor: minor, refundMinor: minor,
   stripeRefundState: z.enum(['uncertain', 'pending', 'failed', 'succeeded']).nullable(),
   payHereRefundState: z.enum(['uncertain', 'pending', 'failed', 'succeeded']).nullable(),
+  manualPayHereRefundState: manualPayHereRefundState.nullable(),
 });
 const allocationDetails = allocation.extend({
   refundItems: z.array(sourceView), payoutId: uuid.nullable(), execution: z.enum(['awaiting_gateway', 'settled', 'review_required']),
@@ -340,6 +342,7 @@ export function makeArbitrationController(auth: AuthService) {
           feeSettlement: { select: { reversalJournalId: true } },
           sources: { orderBy: { orderId: 'asc' }, include: {
             stripeExecution: { select: { status: true } }, payHereExecution: { select: { status: true } },
+            manualPayHereRefunds: latestManualPayHereRefund,
           } },
           payout: { select: { id: true, stripeTransfers: {
             orderBy: { attempt: 'desc' }, take: 1, select: {
@@ -352,11 +355,13 @@ export function makeArbitrationController(auth: AuthService) {
       const transfer = row.payout?.stripeTransfers[0];
       const bankSettled = transfer?.bankSettlements.some(settlement => settlement.journalId && !settlement.reviewReason);
       const refundsSettled = row.sources.every(source => source.refundMinor === 0 ||
-        source.stripeExecution?.status === 'succeeded' || source.payHereExecution?.status === 'succeeded');
+        source.stripeExecution?.status === 'succeeded' || source.payHereExecution?.status === 'succeeded' ||
+        Boolean(source.manualPayHereRefunds[0]?.settlementId));
       const stripeFeeState = row.feeSettlement ? row.feeSettlement.reversalJournalId ? 'review_required' : 'settled' : null;
       const providerSettled = row.payoutMinor === 0 && (row.feeMinor === 0 || stripeFeeState === 'settled') ||
         transfer?.status === 'transferred' && transfer.reversedMinor === 0 && bankSettled;
-      const needsReview = row.sources.some(source => source.stripeExecution?.status === 'failed' || source.payHereExecution?.status === 'failed') ||
+      const needsReview = row.sources.some(source => source.stripeExecution?.status === 'failed' || source.payHereExecution?.status === 'failed' ||
+        source.manualPayHereRefunds[0]?.decision === 'flagged') ||
         transfer?.status === 'rejected' || transfer?.status === 'review_required' ||
         Boolean(transfer?.bankSettlements.length && !bankSettled) || stripeFeeState === 'review_required';
       const execution = needsReview ? 'review_required' : refundsSettled && providerSettled ? 'settled' : 'awaiting_gateway';
@@ -364,6 +369,7 @@ export function makeArbitrationController(auth: AuthService) {
         orderId: source.orderId, capturedMinor: source.capturedMinor, refundMinor: source.refundMinor,
         stripeRefundState: source.stripeExecution?.status ?? null,
         payHereRefundState: source.payHereExecution?.status ?? null,
+        manualPayHereRefundState: source.manualPayHereRefunds[0] ? manualPayHereRefundStatus(source.manualPayHereRefunds[0]) : null,
       })) };
     }
   }

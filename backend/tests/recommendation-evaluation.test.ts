@@ -104,7 +104,7 @@ test('staging capture pairs both commands and rereads the resulting snapshots', 
   const input = { expectedRevision: captureCase.briefRevision, genres: captureCase.genres };
   assert.deepEqual(requests, [
     { path: postPath, body: { ...input, requestKey: captureCase.weightedRequestKey, useSemantic: false } },
-    { path: postPath, body: { ...input, requestKey: captureCase.semanticRequestKey, useSemantic: true } },
+    { path: postPath, body: { ...input, requestKey: captureCase.semanticRequestKey, useSemantic: true, semanticProvider: 'openai' } },
     { path: '/api/v1/recommendations/' + pair.weighted.id },
     { path: '/api/v1/recommendations/' + pair.semantic.id },
   ]);

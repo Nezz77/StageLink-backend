@@ -65,3 +65,57 @@ def test_embedding_is_disabled_by_default(monkeypatch):
     monkeypatch.setenv("AI_EMBEDDING_MODEL", "")
     with TestClient(main.app) as client:
         assert client.post("/internal/embeddings", headers=HEADERS, json=BODY).status_code == 503
+
+
+@pytest.mark.parametrize(("kind", "formatted", "values", "outcome"), [
+    ("listing", "title: Public gig title | text: Public gig description", [3, 4] + [0] * 254, "succeeded"),
+    ("brief", "task: search result | query: Public gig title\n\nPublic gig description", [3, 4] + [0] * 254, "succeeded"),
+    ("brief", "task: search result | query: Public gig title\n\nPublic gig description", [1] * 255, "failed"),
+    ("brief", "task: search result | query: Public gig title\n\nPublic gig description", [False] * 256, "failed"),
+])
+def test_gemini_embedding_validates_shape_and_uses_task_format(monkeypatch, kind, formatted, values, outcome):
+    model = "gemini-embedding-2"
+    monkeypatch.setenv("AI_INTERNAL_TOKEN", TOKEN)
+    monkeypatch.setenv("AI_EMBEDDING_MODEL", model)
+    monkeypatch.setenv("AI_OPENAI_API_KEY", "wrong-provider-fixture")
+    monkeypatch.setenv("AI_OPENAI_MODEL", "")
+    monkeypatch.setenv("AI_GEMINI_API_KEY", "gemini-fixture-key")
+    calls = []
+
+    def respond(request):
+        calls.append(request)
+        assert str(request.url) == "https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-2:embedContent"
+        assert request.headers["x-goog-api-key"] == "gemini-fixture-key"
+        assert "authorization" not in request.headers
+        assert json.loads(request.content) == {
+            "model": "models/gemini-embedding-2", "content": {"parts": [{"text": formatted}]},
+            "output_dimensionality": 256,
+        }
+        return httpx.Response(200, json={"embedding": {"values": values}})
+
+    transport = httpx.MockTransport(respond)
+    monkeypatch.setattr(main, "AsyncClient", lambda **kwargs: httpx.AsyncClient(transport=transport, **kwargs))
+    with TestClient(main.app) as client:
+        assert client.get("/health/ready").json()["capabilities"] == ["listing-embeddings"]
+        assert client.post("/internal/embeddings", headers=HEADERS, json={**BODY, "model": model}).status_code == 422
+        assert not calls
+        response = client.post("/internal/embeddings", headers=HEADERS, json={**BODY, "model": model, "kind": kind})
+        assert response.status_code == 200
+        result = response.json()
+        assert len(calls) == 1
+        assert result["model"] == model and result["outcome"] == outcome and result["inputTokens"] is None
+        if outcome == "succeeded":
+            assert result["vector"][:2] == pytest.approx([0.6, 0.8])
+        else:
+            assert result["vector"] is None
+
+
+def test_gemini_needs_its_own_key(monkeypatch):
+    monkeypatch.setenv("AI_INTERNAL_TOKEN", TOKEN)
+    monkeypatch.setenv("AI_EMBEDDING_MODEL", "gemini-embedding-2")
+    monkeypatch.setenv("AI_OPENAI_API_KEY", "wrong-provider-fixture")
+    monkeypatch.setenv("AI_OPENAI_MODEL", "")
+    monkeypatch.delenv("AI_GEMINI_API_KEY", raising=False)
+    with TestClient(main.app) as client:
+        assert client.get("/health/ready").json()["capabilities"] == ["health-only"]
+        assert client.post("/internal/embeddings", headers=HEADERS, json={**BODY, "model": "gemini-embedding-2", "kind": "listing"}).status_code == 503

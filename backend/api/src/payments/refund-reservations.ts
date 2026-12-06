@@ -5,6 +5,7 @@ import { PublicError } from '../auth/errors.js';
 import type { Identity } from '../auth/service.js';
 
 const refundOrderInclude = {
+  manualPayHereRefunds: { select: { id: true }, take: 1 },
   stripeAttempt: { select: {
     id: true, sessionId: true, expiresAt: true, journalId: true,
     journal: { select: { source: true, reference: true, postedAt: true } },
@@ -106,6 +107,10 @@ export function payHereRefundCapture(target: RefundTarget) {
   return { order, attemptId: attempt.id, paymentId: event.reportedPaymentId };
 }
 
+export async function lockPayHereRefundPayment(tx: Prisma.TransactionClient, paymentId: string) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('payhere-sandbox-refund:' || ${paymentId}, 0))`;
+}
+
 export async function findReservedFunds(
   tx: Prisma.TransactionClient, reservationId: string,
   fund: { purpose: Reserved['purpose']; source: string; scope: string; reference?: string }, amountMinor: number, originalAmountMinor = amountMinor,
@@ -130,25 +135,31 @@ export async function refundReservationAccount(
   return posting?.accountId ?? null;
 }
 
-export function requireRecentIndependentAdmin(actor: Identity, booking: { customerId: string; providerId: string }) {
+export function requireRecentIndependentAdmin(actor: Identity, booking: { customerId: string; providerId: string }, now = Date.now()) {
   const { customerId, providerId } = booking;
   if (actor.user.id === customerId || actor.user.id === providerId) {
     throw new PublicError(403, 'SELF_REVIEW_FORBIDDEN', 'Another administrator must execute this refund.');
   }
-  if (Date.now() - actor.session.createdAt.getTime() >= 15 * 60_000) {
+  if (now - actor.session.createdAt.getTime() >= 15 * 60_000) {
     throw new PublicError(403, 'RECENT_LOGIN_REQUIRED', 'Sign in again before executing this refund.');
   }
 }
 
+const refundPosting = {
+  stripe: { source: 'stripe.test.refund.settle', scope: 'gateway:stripe:test' },
+  payhere: { source: 'payhere.sandbox.refund.settle', scope: 'gateway:payhere:sandbox' },
+  'payhere-manual': { source: 'payhere.sandbox.manual.refund.settle', scope: 'sandbox:payhere:manual-refunds' },
+};
+
 export async function settleRefund(
-  tx: Prisma.TransactionClient, booking: { id: string; customerId: string; providerId: string }, reserved: Reserved, gateway: 'stripe' | 'payhere',
+  tx: Prisma.TransactionClient, booking: { id: string; customerId: string; providerId: string }, reserved: Reserved, gateway: keyof typeof refundPosting,
   reference: string, executionId: string, amountMinor: number,
 ) {
-  const environment = gateway === 'stripe' ? 'test' : 'sandbox';
+  const { source, scope } = refundPosting[gateway];
   const fund = { currency: 'LKR', purpose: reserved.purpose };
-  const clearing = await openAccount(tx, { ...fund, scope: 'gateway:' + gateway + ':' + environment, kind: 'clearing' });
+  const clearing = await openAccount(tx, { ...fund, scope, kind: 'clearing' });
   const amount = BigInt(amountMinor);
-  const settlementId = await postJournal(tx, { ...fund, source: gateway + '.' + environment + '.refund.settle', reference }, [
+  const settlementId = await postJournal(tx, { ...fund, source, reference }, [
     { accountId: reserved.accountId, amountMinor: -amount }, { accountId: clearing.id, amountMinor: amount },
   ]);
   await notifyUsers(tx, [booking.customerId, booking.providerId], 'payment', booking.id, gateway + '-refund:' + executionId);

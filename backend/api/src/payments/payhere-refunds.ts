@@ -11,7 +11,7 @@ import { lockBooking, paymentBlocked } from '../bookings/lifecycle.js';
 import { ProfileService } from '../profiles/service.js';
 import { lockPaymentOrder } from './capture.js';
 import { parse, schema, uuid } from './orders.js';
-import { findReservedFunds, payHereRefundCapture, refundTarget, requireRecentIndependentAdmin, settleRefund, type RefundKey, type RefundTarget } from './refund-reservations.js';
+import { findReservedFunds, lockPayHereRefundPayment, payHereRefundCapture, refundTarget, requireRecentIndependentAdmin, settleRefund, type RefundKey, type RefundTarget } from './refund-reservations.js';
 
 const empty = z.object({}).strict();
 const execution = z.object({
@@ -71,6 +71,7 @@ function capture(target: RefundTarget) {
   if (target.amountMinor !== captured.order.amountMinor) {
     throw new PublicError(409, 'PAYHERE_PARTIAL_REFUND_UNAVAILABLE', 'This approved PayHere refund is partial and needs separate review.');
   }
+  if (captured.order.manualPayHereRefunds.length) throw notEligible();
   return captured;
 }
 
@@ -122,6 +123,8 @@ export function makePayHereRefundExecutionController(auth: AuthService) {
       profiles.verified(currentAdmin);
       await lockBooking(tx, source.booking.id);
       await lockPaymentOrder(tx, order.id);
+      await lockPayHereRefundPayment(tx, paymentId);
+      if (await tx.manualPayHereRefundEvidence.count({ where: { paymentId } })) throw notEligible();
       const target = await refundTarget(tx, key);
       requireRecentIndependentAdmin(currentAdmin, target.booking);
       const refreshed = capture(target);
@@ -225,6 +228,8 @@ export function makePayHereRefundExecutionController(auth: AuthService) {
         profiles.verified(currentAdmin);
         await lockBooking(tx, source.booking.id);
         await lockPaymentOrder(tx, order.id);
+        await lockPayHereRefundPayment(tx, paymentId);
+        if (await tx.manualPayHereRefundEvidence.count({ where: { paymentId } })) throw notEligible();
         const target = await refundTarget(tx, key);
         requireRecentIndependentAdmin(currentAdmin, target.booking);
         const recorded = await tx.payHereRefundRecovery.findUnique({ where: { executionId } });
