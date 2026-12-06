@@ -1061,6 +1061,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/notifications/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["NotificationsController_readPage"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/notification-preferences": {
         parameters: {
             query?: never;
@@ -8226,6 +8242,7 @@ export interface operations {
         parameters: {
             query?: {
                 before?: string;
+                filter?: "all" | "unread";
             };
             header?: never;
             path?: never;
@@ -8287,6 +8304,34 @@ export interface operations {
                         createdAt: string;
                         /** Format: date-time */
                         readAt: string | null;
+                    };
+                };
+            };
+        };
+    };
+    NotificationsController_readPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    throughId: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        marked: number;
+                        unread: number;
                     };
                 };
             };
