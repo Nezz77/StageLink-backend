@@ -257,6 +257,26 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.equal(settled.state, 'succeeded');
     assert.deepEqual(await (await submit(advance.id)).json(), settled);
     assert.equal(await postedBalance(deps.db, advance.accountId), 0n);
+    const auditAdmin = await fixture('admin');
+    const auditPath = (gateway: 'stripe' | 'payhere', id: string) => base + `admin/refund-executions/${gateway}/${id}/audit`;
+    const audited = (gateway: 'stripe' | 'payhere', id: string) => fetch(auditPath(gateway, id), auditAdmin);
+    const verifiedChecks = { approvedRefund: true, originalReservation: true, settlementPosted: true };
+    assert.equal((await fetch(auditPath('stripe', settled.id))).status, 401);
+    assert.equal((await fetch(auditPath('stripe', settled.id), customer)).status, 403);
+    assert.equal((await audited('stripe', randomUUID())).status, 404);
+    const stripeAudit = await audited('stripe', settled.id);
+    assert.equal(stripeAudit.status, 200);
+    assert.equal(stripeAudit.headers.get('cache-control'), 'private, no-store');
+    const stripeEvidence = await stripeAudit.json();
+    assert.deepEqual(stripeEvidence, {
+      executionId: settled.id, gateway: 'stripe', environment: 'sandbox', currency: 'LKR', amountMinor: 150001,
+      source: 'provider', providerStatus: 'confirmed', checks: verifiedChecks, passed: true,
+    });
+    const providerRefund = providerRefunds.get('pi_service')!;
+    providerRefunds.set('pi_service', { ...providerRefund, amount: providerRefund.amount + 1 });
+    assert.deepEqual(await (await audited('stripe', settled.id)).json(), { ...stripeEvidence, providerStatus: 'unconfirmed', passed: false });
+    providerRefunds.set('pi_service', providerRefund);
+    assert.deepEqual(submissions, ['pi_service']);
 
     const uncertainDeposit = await (await submit(deposit.id)).json();
     assert.equal(uncertainDeposit.state, 'uncertain');
@@ -345,6 +365,18 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.equal(completedPayHere.paymentId, paymentId);
     assert.equal(completedPayHere.providerRefundId, String(firstProviderRefundId));
     assert.equal(completedPayHere.settlement?.source, 'payhere.sandbox.refund.settle');
+    const refundGatewayKey = createHmac('sha256', Buffer.from(config.AUTH_JWT_SECRET, 'hex')).update('payhere').digest('hex');
+    await deps.redis.del(`${config.AUTH_RATE_PREFIX}:reconciliation-gateway:${refundGatewayKey}`);
+    const payHereEvidence = await (await audited('payhere', completedPayHere.id)).json();
+    assert.deepEqual(payHereEvidence, {
+      executionId: completedPayHere.id, gateway: 'payhere', environment: 'sandbox', currency: 'LKR', amountMinor: 150001,
+      source: 'provider', providerStatus: 'confirmed', checks: verifiedChecks, passed: true,
+    });
+    payHereStatus = 'CHARGEBACKED';
+    assert.deepEqual(await (await audited('payhere', completedPayHere.id)).json(), { ...payHereEvidence, providerStatus: 'unconfirmed', passed: false });
+    payHereStatus = 'REFUNDED';
+    assert.equal(payHereSubmissions, 1);
+    await deps.redis.del(`${config.AUTH_RATE_PREFIX}:reconciliation-gateway:${refundGatewayKey}`);
     const payHereReceipt = await refundReceipt(completedPayHere.id);
     assert.deepEqual(payHereReceipt.snapshot, {
       version: 2, kind: 'receipt', issuedAt: completedPayHere.settlement!.postedAt!.toISOString(),
@@ -795,6 +827,10 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.equal(recoveredExecution.settlementId, recovery.journalId);
     assert.equal(recoveredExecution.updatedAt.toISOString(), recovery.createdAt);
     assert.equal(recoveredExecution.settlement?.reference, 'recovery:' + uncertain.id);
+    await resetPayHereLimit();
+    assert.deepEqual(await (await audited('payhere', uncertain.id)).json(), {
+      ...payHereEvidence, executionId: uncertain.id, source: 'audited_recovery',
+    });
     const recoveredReceipt = await refundReceipt(uncertain.id);
     assert.equal(recoveredReceipt.sourceId, recovery.journalId);
     // Rebuild a synthetic receipt using the routine shared by the trigger and historical backfill.

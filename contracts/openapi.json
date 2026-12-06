@@ -60810,6 +60810,139 @@
         ]
       }
     },
+    "/api/v1/admin/refund-executions/{gateway}/{id}/audit": {
+      "get": {
+        "operationId": "RefundAuditController_audit",
+        "parameters": [
+          {
+            "name": "gateway",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "enum": [
+                "stripe",
+                "payhere"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "executionId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "gateway": {
+                      "type": "string",
+                      "enum": [
+                        "stripe",
+                        "payhere"
+                      ]
+                    },
+                    "environment": {
+                      "type": "string",
+                      "enum": [
+                        "sandbox"
+                      ]
+                    },
+                    "currency": {
+                      "type": "string",
+                      "enum": [
+                        "LKR"
+                      ]
+                    },
+                    "amountMinor": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "exclusiveMinimum": true,
+                      "maximum": 9007199254740991
+                    },
+                    "source": {
+                      "nullable": true,
+                      "type": "string",
+                      "enum": [
+                        "provider",
+                        "audited_recovery"
+                      ]
+                    },
+                    "providerStatus": {
+                      "type": "string",
+                      "enum": [
+                        "confirmed",
+                        "unconfirmed",
+                        "unavailable",
+                        "not_checked",
+                        "changed"
+                      ]
+                    },
+                    "passed": {
+                      "type": "boolean"
+                    },
+                    "checks": {
+                      "type": "object",
+                      "properties": {
+                        "approvedRefund": {
+                          "type": "boolean"
+                        },
+                        "originalReservation": {
+                          "type": "boolean"
+                        },
+                        "settlementPosted": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "approvedRefund",
+                        "originalReservation",
+                        "settlementPosted"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "executionId",
+                    "gateway",
+                    "environment",
+                    "currency",
+                    "amountMinor",
+                    "source",
+                    "providerStatus",
+                    "passed",
+                    "checks"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Sandbox refund audit"
+        ]
+      }
+    },
     "/api/v1/admin/arbitrations/{id}/stripe-fee": {
       "get": {
         "operationId": "StripeArbitrationFeesController_read",
