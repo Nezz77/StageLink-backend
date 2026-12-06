@@ -1,5 +1,9 @@
 import { z } from 'zod';
 
+export const geminiEmbeddingModel = 'gemini-embedding-2';
+export const embeddingModels = ['text-embedding-3-small', 'text-embedding-3-large', geminiEmbeddingModel] as const;
+export const embeddingProvider = (model: typeof embeddingModels[number]) => model === geminiEmbeddingModel ? 'gemini' : 'openai';
+
 const networkUrl = (protocols: string[]) => z.string().url().refine(value =>
   { try { return protocols.includes(new URL(value).protocol); } catch { return false; } }, 'Unsupported protocol');
 const optionalSetting = <T extends z.ZodType>(type: T) => z.preprocess(value => value === '' ? undefined : value, type.optional());
@@ -47,7 +51,7 @@ const schema = z.object({
   })),
   AI_INTERNAL_TOKEN: optionalSetting(z.string().regex(/^[a-f0-9]{64}$/)),
   AI_GENERATION_DAILY_LIMIT: z.coerce.number().int().min(1).max(500).default(20),
-  AI_EMBEDDING_MODEL: optionalSetting(z.enum(['text-embedding-3-small', 'text-embedding-3-large'])),
+  AI_EMBEDDING_MODEL: optionalSetting(z.enum(embeddingModels)),
   AI_EMBEDDING_DAILY_LIMIT: z.coerce.number().int().min(1).max(500).default(20),
   AI_SEMANTIC_RECOMMENDATIONS: z.enum(['true', 'false']).default('false'),
   AI_SEMANTIC_DAILY_LIMIT: z.coerce.number().int().min(1).max(500).default(20),
@@ -61,6 +65,7 @@ const schema = z.object({
   PAYHERE_SANDBOX_MERCHANT_ID: optionalSetting(z.string().regex(/^\d{1,30}$/)),
   PAYHERE_SANDBOX_MERCHANT_SECRET: optionalSetting(z.string().min(1).max(256)),
   PAYHERE_SANDBOX_REFUND_EXECUTION: z.enum(['true', 'false']).default('false'),
+ PAYHERE_SANDBOX_MANUAL_REFUND_RECONCILIATION: z.enum(['true', 'false']).default('false'),
   PAYHERE_SANDBOX_RETRIEVAL_APP_ID: optionalSetting(z.string().regex(/^[A-Za-z0-9_-]{1,128}$/)),
   PAYHERE_SANDBOX_RETRIEVAL_APP_SECRET: optionalSetting(z.string().regex(/^[A-Za-z0-9_-]{1,256}$/)),
   PAYHERE_SANDBOX_NOTIFY_URL: optionalSetting(z.url({ protocol: /^https$/ }).refine(value => {
@@ -96,6 +101,9 @@ const schema = z.object({
   }
   if (config.PAYHERE_SANDBOX_REFUND_EXECUTION === 'true' && !config.PAYHERE_SANDBOX_RETRIEVAL_APP_ID) {
     ctx.addIssue({ code: 'custom', path: ['PAYHERE_SANDBOX_REFUND_EXECUTION'], message: 'Configure the PayHere sandbox Merchant API settings.' });
+  }
+  if (config.PAYHERE_SANDBOX_MANUAL_REFUND_RECONCILIATION === 'true' && !config.PAYHERE_SANDBOX_RETRIEVAL_APP_ID) {
+    ctx.addIssue({ code: 'custom', path: ['PAYHERE_SANDBOX_MANUAL_REFUND_RECONCILIATION'], message: 'Configure the PayHere sandbox Merchant API settings.' });
   }
   const payHereSettings = [config.PAYHERE_SANDBOX_MERCHANT_ID, config.PAYHERE_SANDBOX_MERCHANT_SECRET, config.PAYHERE_SANDBOX_NOTIFY_URL];
   if (payHereSettings.some(Boolean) && !payHereSettings.every(Boolean)) {

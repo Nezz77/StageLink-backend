@@ -7,7 +7,7 @@ import { PublicError } from '../auth/errors.js';
 import type { AuthService } from '../auth/service.js';
 import { parse, schema } from '../payments/orders.js';
 import { ProfileService } from '../profiles/service.js';
-import { draftOutput, promptKeys as keys, requestModelPreview, saveModelAttempts, type PromptKey } from './preview.js';
+import { draftOutput, previewModelEvidence, promptKeys as keys, requestModelPreview, saveModelAttempts, type PromptKey } from './preview.js';
 
 const text = z.string().trim().max(3000);
 const revision = z.number().int().positive().max(2_147_483_647);
@@ -28,7 +28,7 @@ const preview = z.object({
   generate: z.boolean().optional(),
 }).strict();
 const previewResult = z.discriminatedUnion('modelStatus', [
-  z.object({ resolved: z.string(), modelStatus: z.literal('succeeded'), output: draftOutput }),
+  z.object({ resolved: z.string(), modelStatus: z.literal('succeeded'), output: draftOutput, modelEvidence: previewModelEvidence }),
   z.object({ resolved: z.string(), modelStatus: z.enum(['unavailable', 'failed', 'refused']), output: z.null() }),
 ]);
 
@@ -186,11 +186,16 @@ export function makePromptController(auth: AuthService) {
       const result = await requestModelPreview(auth.config, { key, template: body, fields: input.fields });
       if (!result) return unavailable;
       const promptSource = input.body !== undefined ? 'inline' : row.draft !== null ? 'draft' : 'published';
-      await saveModelAttempts(db, result, {
+      const saved = await saveModelAttempts(db, result, {
         capability: 'preview-' + key, promptKey: key, promptSource,
         templateRevision: row.revision, promptVersion: promptSource === 'published' ? active.version : null,
       });
-      return { resolved, modelStatus: result.outcome, output: result.output };
+      return {
+        resolved, modelStatus: result.outcome, output: result.output,
+        ...(result.outcome === 'succeeded' && {
+          modelEvidence: { provider: result.provider, model: result.model, attempts: saved.count },
+        }),
+      };
     }
 
     @Post(':key/publish')

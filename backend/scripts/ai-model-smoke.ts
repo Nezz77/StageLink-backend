@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
-import { previewText } from '../api/src/ai/preview.js';
+import { previewModelEvidence, previewModelIdentity, previewText } from '../api/src/ai/preview.js';
 
 const httpsOrigin = z.url({ protocol: /^https$/ }).refine(raw => {
   const { origin } = new URL(raw);
@@ -9,6 +9,7 @@ const httpsOrigin = z.url({ protocol: /^https$/ }).refine(raw => {
 const settings = z.object({
   origin: httpsOrigin,
   webOrigin: httpsOrigin,
+  expectedModel: previewModelIdentity.strict().optional(),
   session: z.object({
     accessToken: z.string().max(2048).regex(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/),
     csrfToken: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
@@ -18,11 +19,8 @@ const health = z.object({
   configured: z.literal(true), status: z.literal('ready'),
   capabilities: z.array(z.string()).max(20).refine(values => values.includes('prompt-preview')),
 });
-const count = z.number().int().nonnegative();
-const usage = z.object({ period: z.literal('24h'), requests: count, succeeded: count })
-  .refine(value => value.succeeded <= value.requests);
 const preview = z.discriminatedUnion('modelStatus', [
-  z.object({ modelStatus: z.literal('succeeded'), output: previewText }),
+  z.object({ modelStatus: z.literal('succeeded'), output: previewText, modelEvidence: previewModelEvidence.optional() }),
   z.object({ modelStatus: z.enum(['unavailable', 'failed', 'refused']), output: z.null() }),
 ]);
 const syntheticPreview = {
@@ -30,12 +28,12 @@ const syntheticPreview = {
   fields: { artist_name: 'Fixture Jazz Ensemble', genres: 'instrumental jazz', event_type: 'a staging showcase' },
   generate: true,
 };
-const metricsPath = '/api/v1/admin/ai/metrics?period=24h&capability=preview-bio';
 type Config = z.output<typeof settings>;
 type Check = { check: string; passed: boolean; status?: number; modelStatus?: z.output<typeof preview>['modelStatus'] };
+type Report = { passed: boolean; checks: Check[]; modelEvidence?: z.output<typeof previewModelEvidence> };
 
 export async function runAiModelSmoke(config: Config, send = fetch) {
-  const report = { passed: false, checks: [] as Check[] };
+  const report: Report = { passed: false, checks: [] };
   const headers = { Authorization: 'Bearer ' + config.session.accessToken };
   async function request<T>(path: string, schema: z.ZodType<T>, body?: object) {
     let status: number | undefined;
@@ -62,33 +60,38 @@ export async function runAiModelSmoke(config: Config, send = fetch) {
   report.checks.push({ check: 'model_preview_ready', passed: ready.data !== null, status: ready.status });
   if (!ready.data) return report;
 
-  const before = await request(metricsPath, usage);
-  report.checks.push({ check: 'preview_usage_baseline', passed: before.data !== null, status: before.status });
-  if (!before.data) return report;
-
   const generated = await request('/api/v1/admin/ai/prompts/bio/preview', preview, syntheticPreview);
   const modelStatus = generated.data?.modelStatus;
   report.checks.push({ check: 'synthetic_preview', passed: modelStatus === 'succeeded', status: generated.status, modelStatus });
-  if (modelStatus !== 'succeeded') return report;
-
-  const after = await request(metricsPath, usage);
-  report.passed = after.data !== null && after.data.requests > before.data.requests && after.data.succeeded > before.data.succeeded;
-  report.checks.push({ check: 'preview_usage_recorded', passed: report.passed, status: after.status });
+  if (generated.data?.modelStatus !== 'succeeded') return report;
+  const evidence = generated.data.modelEvidence;
+  report.checks.push({ check: 'preview_usage_recorded', passed: evidence !== undefined, status: generated.status });
+  if (!evidence) return report;
+  report.modelEvidence = evidence;
+  const expected = config.expectedModel;
+  if (expected) {
+    const matched = evidence.attempts === 1 && evidence.provider === expected.provider && evidence.model === expected.model;
+    report.checks.push({ check: 'expected_model_without_fallback', passed: matched });
+  }
+  report.passed = report.checks.every(check => check.passed);
   return report;
 }
 
 if (import.meta.main) {
   async function main() {
     const session: unknown = process.stdin.isTTY ? null : JSON.parse(readFileSync(0, 'utf8'));
+    const provider = process.env.STAGELINK_SMOKE_MODEL_PROVIDER;
+    const model = process.env.STAGELINK_SMOKE_MODEL;
     const config = settings.parse({
       origin: process.env.STAGELINK_SMOKE_ORIGIN, webOrigin: process.env.STAGELINK_SMOKE_WEB_ORIGIN, session,
+      expectedModel: provider !== undefined || model !== undefined ? { provider, model } : undefined,
     });
     const report = await runAiModelSmoke(config);
     console.log(JSON.stringify(report, null, 2));
     if (!report.passed) process.exitCode = 1;
   }
   main().catch(() => {
-    console.error('Set the staging API and web HTTPS origins, then pipe the administrator access and CSRF tokens through protected stdin.');
+    console.error('Set the staging API and web HTTPS origins and, if pinning a model, both expected model settings. Pipe the administrator access and CSRF tokens through protected stdin.');
     process.exitCode = 1;
   });
 }

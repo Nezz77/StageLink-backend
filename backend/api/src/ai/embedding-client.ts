@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { Config } from '../../../shared/config.js';
+import { geminiEmbeddingModel, type Config } from '../../../shared/config.js';
 
 export const listingEmbeddingInput = 'published_gig_v1';
 export function isUnitEmbedding(vector: number[]) {
@@ -18,13 +18,13 @@ const observation = z.object({
 
 export type EmbeddingModel = NonNullable<Config['AI_EMBEDDING_MODEL']>;
 
-export async function requestEmbedding(config: Pick<Config, 'AI_SERVICE_ORIGIN' | 'AI_INTERNAL_TOKEN'>, model: EmbeddingModel, text: string) {
+export async function requestEmbedding(config: Pick<Config, 'AI_SERVICE_ORIGIN' | 'AI_INTERNAL_TOKEN'>, model: EmbeddingModel, text: string, kind: 'listing' | 'brief') {
   if (!config.AI_SERVICE_ORIGIN || !config.AI_INTERNAL_TOKEN) return null;
   try {
     const response = await fetch(new URL('/internal/embeddings', config.AI_SERVICE_ORIGIN), {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10_000),
       headers: { Authorization: 'Bearer ' + config.AI_INTERNAL_TOKEN, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, text }),
+      body: JSON.stringify({ model, text, ...(model === geminiEmbeddingModel ? { kind } : {}) }),
     });
     if (!response.ok) return null;
     const result = observation.safeParse(await response.json());
