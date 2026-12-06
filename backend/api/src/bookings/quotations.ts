@@ -115,6 +115,8 @@ export function makeQuotationsController(auth: AuthService) {
           data: { bookingId: booking.id, version, authorId: actorId, lines: input.lines, terms: input.terms, totalMinor },
         });
         const updated = await tx.booking.update({ where: { id: booking.id }, data: { revision: { increment: 1 } } });
+        const recipientId = actorId === booking.providerId ? booking.customerId : booking.providerId;
+        await notifyUsers(tx, [recipientId], 'quotation', booking.id, created.id);
         return { quotation: presentQuote(created, version, updated, now), bookingRevision: updated.revision, agreement: null };
       });
     }
@@ -190,6 +192,8 @@ export function makeQuotationsController(auth: AuthService) {
             totalMinor: latest.totalMinor, advanceMinor: Math.round(latest.totalMinor / 2), depositMinor,
             startsAt: booking.startsAt.toISOString(), endsAt: booking.endsAt.toISOString(),
           }, auth.config.BOOKING_DOCUMENT_ISSUER);
+        } else {
+          await notifyUsers(tx, [latest.authorId], 'quotation', booking.id, quotationId + ':declined');
         }
         return { quotation: presentQuote(decided, latest.version, updated, now), bookingRevision: updated.revision, agreement: evidence };
       });

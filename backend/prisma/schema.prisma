@@ -2016,6 +2016,8 @@ enum NotificationKind {
   completion
   arbitration
   support
+  booking_request
+  quotation
 }
 
 model Notification {

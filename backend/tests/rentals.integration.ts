@@ -10,6 +10,8 @@ import { resources } from '../shared/resources.js';
 import { MediaStore, derivativeKey, originalKey } from '../shared/media-store.js';
 import { documentKey, processBookingDocuments } from '../shared/booking-documents.js';
 import { processMediaBatch } from '../shared/media-processing.js';
+import { NOTIFICATION_TOPIC } from '../shared/notifications.js';
+import { consume } from '../shared/outbox.js';
 import { serverClock } from './fixtures/server-clock.js';
 
 const merchantId = '1210000';
@@ -419,6 +421,7 @@ test('renter owns revisions and public browse only shows approved published equi
     const proposed = await serverClock(fastClock, () => call(quotations, offer, renter));
     assert.equal(proposed.status, 200);
     assert.equal(proposed.data.quotation.totalMinor, 400000);
+    assert.equal((await call(quotations, offer, renter)).status, 409);
     await serverClock(fastClock, async () => {
       const history = await call(quotations, undefined, winnerCustomer);
       assert.equal(history.status, 200);
@@ -431,12 +434,62 @@ test('renter owns revisions and public browse only shows approved published equi
     assert.equal((await call(firstDecision, { revision: 4, decision: 'accepted' }, winnerCustomer)).status, 409);
     const counterDecision = 'quotations/' + countered.data.quotation.id + '/decisions';
     assert.equal((await call(counterDecision, { revision: 4, decision: 'accepted' }, other)).status, 404);
+    const decline = { revision: countered.data.bookingRevision, decision: 'declined' };
+    const declined = await call(counterDecision, decline, renter);
+    assert.equal(declined.status, 200);
+    assert.equal(declined.data.quotation.status, 'declined');
+    assert.equal((await call(counterDecision, decline, renter)).status, 409);
+    const replacement = await call(quotations, {
+      ...offer, revision: declined.data.bookingRevision, lines: countered.data.quotation.lines,
+    }, winnerCustomer);
+    assert.equal(replacement.status, 200);
+    const replacementPath = 'quotations/' + replacement.data.quotation.id + '/decisions';
+    const acceptReplacement = { revision: replacement.data.bookingRevision, decision: 'accepted' };
     const acceptances = await serverClock(fastClock, () => Promise.all([
-      call(counterDecision, { revision: 4, decision: 'accepted' }, renter),
-      call(counterDecision, { revision: 4, decision: 'accepted' }, renter),
+      call(replacementPath, acceptReplacement, renter),
+      call(replacementPath, acceptReplacement, renter),
     ]));
     assert.deepEqual(acceptances.map(item => item.status).sort(), [200, 409]);
     const agreed = acceptances.find(item => item.status === 200)!.data;
+
+    const expectedNotifications = [
+      { kind: 'booking_request', recipient: renter.user.id, sourceId: booked.data.id, eventKey: booked.data.id },
+      { kind: 'booking_request', recipient: renter.user.id, sourceId: winner.id, eventKey: winner.id },
+      { kind: 'provider_decision', recipient: winnerCustomer.user.id, sourceId: winner.id, eventKey: winner.id },
+      { kind: 'quotation', recipient: winnerCustomer.user.id, sourceId: winner.id, eventKey: proposed.data.quotation.id },
+      { kind: 'quotation', recipient: renter.user.id, sourceId: winner.id, eventKey: countered.data.quotation.id },
+      { kind: 'quotation', recipient: winnerCustomer.user.id, sourceId: winner.id, eventKey: countered.data.quotation.id + ':declined' },
+      { kind: 'quotation', recipient: renter.user.id, sourceId: winner.id, eventKey: replacement.data.quotation.id },
+      { kind: 'agreement', recipient: winnerCustomer.user.id, sourceId: winner.id, eventKey: agreed.agreement.id },
+    ];
+    const events = await deps.db.outboxEvent.findMany({
+      where: {
+        topic: NOTIFICATION_TOPIC,
+        OR: [booked.data.id, winner.id].map(id => ({ payload: { path: ['sourceId'], equals: id } })),
+      },
+    });
+    assert.equal(events.length, expectedNotifications.length, 'Retries and rejected commands do not enqueue extra notifications');
+    for (const { recipient, ...expected } of expectedNotifications) {
+      const event = events.find(({ payload }) => {
+        const data = payload as { kind: string; eventKey: string };
+        return data.kind === expected.kind && data.eventKey === expected.eventKey;
+      });
+      assert.ok(event, 'Missing booking notification for ' + expected.kind);
+      assert.deepEqual(event.payload, { ...expected, recipients: [recipient] });
+      assert.deepEqual(await consume(deps.db, event.id), [recipient]);
+      assert.deepEqual(await consume(deps.db, event.id), []);
+    }
+    for (const actor of [winnerCustomer, renter, other]) {
+      const expected = expectedNotifications.filter(notification => notification.recipient === actor.user.id)
+        .map(({ kind, sourceId }) => kind + ':' + sourceId).sort();
+      const inbox = await call('me/notifications?filter=unread', undefined, actor);
+      assert.equal(inbox.status, 200);
+      assert.equal(inbox.data.unread, expected.length);
+      assert.deepEqual(inbox.data.items.map(({ kind, sourceId }: { kind: string; sourceId: string }) =>
+        kind + ':' + sourceId).sort(), expected);
+      assert.doesNotMatch(JSON.stringify(inbox.data), /Two units for the agreed dates|Equipment hire/);
+    }
+
     const agreement = await call('bookings/' + winner.id + '/agreement', undefined, winnerCustomer);
     assert.equal(agreement.data.id, agreed.agreement.id);
     const artifactPath = 'agreements/' + agreement.data.id + '/artifact';
@@ -790,7 +843,7 @@ test('renter owns revisions and public browse only shows approved published equi
     assert.equal((await sharp(Buffer.from(await preview.arrayBuffer())).metadata()).width, 32);
     assert.equal((await call(assetPath + '/remove', {}, winnerCustomer)).status, 409);
     const versions = await call(quotations, undefined, renter);
-    assert.deepEqual(versions.data.items.map((item: { status: string }) => item.status), ['accepted', 'superseded']);
+    assert.deepEqual(versions.data.items.map((item: { status: string }) => item.status), ['accepted', 'declined', 'superseded']);
     await deps.db.booking.update({
       where: { id: winner.id },
       data: {
@@ -861,7 +914,7 @@ test('renter owns revisions and public browse only shows approved published equi
       const bookings = await deps.db.booking.findMany({ where: { customerId: { in: ids } }, select: { id: true } });
       if (bookings.length) {
         await deps.db.outboxEvent.deleteMany({
-          where: { topic: 'notification.create.v1', OR: bookings.map(({ id }) => ({ payload: { path: ['sourceId'], equals: id } })) },
+          where: { topic: NOTIFICATION_TOPIC, OR: bookings.map(({ id }) => ({ payload: { path: ['sourceId'], equals: id } })) },
         });
       }
       await deps.db.booking.deleteMany({ where: { customerId: { in: ids } } });
