@@ -259,7 +259,7 @@ With `MANUAL_SANDBOX_PAYOUT_RECONCILIATION=true`, the existing damage-claim and 
 
 Use the same `manual-sandbox-settlement` record, review and reversal endpoints for the returned payout ID. The reservation retains the approved destination revision, provider net and platform fee. A second administrator's confirmation posts the provider and any fee amounts once. The existing private statement records the damage claim or arbitration decision, and a reversal restores the original sandbox reserve. A PayHere settlement to the merchant and a StageLink payout to the provider are separate transactions. [PayHere merchant settlement](https://support.payhere.lk/general-questions).
 
-An arbitration with a platform fee and no provider payout needs its own fee settlement. Hosted transfer evidence, the authorized bank route and production fee reconciliation remain release requirements.
+For a PayHere-funded arbitration with a platform fee and zero provider payout, a verified administrator with a recent sign-in can post `{requestKey, expectedFeeMinor, reason}` to `/api/v1/admin/arbitrations/:id/manual-sandbox-fee`. The operator must be different from the administrator who decided the arbitration. The endpoint checks the original fee reservation and each captured payment and customer refund. It credits only sandbox platform revenue. Use `GET` on the same route for the audit record. A different administrator can post `{requestKey, reason}` to `/reversals` under that route to restore the original fee reserve. Hosted transfer evidence, the authorized bank route and production fee reconciliation remain release requirements.
 
 ### Repair a stale payout destination
 

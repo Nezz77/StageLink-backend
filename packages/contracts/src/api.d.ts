@@ -4053,6 +4053,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/arbitrations/{id}/manual-sandbox-fee": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ManualArbitrationFeesController_read"];
+        put?: never;
+        post: operations["ManualArbitrationFeesController_settle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/arbitrations/{id}/manual-sandbox-fee/reversals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ManualArbitrationFeesController_reverse"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -7701,6 +7733,8 @@ export interface operations {
                         payoutId: string | null;
                         /** @enum {string|null} */
                         stripeFeeState: "settled" | "review_required" | null;
+                        /** @enum {string|null} */
+                        manualSandboxFeeState: "settled" | "review_required" | null;
                         /** @enum {string|null} */
                         manualSandboxPayoutState: "awaiting_review" | "settled" | "review_required" | "reversed" | null;
                     };
@@ -23600,6 +23634,160 @@ export interface operations {
                             /** Format: date-time */
                             updatedAt: string;
                         } | null;
+                    };
+                };
+            };
+        };
+    };
+    ManualArbitrationFeesController_read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        settlement: {
+                            /** Format: uuid */
+                            arbitrationId: string;
+                            amountMinor: number;
+                            /** @enum {string} */
+                            currency: "LKR";
+                            /** @enum {string} */
+                            environment: "sandbox";
+                            /** Format: uuid */
+                            actorId: string;
+                            reason: string;
+                            /** Format: uuid */
+                            journalId: string;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: uuid */
+                            reversedBy: string | null;
+                            reversalReason: string | null;
+                            /** Format: uuid */
+                            reversalJournalId: string | null;
+                            /** Format: date-time */
+                            reversedAt: string | null;
+                            /** @enum {string} */
+                            state: "settled" | "review_required";
+                        } | null;
+                    };
+                };
+            };
+        };
+    };
+    ManualArbitrationFeesController_settle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    requestKey: string;
+                    reason: string;
+                    expectedFeeMinor: number;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        arbitrationId: string;
+                        amountMinor: number;
+                        /** @enum {string} */
+                        currency: "LKR";
+                        /** @enum {string} */
+                        environment: "sandbox";
+                        /** Format: uuid */
+                        actorId: string;
+                        reason: string;
+                        /** Format: uuid */
+                        journalId: string;
+                        /** Format: date-time */
+                        createdAt: string;
+                        /** Format: uuid */
+                        reversedBy: string | null;
+                        reversalReason: string | null;
+                        /** Format: uuid */
+                        reversalJournalId: string | null;
+                        /** Format: date-time */
+                        reversedAt: string | null;
+                        /** @enum {string} */
+                        state: "settled" | "review_required";
+                    };
+                };
+            };
+        };
+    };
+    ManualArbitrationFeesController_reverse: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    requestKey: string;
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        arbitrationId: string;
+                        amountMinor: number;
+                        /** @enum {string} */
+                        currency: "LKR";
+                        /** @enum {string} */
+                        environment: "sandbox";
+                        /** Format: uuid */
+                        actorId: string;
+                        reason: string;
+                        /** Format: uuid */
+                        journalId: string;
+                        /** Format: date-time */
+                        createdAt: string;
+                        /** Format: uuid */
+                        reversedBy: string | null;
+                        reversalReason: string | null;
+                        /** Format: uuid */
+                        reversalJournalId: string | null;
+                        /** Format: date-time */
+                        reversedAt: string | null;
+                        /** @enum {string} */
+                        state: "settled" | "review_required";
                     };
                 };
             };

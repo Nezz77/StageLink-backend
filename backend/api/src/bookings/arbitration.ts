@@ -8,6 +8,7 @@ import type { ArbitrationDecision, ArbitrationMode, Booking, Prisma } from '../.
 import { hasJournalSqlState, openAccount, postedBalance, postJournal } from '../../../shared/payments/journal.js';
 import { PublicError } from '../auth/errors.js';
 import type { AuthService } from '../auth/service.js';
+import { sandboxManualFeeState } from '../payments/manual-arbitration-fees.js';
 import { latestManualSandboxPayout, manualSandboxState, manualSandboxStatus } from '../payments/manual-sandbox-payouts.js';
 import { latestManualPayHereRefund, manualPayHereRefundState, manualPayHereRefundStatus } from '../payments/manual-payhere-refunds.js';
 import { parse, schema, uuid } from '../payments/orders.js';
@@ -42,6 +43,7 @@ const sourceView = z.object({
 const allocationDetails = allocation.extend({
   refundItems: z.array(sourceView), payoutId: uuid.nullable(), execution: z.enum(['awaiting_gateway', 'settled', 'review_required']),
   stripeFeeState: z.enum(['settled', 'review_required']).nullable(),
+  manualSandboxFeeState: sandboxManualFeeState.nullable(),
   manualSandboxPayoutState: manualSandboxStatus.nullable(),
 });
 const dispute = z.object({
@@ -342,6 +344,7 @@ export function makeArbitrationController(auth: AuthService) {
         where: { id: parse(uuid, id), ...(staff ? {} : { dispute: { booking: { OR: [{ customerId: userId }, { providerId: userId }] } } }) },
         include: {
           feeSettlement: { select: { reversalJournalId: true } },
+          manualFeeSettlement: { select: { reversalJournalId: true } },
           sources: { orderBy: { orderId: 'asc' }, include: {
             stripeExecution: { select: { status: true } }, payHereExecution: { select: { status: true } },
             manualPayHereRefunds: latestManualPayHereRefund,
@@ -364,16 +367,17 @@ export function makeArbitrationController(auth: AuthService) {
         source.stripeExecution?.status === 'succeeded' || source.payHereExecution?.status === 'succeeded' ||
         Boolean(source.manualPayHereRefunds[0]?.settlementId));
       const stripeFeeState = row.feeSettlement ? row.feeSettlement.reversalJournalId ? 'review_required' : 'settled' : null;
-      const providerSettled = row.payoutMinor === 0 && (row.feeMinor === 0 || stripeFeeState === 'settled') ||
+      const manualSandboxFeeState = row.manualFeeSettlement ? row.manualFeeSettlement.reversalJournalId ? 'review_required' : 'settled' : null;
+      const providerSettled = row.payoutMinor === 0 && (row.feeMinor === 0 || stripeFeeState === 'settled' || manualSandboxFeeState === 'settled') ||
         transfer?.status === 'transferred' && transfer.reversedMinor === 0 && bankSettled ||
         manualSandboxPayoutState === 'settled';
       const needsReview = row.sources.some(source => source.stripeExecution?.status === 'failed' || source.payHereExecution?.status === 'failed' ||
         source.manualPayHereRefunds[0]?.decision === 'flagged') ||
         transfer?.status === 'rejected' || transfer?.status === 'review_required' ||
         Boolean(transfer?.bankSettlements.length && !bankSettled) || stripeFeeState === 'review_required' ||
-        manualSandboxPayoutState === 'review_required' || manualSandboxPayoutState === 'reversed';
+        manualSandboxPayoutState === 'review_required' || manualSandboxPayoutState === 'reversed' || manualSandboxFeeState === 'review_required';
       const execution = needsReview ? 'review_required' : refundsSettled && providerSettled ? 'settled' : 'awaiting_gateway';
-      return { ...presentDecision(row), execution, stripeFeeState, manualSandboxPayoutState, payoutId: row.payout?.id ?? null, refundItems: row.sources.map(source => ({
+      return { ...presentDecision(row), execution, stripeFeeState, manualSandboxFeeState, manualSandboxPayoutState, payoutId: row.payout?.id ?? null, refundItems: row.sources.map(source => ({
         orderId: source.orderId, capturedMinor: source.capturedMinor, refundMinor: source.refundMinor,
         stripeRefundState: source.stripeExecution?.status ?? null,
         payHereRefundState: source.payHereExecution?.status ?? null,
