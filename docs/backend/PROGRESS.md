@@ -87,6 +87,10 @@ The protected Vercel preview was redeployed after updating its Mac HTTPS upstrea
 - The temporary HTTPS address later stopped resolving. The Mac API remained ready. The browser evidence above records the earlier successful deployment; connecting a fixed HTTPS address is pending.
 - The P17 hosted check still needs delivery evidence from a controlled inbox and handset, plus member SMS enrollment and history in the connected Vercel preview. [Completion criteria](StageLink-Completion-Backlog.md#evidence-required-for-the-nine-open-backend-checks).
 
+### 6 December booking and campaign email delivery
+
+An isolated Mac run exercised the booking reminder and promotional email worker routines with PostgreSQL and Mailpit over SMTP. The test member received one 24-hour reminder, one 2-hour reminder and one scheduled campaign. The message IDs matched the accepted records in the administrator API, repeated scans produced no duplicates, and the artist who opted out received zero messages. The campaign's delivered one-click header revoked the member's promotional consent. The test removed its messages and records. P17 still needs an external inbox with relay signing, confirmed SMS provider delivery to a controlled handset and the hosted member checks.
+
 ## 4 December administrator analytics
 
 The connected administrator report uses booking events and posted sandbox journals for UTC date ranges. Local tests confirmed three agreed bookings, LKR 2,000 in captured service payments, restricted access, and unavailable live financial totals. The browser checked an empty date range, the live mode, and CSV export. The 30 exported daily rows reconciled with the API totals. The 228 frontend tests and the connected build passed. [Frontend #42](https://github.com/Nezz77/StageLink/pull/42).
