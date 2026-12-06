@@ -1,12 +1,12 @@
 # StageLink completion backlog
 
-Updated 5 December 2026. Scope comes from the final proposal, sections 4, 5 and 7, and the [interim report](https://chatgpt.com/library?file_id=libfile_52b19e94cb7c8191abf03766b2de8ca8&account_id=personal), sections 5.11, 6.4–6.8 and 7.6.
+Updated 6 December 2026. Scope comes from the final proposal, sections 4, 5 and 7, and the [interim report](https://chatgpt.com/library?file_id=libfile_52b19e94cb7c8191abf03766b2de8ca8&account_id=personal), sections 5.11, 6.4–6.8 and 7.6.
 
 ## Completed backend work
 
 **118 of 127 backend build checklist items are complete (92.9%).** The count uses the checkboxes in [Backend build order](#backend-build-order), excluding four frontend-only entries. Each item counts once. Hosted and release gates retain their own acceptance criteria.
 
-The `main` build at `195ab4c` passed Node unit and integration tests, Python tests, the PostgreSQL restore drill, contract regeneration, and both container builds. [GitHub run 47278917640](https://github.com/Nezz77/StageLink-backend/actions/runs/47278917640) · [Build history](PROGRESS.md)
+The Mac release candidate `0e0667b` passed 111 unit and 51 integration tests. Its GitHub checks passed the PostgreSQL restore drill, contract regeneration, the Python suite, and both container builds. [GitHub run 47608738692](https://github.com/Nezz77/StageLink-backend/actions/runs/47608738692) · [Build history](PROGRESS.md).
 
 Full PayHere sandbox arbitration refunds and audited recovery are on `main`. Recovery covers uncertain full card refunds for cancellations, rental deposits and arbitration. It checks fresh payment evidence, settles the original reservation once, and records the administrator and journal. Hosted verification and partial PayHere refunds remain open.
 
@@ -45,7 +45,7 @@ The Mac-hosted API and worker pass readiness. The protected Vercel preview used 
 | P17 SMTP and SMS | Confirmed delivery to a controlled inbox and handset, along with hosted member enrollment, replacement, consent, opt-out and history checks. Verify administrator reminder and campaign outcomes against provider delivery status. |
 | P18 production release | Live financial totals that reconcile with the supported settlement workflows, plus signed-off security, accessibility, backup restore and rollback checks for the release candidate. |
 
-### Provider requirements checked on 5 December
+### Provider requirements checked on 6 December
 
 - The Mac has a private Mailpit inbox. Stripe test credentials, PayHere checkout and retrieval credentials, Text.lk sender credentials and live model keys are absent from the running preview.
 - PayHere Sandbox simulates card payments. Checkout requires its own sandbox merchant configuration, and retrieved payment and refund evidence must belong to the same sandbox merchant. [PayHere Sandbox](https://support.payhere.lk/sandbox-and-testing).
@@ -185,7 +185,7 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] P18 PostgreSQL test backup and restore drill compares data, sequences, constraints, indexes, triggers and routines in CI.
 - [x] P18 Dependency patches for Node and FastAPI runtime packages are merged and covered by the current test and container builds. [PR #43](https://github.com/Nezz77/StageLink-backend/pull/43).
 - [x] P18 Worker scans and queued outbox jobs defer processing while the database has an incompatible or unfinished migration.
-- [ ] P18 Live financial totals for supported workflows and release verification for security, accessibility, backup and rollback. PostgreSQL restore and API and worker readiness passed on the Mac preview. The isolated migration rollback, two-replica catalog load and last-unit contention checks also passed. Local browser testing found two account-dialog focus issues. [Preview checks](HOSTING.md#1-december-2026-preview-checks) · [Local recovery](README.md#local-recovery-rehearsal) · [Local load check](README.md#local-catalog-load-and-booking-contention) · [Keyboard and reflow checks](PROGRESS.md#5-december-local-keyboard-and-reflow-verification).
+- [ ] P18 Live financial totals for supported workflows and release verification for security, accessibility, backup and rollback. PostgreSQL restore and API and worker readiness passed on the Mac preview. The isolated migration rollback, two-replica catalog load and last-unit contention checks also passed. Chromium verified the local sign-in, recovery and support focus fixes with the preview backend. [Preview checks](HOSTING.md#1-december-2026-preview-checks) · [Local recovery](README.md#local-recovery-rehearsal) · [Local load check](README.md#local-catalog-load-and-booking-contention) · [Keyboard and release evidence](PROGRESS.md#6-december-keyboard-fixes-and-preview-release-evidence).
 - [x] P18 API and worker readiness use the build's migration version and reject unfinished migrations or a different database version.
 - [x] P18 Deployment and rollback readiness check verifies both services against the expected build and exercises the live endpoints in integration tests.
 

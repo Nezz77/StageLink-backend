@@ -1,12 +1,18 @@
 # StageLink backend checkpoint
 
-Updated 5 December 2026 against `main` and the pull requests below. The [completion backlog](StageLink-Completion-Backlog.md) tracks **118 of 127 backend checklist items complete (92.9%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+Updated 6 December 2026 against `main` and the pull requests below. The [completion backlog](StageLink-Completion-Backlog.md) tracks **118 of 127 backend checklist items complete (92.9%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+
+## 6 December keyboard fixes and preview release evidence
+
+Chromium tested frontend `c166af2` with an isolated copy of Mac backend `0e0667b`. Both sign-in buttons opened the dialog and regained focus when it closed. Tab and Shift+Tab wrapped inside recovery. Closing recovery restored focus to its link in sign-in. Submitting a support case moved focus to the selected case and announced success. The support view fit at 320 CSS pixels without horizontal overflow. PostgreSQL confirmed one saved test case. The test services and records were removed. The frontend build and 242 tests passed, and Vercel built a protected preview for the fix. [Frontend PR #55](https://github.com/Nezz77/StageLink/pull/55) · [Vercel deployment](https://vercel.com/nezz77/stagelink/4GNzUJErsKu9AEeRz3trt2JxPujD).
+
+The running Mac release returned the expected API fingerprint over HTTPS. Anonymous access to financial analytics returned HTTP 401 with `Cache-Control: private, no-store`. A read-only database check found zero paid orders, zero posted journals, zero recorded Stripe test transfer journals and zero settled PayHere refund journals. P18 still requires reconciled live financial totals and the wider hosted accessibility and release checks. [Backend release PR #117](https://github.com/Nezz77/StageLink-backend/pull/117).
 
 ## 5 December local keyboard and reflow verification
 
 The local release candidate ran frontend `963aa76` against Mac backend image `c2d8bc2` with an isolated PostgreSQL database. Enter opened sign-in and focused the email field. Tab stayed inside the sign-in dialog and wrapped from the last control to the first. Escape closed the dialog. The customer then opened Help & disputes by keyboard, submitted a fictional case, and received a live status message. The saved case had a named history log and fit within a 320 CSS pixel viewport without document-level horizontal overflow. Sign-out returned to the public page after reload, and PostgreSQL confirmed one saved support case and revocation of the account’s only session. The disposable stack and its records were removed.
 
-Two dialog focus checks remain open. Closing sign-in left focus on the page body and requires focus restoration to the invoking button. In the recovery dialog, Shift+Tab from its initially focused close button moved focus outside the dialog. After support submission, focus was on the page body while the success message appeared in the live region. P18 still needs remediation, a broader hosted accessibility pass and reconciled live financial evidence. [W3C modal dialog keyboard behavior](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) · [W3C reflow guidance](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html).
+The 5 December run found lost focus after closing sign-in, reverse Tab escaping recovery, and focus returning to the page body after case submission. The [6 December checks](#6-december-keyboard-fixes-and-preview-release-evidence) record the fixes. [W3C modal dialog keyboard behavior](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) · [W3C reflow guidance](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html).
 
 ## 5 December access and recovery checks
 
