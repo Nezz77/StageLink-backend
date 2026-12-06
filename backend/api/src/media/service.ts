@@ -8,6 +8,7 @@ import {ProfileService} from '../profiles/service.js';
 import {PublicError,unauthorized} from '../auth/errors.js';
 import {MediaStore,originalKey,derivativeKey} from '../../../shared/media-store.js';
 import {databaseNow} from '../../../shared/database-clock.js';
+import {activeClaimReview} from '../bookings/inspection-state.js';
 import * as S from './schemas.js';
 const missing=()=>new PublicError(404,'NOT_FOUND','This media is not available.');
 const conflict=()=>new PublicError(409,'MEDIA_CONFLICT','This item changed or is in use. Refresh the library and try again.');
@@ -160,10 +161,16 @@ export class MediaService {
     await this.db.verificationDocument.count({where:{assetId:a.id,case:{status:'pending'}}})>0;
   }
   if(a.purpose==='inspection'){
-   return Boolean(await this.db.equipmentInspectionPhoto.findFirst({
+   const participant=await this.db.equipmentInspectionPhoto.findFirst({
     where:{assetId:a.id,report:{inspection:{booking:{OR:[{customerId:i.user.id},{providerId:i.user.id}]}}}},
     select:{assetId:true},
-   }));
+   });
+   if(participant)return true;
+   return i.session.activeRole==='admin'&&Boolean(i.user.emailVerifiedAt)&&
+    Boolean(await this.db.equipmentInspectionPhoto.findFirst({
+     where:{assetId:a.id,report:{phase:'return',decision:'acknowledged',damageClaims:{some:activeClaimReview(i.user.id)}}},
+     select:{assetId:true},
+    }));
   }
   if(a.purpose==='review'){
    return i.session.activeRole==='admin'&&await this.db.bookingReviewPhoto.count({where:{assetId:a.id}})>0;

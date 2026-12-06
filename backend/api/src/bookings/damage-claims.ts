@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { z } from 'zod';
@@ -9,9 +9,11 @@ import type { AuthService } from '../auth/service.js';
 import { latestManualPayHereRefund, manualPayHereRefundState, manualPayHereRefundStatus } from '../payments/manual-payhere-refunds.js';
 import { parse, schema, uuid } from '../payments/orders.js';
 import { ProfileService } from '../profiles/service.js';
-import { hasDiscrepancy } from './inspection-state.js';
+import { activeClaimReview, hasDiscrepancy } from './inspection-state.js';
+import { inspectionEvidenceSchema } from './inspections.js';
 import { agreementAmounts, lockBooking, maxMinor, paymentBlocked } from './lifecycle.js';
 import { member } from './requests.js';
+import { snapshot } from './selection.js';
 
 const timestamp = z.iso.datetime();
 const minor = z.number().int().min(0).max(maxMinor);
@@ -30,6 +32,13 @@ const view = z.object({
   status: z.enum(['awaiting_customer', 'awaiting_admin', 'reserved', 'resolved_zero_deposit']),
 });
 const queue = z.object({ items: z.array(view), nextCursor: uuid.nullable() });
+const reviewEvidence = z.object({
+  claimId: uuid, bookingId: uuid, bookingTitle: z.string(), reportRevision: z.number().int().positive(),
+  submittedAt: timestamp, acknowledgedAt: timestamp,
+  units: inspectionEvidenceSchema.shape.units.element.extend({ serial: z.string() }).array(),
+  accessories: z.array(z.object({ name: z.string(), present: z.boolean() })),
+  photoIds: inspectionEvidenceSchema.shape.photoIds, notes: inspectionEvidenceSchema.shape.notes,
+});
 const refundState = z.enum(['pending', 'uncertain', 'failed', 'succeeded']).nullable();
 const participantView = view.extend({ stripeRefundState: refundState, payHereRefundState: refundState, manualPayHereRefundState: manualPayHereRefundState.nullable() });
 const discrepancyEvidence = z.object({
@@ -195,13 +204,52 @@ export function makeDamageClaimsController(auth: AuthService) {
       const actor = await identity(req);
       const cursor = raw === undefined ? undefined : parse(uuid, raw);
       return db.$transaction(async tx => {
-        profiles.verified(await profiles.actor(tx, actor, undefined, true));
+        const current = await profiles.actor(tx, actor, undefined, true);
+        profiles.verified(current);
         const rows = await tx.damageClaim.findMany({
-          where: { respondedAt: { not: null }, resolvedAt: null, ...(cursor ? { id: { gt: cursor } } : {}) },
+          where: { ...activeClaimReview(current.user.id), ...(cursor ? { id: { gt: cursor } } : {}) },
           orderBy: { id: 'asc' }, take: 31,
         });
         const items = rows.slice(0, 30).map(present);
         return { items, nextCursor: rows.length > 30 ? items[29]!.id : null };
+      });
+    }
+
+    @Get('admin/damage-claims/:id/evidence')
+    @Header('Cache-Control', 'private, no-store')
+    @ApiParam({ name: 'id', format: 'uuid' })
+    @ApiOkResponse({ schema: schema(reviewEvidence) })
+    async evidence(@Req() req: Request, @Param('id') id: string) {
+      const actor = await identity(req);
+      const claimId = parse(uuid, id);
+      return db.$transaction(async tx => {
+        const current = await profiles.actor(tx, actor, undefined, true);
+        profiles.verified(current);
+        const claim = await tx.damageClaim.findFirst({
+          where: { id: claimId, ...activeClaimReview(current.user.id) },
+          include: {
+            booking: { select: { snapshot: true } },
+            report: { include: {
+              photos: { select: { assetId: true } },
+              inspection: { select: { accessories: true, units: { include: { unit: { select: { serial: true } } } } } },
+            } },
+          },
+        });
+        if (!claim || claim.report.phase !== 'return' || claim.report.decision !== 'acknowledged' || !claim.report.decidedAt) {
+          throw new PublicError(404, 'DAMAGE_EVIDENCE_UNAVAILABLE', 'This return evidence is unavailable for review.');
+        }
+        const report = claim.report;
+        const evidence = inspectionEvidenceSchema.parse(report.evidence);
+        const serials = new Map(report.inspection.units.map(unit => [unit.unitId, unit.unit.serial]));
+        const accessories = z.array(z.string()).parse(report.inspection.accessories);
+        const photos = new Set(report.photos.map(photo => photo.assetId));
+        return reviewEvidence.parse({
+          claimId, bookingId: claim.bookingId, bookingTitle: snapshot.parse(claim.booking.snapshot).title,
+          reportRevision: report.revision, submittedAt: report.submittedAt.toISOString(), acknowledgedAt: claim.report.decidedAt.toISOString(),
+          units: evidence.units.map(unit => ({ ...unit, serial: serials.get(unit.unitId) })),
+          accessories: accessories.map((name, index) => ({ name, present: evidence.accessories[index] })),
+          photoIds: evidence.photoIds.filter(id => photos.has(id)), notes: evidence.notes,
+        });
       });
     }
 
