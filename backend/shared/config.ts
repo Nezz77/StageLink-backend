@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import { bookingDocumentIssuer } from './booking-document-issuer.js';
 
+export const geminiEmbeddingModel = 'gemini-embedding-2';
+export const embeddingModels = ['text-embedding-3-small', 'text-embedding-3-large', geminiEmbeddingModel] as const;
+export const embeddingProvider = (model: typeof embeddingModels[number]) => model === geminiEmbeddingModel ? 'gemini' : 'openai';
+
 const networkUrl = (protocols: string[]) => z.string().url().refine(value =>
   { try { return protocols.includes(new URL(value).protocol); } catch { return false; } }, 'Unsupported protocol');
 const optionalSetting = <T extends z.ZodType>(type: T) => z.preprocess(value => value === '' ? undefined : value, type.optional());
@@ -55,7 +59,7 @@ const schema = z.object({
   })),
   AI_INTERNAL_TOKEN: optionalSetting(z.string().regex(/^[a-f0-9]{64}$/)),
   AI_GENERATION_DAILY_LIMIT: z.coerce.number().int().min(1).max(500).default(20),
-  AI_EMBEDDING_MODEL: optionalSetting(z.enum(['text-embedding-3-small', 'text-embedding-3-large'])),
+  AI_EMBEDDING_MODEL: optionalSetting(z.enum(embeddingModels)),
   AI_EMBEDDING_DAILY_LIMIT: z.coerce.number().int().min(1).max(500).default(20),
   AI_SEMANTIC_RECOMMENDATIONS: z.enum(['true', 'false']).default('false'),
   AI_SEMANTIC_DAILY_LIMIT: z.coerce.number().int().min(1).max(500).default(20),
