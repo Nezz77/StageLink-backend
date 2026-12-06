@@ -18599,6 +18599,12 @@ export interface operations {
                                 kind: "invoice";
                                 /** Format: date-time */
                                 issuedAt: string;
+                                issuer?: {
+                                    legalName: string;
+                                    registeredAddress: string;
+                                    registrationNumber?: string;
+                                    taxRegistration?: string;
+                                };
                                 totalMinor: number;
                                 advanceMinor: number;
                                 depositMinor: number;
@@ -18623,6 +18629,12 @@ export interface operations {
                                 version: 1;
                                 /** @enum {string} */
                                 disposition: "captured" | "review";
+                                issuer?: {
+                                    legalName: string;
+                                    registeredAddress: string;
+                                    registrationNumber?: string;
+                                    taxRegistration?: string;
+                                };
                             } | {
                                 /** @enum {string} */
                                 kind: "receipt";
@@ -18774,6 +18786,12 @@ export interface operations {
                             kind: "invoice";
                             /** Format: date-time */
                             issuedAt: string;
+                            issuer?: {
+                                legalName: string;
+                                registeredAddress: string;
+                                registrationNumber?: string;
+                                taxRegistration?: string;
+                            };
                             totalMinor: number;
                             advanceMinor: number;
                             depositMinor: number;
@@ -18798,6 +18816,12 @@ export interface operations {
                             version: 1;
                             /** @enum {string} */
                             disposition: "captured" | "review";
+                            issuer?: {
+                                legalName: string;
+                                registeredAddress: string;
+                                registrationNumber?: string;
+                                taxRegistration?: string;
+                            };
                         } | {
                             /** @enum {string} */
                             kind: "receipt";
@@ -18946,6 +18970,12 @@ export interface operations {
                             kind: "invoice";
                             /** Format: date-time */
                             issuedAt: string;
+                            issuer?: {
+                                legalName: string;
+                                registeredAddress: string;
+                                registrationNumber?: string;
+                                taxRegistration?: string;
+                            };
                             totalMinor: number;
                             advanceMinor: number;
                             depositMinor: number;
@@ -18970,6 +19000,12 @@ export interface operations {
                             version: 1;
                             /** @enum {string} */
                             disposition: "captured" | "review";
+                            issuer?: {
+                                legalName: string;
+                                registeredAddress: string;
+                                registrationNumber?: string;
+                                taxRegistration?: string;
+                            };
                         } | {
                             /** @enum {string} */
                             kind: "receipt";
