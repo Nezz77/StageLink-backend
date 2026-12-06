@@ -167,6 +167,36 @@ On a deployment with a known reverse-proxy chain, set `TRUSTED_PROXY_IPS` to the
 
 For the Mac tunnel and Vercel setup, verify the forwarding behavior at both services and Caddy before filling this setting. Changes to a proxy address require updating the list and recreating the API. [Express proxy configuration](https://expressjs.com/en/guide/behind-proxies/)
 
+### Keep a stable HTTPS address for the Mac preview
+
+Tailscale Funnel can give the free student preview a stable HTTPS hostname while the Mac and Docker are running. The tunnel uses a separate Compose project and relays requests to the Mac preview gateway by its Docker service name, `gateway`. This keeps the tunnel attached when a backend rollout replaces the gateway container. The gateway controls the exposed API routes and sends private, non-cacheable responses. [Tailscale Funnel](https://tailscale.com/docs/features/tailscale-funnel) · [Free plans](https://tailscale.com/docs/account/manage-plans/free-plans-discounts).
+
+Start the Mac preview gateway before running these commands from the backend repository root. When converting an earlier tunnel, stop the old Tailscale container that mounts `stagelink-preview-tailscale-state` before attaching the new one.
+
+```sh
+docker volume create stagelink-preview-tailscale-state
+docker compose -p stagelink-preview-funnel -f infra/compose.preview-funnel.yml up -d --wait
+docker compose -p stagelink-preview-funnel -f infra/compose.preview-funnel.yml exec tailscale tailscale status
+```
+
+For a new device, run the following command to get an account sign-in link. Complete the device sign-in on the free Tailscale network.
+
+```sh
+docker compose -p stagelink-preview-funnel -f infra/compose.preview-funnel.yml \
+  exec tailscale tailscale up --hostname=stagelink-preview --accept-dns=false
+```
+
+Enable HTTPS and Funnel for the device when prompted. Then publish the loopback relay.
+
+```sh
+docker compose -p stagelink-preview-funnel -f infra/compose.preview-funnel.yml \
+  exec tailscale tailscale funnel --bg http://127.0.0.1:8081
+```
+
+Verify `/api/v1/health/ready` on the printed HTTPS origin and compare its build fingerprint to the Mac. The root should return 404, and an anonymous financial analytics request should return 401 with `Cache-Control: private, no-store`. Save the origin as `STAGELINK_API_UPSTREAM` for the protected Vercel preview branch, redeploy that preview, and repeat the signed-in readiness and workflow checks. [Funnel command reference](https://tailscale.com/docs/reference/tailscale-cli/funnel).
+
+The `stagelink-preview-tailscale-state` volume stores the device identity. For a preview project with a different network, set `STAGELINK_PREVIEW_NETWORK` in the shell used to start the tunnel.
+
 ## Use an SMTP relay on the Mac preview
 
 The regular local Compose setup delivers email to Mailpit. To test delivery through an SMTP provider, append `backend/infra/compose.smtp-relay.yml` to the Compose file list in the Mac preview runbook. Add `SMTP_HOST`, `SMTP_FROM`, `SMTP_USER` and `SMTP_PASSWORD` to the preview environment file. Use a dedicated staging sender and recipient inboxes you control.
