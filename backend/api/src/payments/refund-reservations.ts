@@ -115,8 +115,15 @@ export async function findReservedFunds(
   tx: Prisma.TransactionClient, reservationId: string,
   fund: { purpose: Reserved['purpose']; source: string; scope: string; reference?: string }, amountMinor: number, originalAmountMinor = amountMinor,
 ): Promise<Reserved | null> {
+  const accountId = await refundReservationAccount(tx, reservationId, fund, originalAmountMinor);
+  return accountId && await postedBalance(tx, accountId) >= BigInt(amountMinor) ? { accountId, purpose: fund.purpose } : null;
+}
+
+export async function refundReservationAccount(
+  tx: Prisma.TransactionClient, reservationId: string,
+  fund: { purpose: Reserved['purpose']; source: string; scope: string; reference?: string }, originalAmountMinor: number,
+) {
   const { purpose, source, scope, reference } = fund;
-  const amount = BigInt(amountMinor);
   const posting = await tx.journalEntry.findFirst({
     where: {
       transactionId: reservationId, amountMinor: BigInt(originalAmountMinor),
@@ -125,8 +132,7 @@ export async function findReservedFunds(
     },
     select: { accountId: true },
   });
-  if (!posting || await postedBalance(tx, posting.accountId) < amount) return null;
-  return { accountId: posting.accountId, purpose };
+  return posting?.accountId ?? null;
 }
 
 export function requireRecentIndependentAdmin(actor: Identity, booking: { customerId: string; providerId: string }, now = Date.now()) {
