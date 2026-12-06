@@ -6,14 +6,13 @@ import { test } from 'node:test';
 import { SignJWT } from 'jose';
 import { createApp } from '../api/src/app.js';
 import { csrfFor } from '../api/src/auth/security.js';
-import { listingEmbeddingInput } from '../api/src/ai/embedding-client.js';
+import { listingEmbeddingInput, type EmbeddingModel } from '../api/src/ai/embedding-client.js';
 import { captureRecommendationEvaluation } from '../scripts/capture-recommendation-evaluation.js';
-import { readConfig } from '../shared/config.js';
+import { embeddingProvider, geminiEmbeddingModel, readConfig } from '../shared/config.js';
 import { databaseNow } from '../shared/database-clock.js';
 import { resources } from '../shared/resources.js';
 import { serverClock } from './fixtures/server-clock.js';
 
-const model = 'text-embedding-3-small';
 const capability = 'semantic-recommendation';
 const query = [1, ...Array<number>(255).fill(0)];
 const offTopic = [0, 1, ...Array<number>(254).fill(0)];
@@ -26,7 +25,9 @@ function responseGate() {
   return { started, notifyStarted, proceed, release };
 }
 
-test('semantic recommendations preserve eligibility, consent, provenance, and weighted fallback', async () => {
+async function semanticRecommendationIntegration(model: EmbeddingModel) {
+  const gemini = model === geminiEmbeddingModel;
+  const optIn = { useSemantic: true, ...(gemini ? { semanticProvider: 'gemini' } : {}) };
   const config = readConfig({
     ...process.env, AUTH_RATE_PREFIX: 'recommendation-test-' + randomUUID(),
     WEB_ORIGIN: 'https://web.stagelink.test',
@@ -119,6 +120,12 @@ test('semantic recommendations preserve eligibility, consent, provenance, and we
     const relevant = await listing(800, query);
     const cheap = await listing(200, offTopic);
     const stale = await listing(400, query, 2);
+    if (gemini) {
+      await deps.db.listingEmbedding.create({ data: {
+        gigId: stale.id, gigVersion: 2, model: 'text-embedding-3-small', inputVersion: listingEmbeddingInput,
+        state: 'ready', vector: query, attemptId: randomUUID(), startedAt: new Date(), indexedAt: new Date(),
+      } });
+    }
     const paused = await listing(50, query);
     const expensive = await listing(1100, query);
     const blocked = await listing(100, query);
@@ -164,7 +171,14 @@ test('semantic recommendations preserve eligibility, consent, provenance, and we
     assert.deepEqual(baseline.data.items.map((item: { gigId: string }) => item.gigId), [paused.id, cheap.id, stale.id]);
     assert.equal(calls.length, 0);
 
-    const optedIn = { ...command(), useSemantic: true };
+    if (gemini) {
+      const missing = await request(owner, path, { ...command(), useSemantic: true });
+      assert.equal(missing.data.code, 'SEMANTIC_PROVIDER_CONFIRMATION_REQUIRED');
+      const wrong = await request(owner, path, { ...command(), useSemantic: true, semanticProvider: 'openai' });
+      assert.equal(wrong.data.code, 'SEMANTIC_PROVIDER_CONFIRMATION_REQUIRED');
+      assert.equal(calls.length, 0);
+    }
+    const optedIn = { ...command(), ...optIn };
     assert.equal((await request(other, path, optedIn)).status, 404);
     const hybrid = await serverClock(120_000, async () => {
       const running = request(owner, path, optedIn);
@@ -178,7 +192,7 @@ test('semantic recommendations preserve eligibility, consent, provenance, and we
         assert.ok(remaining > 0 && remaining <= 30_000);
         assert.equal((await request(owner, 'recommendations/' + pending.id)).data.code, 'RECOMMENDATION_PROCESSING');
         assert.equal((await request(owner, path, optedIn)).data.code, 'RECOMMENDATION_PROCESSING');
-        assert.equal((await request(owner, path, { ...optedIn, useSemantic: false })).data.code, 'REQUEST_KEY_REUSED');
+        assert.equal((await request(owner, path, { ...optedIn, useSemantic: false, semanticProvider: undefined })).data.code, 'REQUEST_KEY_REUSED');
         await deps.db.artistGig.update({ where: { id: paused.id }, data: { status: 'paused' } });
       } finally {
         first.release();
@@ -192,7 +206,7 @@ test('semantic recommendations preserve eligibility, consent, provenance, and we
     assert.deepEqual(hybrid.data.semantic, {
       model, listingInputVersion: listingEmbeddingInput, briefInputVersion: 'brief_title_description_v1', semanticWeight: 30,
     });
-    assert.deepEqual(calls, [{ model, text: brief.title + '\n\n' + brief.description }]);
+    assert.deepEqual(calls, [{ model, text: brief.title + '\n\n' + brief.description, ...(gemini ? { kind: 'brief' } : {}) }]);
     assert.deepEqual(await request(owner, path, optedIn), hybrid);
     assert.deepEqual(await request(owner, 'recommendations/' + hybrid.data.id), hybrid);
     assert.equal((await request(other, 'recommendations/' + hybrid.data.id)).status, 404);
@@ -223,13 +237,13 @@ test('semantic recommendations preserve eligibility, consent, provenance, and we
     assert.ok(!proof.candidates.some(candidate => [paused.id, expensive.id, ...calendarExcluded].includes(candidate.gigId)));
     assert.ok(!JSON.stringify(stored).includes(brief.description));
 
-    const failed = await request(owner, path, { ...command(), useSemantic: true });
+    const failed = await request(owner, path, { ...command(), ...optIn });
     assert.equal(failed.status, 200);
     assert.equal(failed.data.method, 'weighted_catalog_v1');
     assert.equal(failed.data.items[0].gigId, cheap.id);
     assert.equal('semantic' in failed.data, false);
 
-    const lateCommand = { ...command(), useSemantic: true };
+    const lateCommand = { ...command(), ...optIn };
     await serverClock(-120_000, async () => {
       const running = request(owner, path, lateCommand);
       await Promise.race([late.started, running.then(result => assert.fail(JSON.stringify(result)))]);
@@ -256,17 +270,18 @@ test('semantic recommendations preserve eligibility, consent, provenance, and we
       }
     });
 
-    assert.equal((await request(owner, path, { ...command(), useSemantic: true })).data.method, 'weighted_catalog_v1');
+    assert.equal((await request(owner, path, { ...command(), ...optIn })).data.method, 'weighted_catalog_v1');
     assert.equal(calls.length, 3);
 
     await deps.db.artistGig.update({ where: { id: relevant.id }, data: { status: 'paused' } });
-    const noCoverage = await request(owner, path, { ...command(), useSemantic: true });
+    const noCoverage = await request(owner, path, { ...command(), ...optIn });
     assert.equal(noCoverage.data.method, 'weighted_catalog_v1');
     assert.equal(calls.length, 3);
 
     const usage = await deps.db.aiModelCall.findMany({ where: { model, capability, createdAt: { gte: since } } });
     assert.deepEqual(usage.map(item => item.outcome).sort(), ['failed', 'succeeded', 'succeeded']);
     assert.ok(usage.every(item => item.inputTokens === 8));
+    assert.ok(usage.every(item => item.provider === embeddingProvider(model)));
     const finishedAt = await databaseNow(deps.db);
     assert.ok(usage.every(item => item.createdAt <= finishedAt));
 
@@ -355,4 +370,9 @@ test('semantic recommendations preserve eligibility, consent, provenance, and we
       await new Promise<void>((resolve, reject) => service.close(error => error ? reject(error) : resolve()));
     }
   }
-});
+}
+
+test('OpenAI recommendations preserve eligibility, consent, provenance, and weighted fallback', () =>
+  semanticRecommendationIntegration('text-embedding-3-small'));
+test('Gemini recommendations require provider consent and matching-version vectors', () =>
+  semanticRecommendationIntegration(geminiEmbeddingModel));
