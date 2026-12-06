@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
+import { embeddingProvider } from '../shared/config.js';
 import {
   caseKey, evaluateRecommendations, evaluateWeightedRecommendations, evaluationModel, judgments, recommendationRun,
 } from './evaluate-recommendations.js';
@@ -46,6 +47,7 @@ const settings = z.object({
 
 export async function captureRecommendationEvaluation(raw: unknown, send = fetch) {
   const config = settings.parse(raw);
+  const semanticProvider = 'expectedModel' in config.plan ? embeddingProvider(config.plan.expectedModel) : undefined;
   const authorization = { Authorization: 'Bearer ' + config.session.accessToken };
   const commandHeaders = {
     ...authorization, 'Content-Type': 'application/json',
@@ -84,7 +86,7 @@ export async function captureRecommendationEvaluation(raw: unknown, send = fetch
         stage = 'create_semantic';
         hybrid = await request(path, {
           method: 'POST', headers: commandHeaders,
-          body: JSON.stringify({ ...command, requestKey: item.semanticRequestKey, useSemantic: true }),
+          body: JSON.stringify({ ...command, requestKey: item.semanticRequestKey, useSemantic: true, semanticProvider }),
         });
       }
       stage = 'read_weighted';

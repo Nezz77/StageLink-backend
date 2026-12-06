@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from app.embeddings import MODELS, EmbeddingRequest, EmbeddingResult, generate_embedding
+from app.embeddings import GEMINI_MODEL, MODELS, EmbeddingRequest, EmbeddingResult, generate_embedding
 from app.preview import GEMINI_MODEL_ID, MODEL_ID, PreviewRequest, PreviewResult, Provider, ProviderName, generate_preview
 
 
@@ -48,9 +48,12 @@ class Settings(BaseSettings):
     def embeddings_enabled(self) -> bool:
         return (
             self.embedding_model in MODELS
-            and bool(self.openai_api_key.get_secret_value().strip())
+            and bool(self.embedding_key().get_secret_value().strip())
             and bool(fullmatch(r"[a-f0-9]{64}", self.internal_token.get_secret_value()))
         )
+
+    def embedding_key(self) -> SecretStr:
+        return self.gemini_api_key if self.embedding_model == GEMINI_MODEL else self.openai_api_key
 
     def capabilities(self) -> list[str]:
         features = []
@@ -148,4 +151,6 @@ async def listing_embedding(request: Request, body: EmbeddingRequest):
     require_internal_authorization(request, settings)
     if body.model != settings.embedding_model:
         raise HTTPException(status_code=409, detail="Embedding model does not match the service configuration")
-    return await generate_embedding(request.app.state.model_client, body, settings.openai_api_key)
+    if body.model == GEMINI_MODEL and body.kind is None:
+        raise HTTPException(status_code=422, detail="Gemini embeddings require a listing or brief input kind")
+    return await generate_embedding(request.app.state.model_client, body, settings.embedding_key())

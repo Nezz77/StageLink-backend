@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiParam, ApiTags } from '@nestj
 import type { Request } from 'express';
 import { z } from 'zod';
 import { Prisma, type EventBrief, type MatchingVersion, type RecommendationRun } from '../../../generated/prisma/client.js';
+import { embeddingProvider } from '../../../shared/config.js';
 import { databaseNow } from '../../../shared/database-clock.js';
 import { PublicError } from '../auth/errors.js';
 import type { AuthService, Identity } from '../auth/service.js';
@@ -17,6 +18,7 @@ const revision = z.number().int().positive().max(2_147_483_647);
 const input = z.object({
   requestKey: uuid, expectedRevision: revision,
   useSemantic: z.boolean().optional(),
+  semanticProvider: z.enum(['openai', 'gemini']).optional().describe('Explicitly approve the provider that can receive the current brief title and description. Required for Gemini semantic ranking.'),
   genres: z.array(z.string().trim().min(1).max(40)).max(10).optional(),
 }).strict();
 const result = z.object({
@@ -158,7 +160,7 @@ export function makeRecommendationController(auth: AuthService) {
       if (error instanceof PublicError) return null;
       throw error;
     }
-    return requestEmbedding(config, model, text);
+    return requestEmbedding(config, model, text, 'brief');
   }
 
   @ApiTags('Catalog recommendations')
@@ -180,6 +182,9 @@ export function makeRecommendationController(auth: AuthService) {
       const command = parse(input, raw);
       const genres = [...new Set((command.genres ?? []).map(normalize))].sort();
       const semanticRequested = command.useSemantic === true;
+      if (command.semanticProvider && !semanticRequested) {
+        throw new PublicError(400, 'SEMANTIC_OPT_IN_REQUIRED', 'Enable semantic ranking before choosing a model provider.');
+      }
       const prepared = await db.$transaction(async tx => {
         const brief = await ownedBrief(tx, actor, id, command.expectedRevision);
         const key = { briefId: brief.id, requestKey: command.requestKey };
@@ -191,8 +196,12 @@ export function makeRecommendationController(auth: AuthService) {
           }
           return { view: await present(tx, prior) };
         }
-        const weights = await tx.matchingVersion.findFirstOrThrow({ orderBy: { revision: 'desc' } });
         const semanticModel = semanticRequested ? model : undefined;
+        const provider = semanticModel ? embeddingProvider(semanticModel) : undefined;
+        if (provider && (provider === 'gemini' || command.semanticProvider) && command.semanticProvider !== provider) {
+          throw new PublicError(409, 'SEMANTIC_PROVIDER_CONFIRMATION_REQUIRED', 'Confirm the configured model provider before sending this brief.');
+        }
+        const weights = await tx.matchingVersion.findFirstOrThrow({ orderBy: { revision: 'desc' } });
         const candidates = await rank(tx, brief, weights, genres, semanticModel ? semanticCandidateLimit : 3);
         const enoughEmbeddings = semanticModel &&
           (await compatibleEmbeddings(tx, candidates, semanticModel)).size >= minimumEmbeddedCandidates;
@@ -232,7 +241,7 @@ export function makeRecommendationController(auth: AuthService) {
         });
         if (observation) {
           await tx.aiModelCall.create({ data: {
-            capability: 'semantic-recommendation', provider: 'openai', model: prepared.model,
+            capability: 'semantic-recommendation', provider: embeddingProvider(prepared.model), model: prepared.model,
             outcome: observation.outcome, latencyMs: observation.latencyMs, inputTokens: observation.inputTokens, createdAt: now,
           } });
         }
