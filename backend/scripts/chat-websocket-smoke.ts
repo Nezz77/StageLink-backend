@@ -1,18 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { io, type Socket } from 'socket.io-client';
+import type { Socket } from 'socket.io-client';
 import { z } from 'zod';
+import { openSmokeWebSocket, webSocketSmokeClient, webSocketSmokeOrigin, webSocketSmokeTimeout, webSocketSmokeToken } from './websocket-smoke-client.js';
 
-const timeout = 8_000;
-const httpsOrigin = z.url({ protocol: /^https$/ }).refine(raw => {
-  const { origin } = new URL(raw);
-  return raw === origin || raw === origin + '/';
-}).transform(raw => new URL(raw).origin);
+const timeout = webSocketSmokeTimeout;
 const uuid = z.uuid().transform(id => id.toLowerCase());
-const token = z.string().max(2048).regex(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
-const participants = z.object({ sender: token, receiver: token }).strict()
+const participants = z.object({ sender: webSocketSmokeToken, receiver: webSocketSmokeToken }).strict()
   .refine(({ sender, receiver }) => sender !== receiver);
-const settings = z.object({ origin: httpsOrigin, webOrigin: httpsOrigin, bookingId: uuid, sessions: participants });
+const settings = z.object({ origin: webSocketSmokeOrigin, webOrigin: webSocketSmokeOrigin, bookingId: uuid, sessions: participants });
 const messageId = z.string().regex(/^[1-9][0-9]{0,18}$/);
 const message = z.object({ id: messageId, authorId: uuid, body: z.string().max(4000) });
 const history = z.object({ items: z.array(message).max(40) });
@@ -26,38 +22,10 @@ function requireResult(condition: unknown): asserts condition {
   if (!condition) throw new Error('The chat response did not match the fixture.');
 }
 
-function open(socket: Socket) {
-  return new Promise<string>((resolve, reject) => {
-    function clear() {
-      clearTimeout(timer);
-      socket.off('connect', connected);
-      socket.off('connect_error', failed);
-    }
-    function connected() {
-      const id = socket.id;
-      if (!id || socket.io.engine.transport.name !== 'websocket') return failed();
-      clear();
-      resolve(id);
-    }
-    function failed() {
-      clear();
-      reject(new Error('The WebSocket connection did not open.'));
-    }
-    const timer = setTimeout(failed, timeout);
-    socket.once('connect', connected);
-    socket.once('connect_error', failed);
-    socket.connect();
-  });
-}
-
 export async function runChatWebSocketSmoke(config: Config) {
   const room = { bookingId: config.bookingId };
   const checks: Check[] = [];
-  const client = (accessToken: string) => io(config.origin, {
-    path: '/api/v1/chat/socket.io', transports: ['websocket'], autoConnect: false,
-    reconnection: false, forceNew: true, timeout, extraHeaders: { Origin: config.webOrigin },
-    auth: { accessToken },
-  });
+  const client = (accessToken: string) => webSocketSmokeClient(config.origin, config.webOrigin, accessToken);
   const sender = client(config.sessions.sender);
   const receiver = client(config.sessions.receiver);
 
@@ -105,7 +73,7 @@ export async function runChatWebSocketSmoke(config: Config) {
   }
 
   try {
-    const [, firstConnection] = await check('websocket_connections', () => Promise.all([open(sender), open(receiver)]));
+    const [, firstConnection] = await check('websocket_connections', () => Promise.all([openSmokeWebSocket(sender), openSmokeWebSocket(receiver)]));
     await check('join_booking', () => Promise.all([join(sender), join(receiver)]));
     const anchor = await check('initial_message_signal', () => observeMessage(sender, receiver, 'Chat smoke fixture: before disconnect.'));
     const missed = await check('publish_during_disconnect', async () => {
@@ -116,7 +84,7 @@ export async function runChatWebSocketSmoke(config: Config) {
       return saved;
     });
     await check('reconnect_and_rejoin', async () => {
-      requireResult(await open(receiver) !== firstConnection);
+      requireResult(await openSmokeWebSocket(receiver) !== firstConnection);
       await join(receiver);
     });
     await check('recover_missed_message', async () => {

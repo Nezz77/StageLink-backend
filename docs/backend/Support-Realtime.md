@@ -10,4 +10,22 @@ After an acknowledgement, load the current case and conversation through REST. R
 
 Updates publish after the database transaction commits. A Redis publish failure cannot roll back the saved reply. Redis distributes hints to API replicas using a shared `AUTH_RATE_PREFIX` and Redis database; the publishing API delivers locally and ignores its own Redis envelope. Instances must share that namespace for cross-replica delivery. No support write command is exposed on the socket.
 
-Two-server integration coverage exercises replies, resolution/reopening, private note/assignment isolation, outsider and unverified administrator denial, session revocation, maintenance, subscription limits and REST catch-up after leaving a room. The connected support screens and Figma flows are available in [Frontend #49](https://github.com/Nezz77/StageLink/pull/49). The connected frontend refreshes an open case and retains periodic HTTP reads when WebSocket upgrades are unavailable. The staff drawer requires the case-detail route above. Delivering WebSocket updates through the current protected preview still needs verification.
+Two-server integration coverage exercises replies, resolution/reopening, private note/assignment isolation, outsider and unverified administrator denial, session revocation, maintenance, subscription limits and REST catch-up after leaving a room. The connected support screens and Figma flows are available in [Frontend #49](https://github.com/Nezz77/StageLink/pull/49). The connected frontend refreshes an open case and retains periodic HTTP reads when WebSocket upgrades are unavailable. The staff drawer requires the case-detail route above.
+
+## Verify support WebSockets through the HTTPS gateway
+
+Create a disposable open case with the subject `StageLink WebSocket smoke case`. Use separate sessions for its verified member owner, a verified active administrator and an unrelated member. The check validates the fixture before writing three synthetic replies and one internal note.
+
+From `backend/`, run `npm run build`. Set `STAGELINK_SMOKE_ORIGIN` to the API HTTPS origin, `STAGELINK_SMOKE_WEB_ORIGIN` to the configured browser origin and `STAGELINK_SMOKE_CASE_ID` to the fixture UUID. Pipe the following shape through protected stdin when running `npm run --silent support:smoke`.
+
+```json
+{
+  "member": { "accessToken": "<member JWT>", "csrfToken": "<member CSRF token>" },
+  "staff": { "accessToken": "<administrator JWT>", "csrfToken": "<administrator CSRF token>" },
+  "outsider": "<unrelated member JWT>"
+}
+```
+
+The command checks actual WebSocket transport, outsider denial, payload privacy, live public replies, staff-only updates, REST catch-up and replies after reconnect. It reports check outcomes without printing tokens, case IDs or note bodies. Remove the test case and accounts after the run.
+
+On 6 December 2026, all eight checks passed through the Mac release's public Cloudflare HTTPS gateway. The disposable case and accounts were removed. WebSocket verification through the protected Vercel frontend remains open.

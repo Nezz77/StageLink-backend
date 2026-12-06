@@ -7,6 +7,7 @@ import { createApp } from '../api/src/app.js';
 import { csrfFor } from '../api/src/auth/security.js';
 import { readConfig } from '../shared/config.js';
 import { resources, ensureRedis } from '../shared/resources.js';
+import { runSupportWebSocketSmoke, supportSmokeFixtureSubject } from '../scripts/support-websocket-smoke.js';
 
 const config = readConfig({ ...process.env, AUTH_RATE_PREFIX: 'support-live-' + randomUUID() });
 if (config.NODE_ENV !== 'test' || !new URL(config.DATABASE_URL).pathname.endsWith('_test')) throw Error('Support realtime tests require an isolated test database');
@@ -53,6 +54,22 @@ test('support invalidations cross replicas and reauthorize private staff changes
     const created = await call(owner, 'cases', { requestKey: randomUUID(), subject: 'Live support fixture', body: 'This synthetic case verifies live conversation updates.' });
     assert.equal(created.status, 200);
     const id = created.data.id as string; caseIds.push(id);
+    const smokeConfig = {
+      origin: base, webOrigin: config.WEB_ORIGIN, caseId: id,
+      sessions: {
+        member: { accessToken: owner.token, csrfToken: owner.headers['X-CSRF-Token'] },
+        staff: { accessToken: admin.token, csrfToken: admin.headers['X-CSRF-Token'] },
+        outsider: outsider.token,
+      },
+    };
+    assert.deepEqual(await runSupportWebSocketSmoke(smokeConfig), {
+      passed: false, checks: [{ check: 'disposable_open_case', passed: false }],
+    });
+    assert.equal(await deps.db.supportEntry.count({ where: { caseId: id } }), 0);
+    await deps.db.supportCase.update({ where: { id }, data: { subject: supportSmokeFixtureSubject } });
+    const smoke = await runSupportWebSocketSmoke(smokeConfig);
+    assert.equal(smoke.passed, true, JSON.stringify(smoke));
+
     const memberSocket = await client(owner), staffSocket = await client(admin, otherBase), outsiderSocket = await client(outsider), unverifiedSocket = await client(unverified);
     const memberEvents: unknown[] = [], staffEvents: unknown[] = [], outsiderEvents: unknown[] = [];
     memberSocket.on('support:changed', value => memberEvents.push(value));
