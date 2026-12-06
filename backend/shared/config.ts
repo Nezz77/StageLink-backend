@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { bookingDocumentIssuer } from './booking-document-issuer.js';
 
 export const geminiEmbeddingModel = 'gemini-embedding-2';
 export const embeddingModels = ['text-embedding-3-small', 'text-embedding-3-large', geminiEmbeddingModel] as const;
@@ -36,6 +37,13 @@ const schema = z.object({
   S3_REGION: z.string().regex(/^[a-z0-9-]{3,40}$/).default('us-east-1'),
   S3_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9-]{2,62}$/).default('stagelink-media'),
   S3_ENDPOINT: networkUrl(['http:', 'https:']).default('http://127.0.0.1:59090'),
+  BOOKING_DOCUMENT_ISSUER: optionalSetting(z.string().transform((value, ctx): unknown => {
+    try { return JSON.parse(value); }
+    catch {
+      ctx.addIssue({ code: 'custom', message: 'Use JSON for the booking document issuer.' });
+      return z.NEVER;
+    }
+  }).pipe(bookingDocumentIssuer)),
 
   DATABASE_URL: networkUrl(['postgresql:', 'postgres:']),
   REDIS_URL: networkUrl(['redis:', 'rediss:']),

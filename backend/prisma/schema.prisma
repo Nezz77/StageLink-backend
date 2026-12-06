@@ -124,6 +124,8 @@ model AuthUser {
   payHereRefundRecoveries PayHereRefundRecovery[]
   manualPayHereRefundRecords ManualPayHereRefundEvidence[] @relation("ManualPayHereRefundRecorder")
   manualPayHereRefundReviews ManualPayHereRefundEvidence[] @relation("ManualPayHereRefundReviewer")
+  manualArbitrationFees ManualArbitrationFeeSettlement[] @relation("ManualArbitrationFeeOperator")
+  manualArbitrationFeeReversals ManualArbitrationFeeSettlement[] @relation("ManualArbitrationFeeReverser")
   openedDisputes BookingDispute[] @relation("DisputeOpener")
   dismissedDisputes BookingDispute[] @relation("DisputeDismisser")
   arbitrationDecisions ArbitrationDecision[] @relation("ArbitrationReviewer")
@@ -854,6 +856,8 @@ model JournalTransaction {
   payHereRefundRecovery PayHereRefundRecovery?
   manualPayHereRefundReservation ManualPayHereRefundEvidence[] @relation("ManualPayHereRefundReservation")
   manualPayHereRefundSettlement ManualPayHereRefundEvidence? @relation("ManualPayHereRefundSettlement")
+  manualArbitrationFee ManualArbitrationFeeSettlement? @relation("ManualArbitrationFeeJournal")
+  manualArbitrationFeeReversal ManualArbitrationFeeSettlement? @relation("ManualArbitrationFeeReversalJournal")
   refundReservation RefundItem?
   payoutReservation PayoutOrder?
   manualSandboxPayout ManualSandboxPayout?
@@ -1873,6 +1877,7 @@ model ArbitrationDecision {
   sources ArbitrationSource[]
   payout PayoutOrder?
   feeSettlement StripeArbitrationFeeSettlement?
+  manualFeeSettlement ManualArbitrationFeeSettlement?
   @@map("arbitration_decisions")
 }
 
@@ -1891,6 +1896,27 @@ model StripeArbitrationFeeSettlement {
   journal JournalTransaction @relation("StripeArbitrationFeeJournal", fields: [journalId], references: [id], onDelete: Restrict)
   reversalJournal JournalTransaction? @relation("StripeArbitrationFeeReversal", fields: [reversalJournalId], references: [id], onDelete: Restrict)
   @@map("stripe_arbitration_fee_settlements")
+}
+
+model ManualArbitrationFeeSettlement {
+  arbitrationId String @id @map("arbitration_id") @db.Uuid
+  amountMinor Int @map("amount_minor")
+  requestKey String @map("request_key") @db.Uuid
+  actorId String @map("actor_id") @db.Uuid
+  reason String @db.VarChar(500)
+  journalId String @unique @map("journal_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  reversalRequestKey String? @map("reversal_request_key") @db.Uuid
+  reversedBy String? @map("reversed_by") @db.Uuid
+  reversalReason String? @map("reversal_reason") @db.VarChar(500)
+  reversalJournalId String? @unique @map("reversal_journal_id") @db.Uuid
+  reversedAt DateTime? @map("reversed_at") @db.Timestamptz(3)
+  arbitration ArbitrationDecision @relation(fields: [arbitrationId], references: [id], onDelete: Restrict)
+  operator AuthUser @relation("ManualArbitrationFeeOperator", fields: [actorId], references: [id], onDelete: Restrict)
+  reverser AuthUser? @relation("ManualArbitrationFeeReverser", fields: [reversedBy], references: [id], onDelete: Restrict)
+  journal JournalTransaction @relation("ManualArbitrationFeeJournal", fields: [journalId], references: [id], onDelete: Restrict)
+  reversal JournalTransaction? @relation("ManualArbitrationFeeReversalJournal", fields: [reversalJournalId], references: [id], onDelete: Restrict)
+  @@map("manual_arbitration_fee_settlements")
 }
 
 model ArbitrationSource {
