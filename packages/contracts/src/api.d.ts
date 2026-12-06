@@ -3957,6 +3957,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/refund-executions/{gateway}/{id}/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["RefundAuditController_audit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/arbitrations/{id}/stripe-fee": {
         parameters: {
             query?: never;
@@ -23089,6 +23105,48 @@ export interface operations {
                         updatedAt: string;
                         /** Format: uuid */
                         arbitrationId: string;
+                    };
+                };
+            };
+        };
+    };
+    RefundAuditController_audit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                gateway: "stripe" | "payhere";
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        executionId: string;
+                        /** @enum {string} */
+                        gateway: "stripe" | "payhere";
+                        /** @enum {string} */
+                        environment: "sandbox";
+                        /** @enum {string} */
+                        currency: "LKR";
+                        amountMinor: number;
+                        /** @enum {string|null} */
+                        source: "provider" | "audited_recovery" | null;
+                        /** @enum {string} */
+                        providerStatus: "confirmed" | "unconfirmed" | "unavailable" | "not_checked" | "changed";
+                        passed: boolean;
+                        checks: {
+                            approvedRefund: boolean;
+                            originalReservation: boolean;
+                            settlementPosted: boolean;
+                        };
                     };
                 };
             };

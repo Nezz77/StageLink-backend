@@ -175,6 +175,8 @@ Run `npm run build` from `backend/`, then run `npm run --silent payments:smoke` 
 | `STAGELINK_SMOKE_RECOVERY_ORDER_ID` | Optional ID of a separate sandbox order with an audited capture recovery |
 | `STAGELINK_SMOKE_PAYHERE_REFUND_EXECUTION_ID` | Optional ID of a PayHere sandbox full refund execution with a recorded recovery |
 | `STAGELINK_SMOKE_PAYHERE_REFUND_AMOUNT_MINOR` | Expected positive integer refund amount in minor LKR units, required with the refund execution ID |
+| `STAGELINK_SMOKE_STRIPE_SETTLED_REFUND_ID` / `STAGELINK_SMOKE_STRIPE_SETTLED_REFUND_AMOUNT_MINOR` | Optional Stripe test refund execution ID and expected amount in minor LKR units |
+| `STAGELINK_SMOKE_PAYHERE_SETTLED_REFUND_ID` / `STAGELINK_SMOKE_PAYHERE_SETTLED_REFUND_AMOUNT_MINOR` | Optional PayHere sandbox full refund execution ID and expected amount in minor LKR units |
 | `STAGELINK_SMOKE_STRIPE_PAYOUT_ORDER_ID` | Optional StageLink payout order ID with a recorded Stripe test bank settlement |
 | `STAGELINK_SMOKE_STRIPE_BANK_PAYOUT_ID` | Stripe bank payout ID beginning with `po_`, required with the StageLink payout order ID |
 
@@ -183,6 +185,8 @@ The command reads API readiness and requires a signed callback with a matching p
 Connect checks report available LKR balance as a boolean. The optional checkout recovery fixture verifies a recorded capture recovery and journal for the selected gateway. In combined mode the recovery may be from either provider.
 
 The optional PayHere refund fixture checks the recorded recovery against the expected execution and amount. The Stripe bank payout fixture compares fresh paid payout evidence with the stored settlement for the same transfer and balance transaction. A missing or reversed journal needs review. Prepare the sandbox transactions and recoveries in staging before running these checks. The command makes GET requests only and reports sanitized results without credentials, IDs, amounts or response bodies. Any requested check that fails or needs review produces a nonzero exit status.
+
+For settled refund fixtures, the command calls `GET /api/v1/admin/refund-executions/:gateway/:id/audit`. The audit matches the approved amount and original reservation to the exact posted debit and clearing credit. Stripe must confirm the saved test refund, amount, and PaymentIntent. PayHere must still report the matching full payment as refunded, including when its response was recovered through an audited action. Use a separate checkout fixture that remains captured for the checkout check.
 
 
 ## Date-specific equipment availability

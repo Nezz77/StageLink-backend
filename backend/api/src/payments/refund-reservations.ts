@@ -97,12 +97,28 @@ export async function refundTarget(tx: Prisma.TransactionClient, key: RefundKey)
 export type RefundTarget = Awaited<ReturnType<typeof refundTarget>>;
 type Reserved = { accountId: string; purpose: 'deposit' | 'service' };
 
+export function payHereRefundCapture(target: RefundTarget) {
+  const order = target.order;
+  const attempt = order?.payhereAttempt;
+  const event = attempt?.events[0];
+  if (!target.approved || !order || order.stripeAttempt || !attempt || !event?.journal?.postedAt ||
+    event.journal.source !== 'payhere.sandbox.capture' || event.journal.reference !== attempt.id) return null;
+  return { order, attemptId: attempt.id, paymentId: event.reportedPaymentId };
+}
+
 export async function findReservedFunds(
   tx: Prisma.TransactionClient, reservationId: string,
   fund: { purpose: Reserved['purpose']; source: string; scope: string; reference?: string }, amountMinor: number, originalAmountMinor = amountMinor,
 ): Promise<Reserved | null> {
+  const accountId = await refundReservationAccount(tx, reservationId, fund, originalAmountMinor);
+  return accountId && await postedBalance(tx, accountId) >= BigInt(amountMinor) ? { accountId, purpose: fund.purpose } : null;
+}
+
+export async function refundReservationAccount(
+  tx: Prisma.TransactionClient, reservationId: string,
+  fund: { purpose: Reserved['purpose']; source: string; scope: string; reference?: string }, originalAmountMinor: number,
+) {
   const { purpose, source, scope, reference } = fund;
-  const amount = BigInt(amountMinor);
   const posting = await tx.journalEntry.findFirst({
     where: {
       transactionId: reservationId, amountMinor: BigInt(originalAmountMinor),
@@ -111,8 +127,7 @@ export async function findReservedFunds(
     },
     select: { accountId: true },
   });
-  if (!posting || await postedBalance(tx, posting.accountId) < amount) return null;
-  return { accountId: posting.accountId, purpose };
+  return posting?.accountId ?? null;
 }
 
 export function requireRecentIndependentAdmin(actor: Identity, booking: { customerId: string; providerId: string }) {

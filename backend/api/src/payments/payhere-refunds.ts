@@ -11,7 +11,7 @@ import { lockBooking, paymentBlocked } from '../bookings/lifecycle.js';
 import { ProfileService } from '../profiles/service.js';
 import { lockPaymentOrder } from './capture.js';
 import { parse, schema, uuid } from './orders.js';
-import { findReservedFunds, refundTarget, requireRecentIndependentAdmin, settleRefund, type RefundKey, type RefundTarget } from './refund-reservations.js';
+import { findReservedFunds, payHereRefundCapture, refundTarget, requireRecentIndependentAdmin, settleRefund, type RefundKey, type RefundTarget } from './refund-reservations.js';
 
 const empty = z.object({}).strict();
 const execution = z.object({
@@ -66,15 +66,12 @@ function notEligible() {
 }
 
 function capture(target: RefundTarget) {
-  const order = target.order;
-  const attempt = order?.payhereAttempt;
-  const event = attempt?.events[0];
-  if (!target.approved || !order || order.stripeAttempt || !attempt || !event?.journal?.postedAt ||
-    event.journal.source !== 'payhere.sandbox.capture' || event.journal.reference !== attempt.id) throw notEligible();
-  if (target.amountMinor !== order.amountMinor) {
+  const captured = payHereRefundCapture(target);
+  if (!captured) throw notEligible();
+  if (target.amountMinor !== captured.order.amountMinor) {
     throw new PublicError(409, 'PAYHERE_PARTIAL_REFUND_UNAVAILABLE', 'This approved PayHere refund is partial and needs separate review.');
   }
-  return { order, attemptId: attempt.id, paymentId: event.reportedPaymentId };
+  return captured;
 }
 
 export function makePayHereRefundExecutionController(auth: AuthService) {
