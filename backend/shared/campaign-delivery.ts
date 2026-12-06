@@ -82,8 +82,10 @@ export async function processPromotionalEmail(db: PrismaClient, config: Config, 
     deliveryStatus = smtpFailureState(error);
     deliveryCode = deliveryStatus === 'failed' ? 'SMTP_REJECTED' : 'SMTP_OUTCOME_UNKNOWN';
   }
-  await db.promotionalCampaignRecipient.updateMany({
-    where: { campaignId: message.campaignId, userId: message.userId, deliveryStatus: 'sending' },
-    data: { deliveryStatus, deliveryCode, resolvedAt: await databaseNow(db) },
-  });
+  await db.$executeRaw`
+    UPDATE promotional_campaign_recipients
+    SET delivery_status=${deliveryStatus}::"CampaignDeliveryStatus", delivery_code=${deliveryCode},
+      resolved_at=GREATEST(claimed_at, clock_timestamp())
+    WHERE campaign_id=${message.campaignId}::uuid AND user_id=${message.userId}::uuid
+      AND delivery_status='sending'`;
 }

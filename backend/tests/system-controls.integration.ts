@@ -182,7 +182,9 @@ test('system controls enforce maintenance, invalidate announcements and revoke s
     assert.equal(sends, 1);
     assert.equal(delivered.deliveryStatus, 'accepted');
     assert.ok(delivered.resolvedAt! >= delivered.claimedAt!);
-    assert.ok(delivered.resolvedAt! <= await databaseNow(deps.db));
+    const [deliveryClock] = await deps.db.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp()::timestamptz(3) AS now`;
+    assert.ok(deliveryClock);
+    assert.ok(delivered.resolvedAt! <= deliveryClock.now);
 
     function unsubscribeUrl(consentRevision: number) {
       const headers = promotionalUnsubscribeHeaders({
