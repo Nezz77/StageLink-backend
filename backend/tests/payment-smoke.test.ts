@@ -106,6 +106,32 @@ test('payment smoke requires signed callback evidence for the checkout fixture',
   }
 });
 
+test('payment smoke checks settled refunds against the exact fixture and requires fresh provider and journal proof', async () => {
+  const executionId = '7c1d64e5-09f1-484d-a5f1-7cdf572abc82';
+  const withRefund = paymentSmokeConfig({ ...env, STAGELINK_SMOKE_GATEWAY: 'stripe',
+    STAGELINK_SMOKE_RECOVERY_ORDER_ID: undefined, STAGELINK_SMOKE_STRIPE_ACCOUNT_ID: undefined,
+    STAGELINK_SMOKE_STRIPE_SETTLED_REFUND_ID: executionId, STAGELINK_SMOKE_STRIPE_SETTLED_REFUND_AMOUNT_MINOR: '150001',
+  }, token);
+  const actual = { executionId, gateway: 'stripe', currency: 'LKR', environment: 'sandbox', amountMinor: 150001,
+    source: 'provider', providerStatus: 'confirmed', passed: true,
+    checks: { approvedRefund: true, originalReservation: true, settlementPosted: true } };
+  for (const [override, expected] of [
+    [{}, true], [{ amountMinor: 150002 }, false], [{ providerStatus: 'unconfirmed' }, false],
+    [{ checks: { ...actual.checks, settlementPosted: false } }, false],
+  ] as const) {
+    const report = await runPaymentSmoke(withRefund, async (input, init) => {
+      const path = new URL(String(input)).pathname;
+      assert.equal(init?.method, 'GET');
+      if (path.endsWith('/health/ready')) return Response.json(readiness);
+      if (path.endsWith('/reconciliation')) return Response.json(order(stripeOrder, 'stripe'));
+      assert.equal(path, `/api/v1/admin/refund-executions/stripe/${executionId}/audit`);
+      return Response.json({ ...actual, ...override });
+    });
+    assert.equal(report.passed, expected);
+    assert.doesNotMatch(JSON.stringify(report), /7c1d64e5|150001|150002/);
+  }
+});
+
 const settlementEnv = {
   ...env,
   STAGELINK_SMOKE_PAYHERE_REFUND_EXECUTION_ID: '7c1d64e5-09f1-484d-a5f1-7cdf572abc82',

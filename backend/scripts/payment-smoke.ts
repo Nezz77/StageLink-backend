@@ -8,6 +8,7 @@ const httpsOrigin = z.url({ protocol: /^https$/ }).refine(raw => {
   const { origin } = new URL(raw);
   return raw === origin || raw === origin + '/';
 });
+const positiveMinor = z.string().regex(/^[1-9][0-9]{0,9}$/).transform(Number).pipe(z.number().int().positive().max(2_147_483_647));
 const settings = z.object({
   STAGELINK_SMOKE_ORIGIN: httpsOrigin,
   STAGELINK_SMOKE_GATEWAY: z.enum(['both', 'stripe', 'payhere']).default('both'),
@@ -16,8 +17,11 @@ const settings = z.object({
   STAGELINK_SMOKE_STRIPE_ACCOUNT_ID: stripeAccountId.optional(),
   STAGELINK_SMOKE_RECOVERY_ORDER_ID: z.uuid().optional(),
   STAGELINK_SMOKE_PAYHERE_REFUND_EXECUTION_ID: z.uuid().optional(),
-  STAGELINK_SMOKE_PAYHERE_REFUND_AMOUNT_MINOR: z.string().regex(/^[1-9][0-9]{0,9}$/)
-    .transform(Number).pipe(z.number().int().positive().max(2_147_483_647)).optional(),
+  STAGELINK_SMOKE_PAYHERE_REFUND_AMOUNT_MINOR: positiveMinor.optional(),
+  STAGELINK_SMOKE_STRIPE_SETTLED_REFUND_ID: z.uuid().optional(),
+  STAGELINK_SMOKE_STRIPE_SETTLED_REFUND_AMOUNT_MINOR: positiveMinor.optional(),
+  STAGELINK_SMOKE_PAYHERE_SETTLED_REFUND_ID: z.uuid().optional(),
+  STAGELINK_SMOKE_PAYHERE_SETTLED_REFUND_AMOUNT_MINOR: positiveMinor.optional(),
   STAGELINK_SMOKE_STRIPE_PAYOUT_ORDER_ID: z.uuid().optional(),
   STAGELINK_SMOKE_STRIPE_BANK_PAYOUT_ID: stripeBankPayoutId.optional(),
 });
@@ -40,6 +44,12 @@ const recoveries = z.object({ items: z.array(z.object({
 const payHereRefundAudit = z.object({ recovery: z.object({
   executionId: z.uuid(), amountMinor: z.number().int().positive(), journalId: z.uuid(), observedAt: z.iso.datetime(),
 }).nullable() });
+const settledRefundAudit = z.object({
+  executionId: z.uuid(), gateway: paymentGateway, currency: z.literal('LKR'), environment: z.literal('sandbox'),
+  amountMinor: z.number().int().positive(), source: z.enum(['provider', 'audited_recovery']).nullable(),
+  providerStatus: z.enum(['confirmed', 'unconfirmed', 'unavailable', 'not_checked', 'changed']), passed: z.boolean(),
+  checks: z.object({ approvedRefund: z.boolean(), originalReservation: z.boolean(), settlementPosted: z.boolean() }),
+});
 const bankPayoutCheck = stripeBankPayoutEvidence.extend({ transferId: z.uuid(), bankPayoutId: stripeBankPayoutId });
 const bankSettlements = z.object({ settlements: z.array(z.object({
   transferId: z.uuid(), bankPayoutId: stripeBankPayoutId, balanceTransactionId: z.string().nullable(),
@@ -91,8 +101,17 @@ export function paymentSmokeConfig(env: NodeJS.ProcessEnv, token: string) {
   if (gateway !== 'payhere' && Boolean(payoutOrderId) !== Boolean(bankPayoutId)) {
     throw new SmokeConfigError('Supply both the StageLink payout order ID and the Stripe bank payout ID.');
   }
+  const settledRefunds = ([
+    ['stripe', result.data.STAGELINK_SMOKE_STRIPE_SETTLED_REFUND_ID, result.data.STAGELINK_SMOKE_STRIPE_SETTLED_REFUND_AMOUNT_MINOR],
+    ['payhere', result.data.STAGELINK_SMOKE_PAYHERE_SETTLED_REFUND_ID, result.data.STAGELINK_SMOKE_PAYHERE_SETTLED_REFUND_AMOUNT_MINOR],
+  ] as const).flatMap(([provider, id, amountMinor]) => {
+    if (gateway !== 'both' && gateway !== provider) return [];
+    if (Boolean(id) !== Boolean(amountMinor)) throw new SmokeConfigError('Supply the settled refund ID and expected minor-unit amount for ' + provider + '.');
+    return id && amountMinor ? [{ gateway: provider, executionId: id.toLowerCase(), amountMinor }] : [];
+  });
   return {
     origin: new URL(origin).origin, token: access.data, gateway, connectedAccountId,
+    settledRefunds,
     stripeOrder, payHereOrder, recoveryOrder: recoveryOrder?.toLowerCase(),
     payHereRefund: gateway !== 'stripe' && refundExecutionId && refundAmount
       ? { executionId: refundExecutionId.toLowerCase(), amountMinor: refundAmount } : undefined,
@@ -209,6 +228,18 @@ export async function runPaymentSmoke(config: ReturnType<typeof paymentSmokeConf
     };
   }
 
+  async function checkSettledRefund(fixture: { gateway: Gateway; executionId: string; amountMinor: number }): Promise<Check> {
+    const check = `${fixture.gateway}_refund_provider_and_journal`;
+    const result = await read(`admin/refund-executions/${fixture.gateway}/${fixture.executionId}/audit`, settledRefundAudit);
+    if ('failure' in result) return unavailable(check, result);
+    const row = result.value;
+    const matchesFixture = row.executionId === fixture.executionId && row.gateway === fixture.gateway && row.amountMinor === fixture.amountMinor;
+    const passed = matchesFixture && row.passed && row.providerStatus === 'confirmed' && row.source !== null && Object.values(row.checks).every(Boolean);
+    return { check, status: passed ? 'pass' : 'review', evidence: {
+      matchesFixture, providerStatus: row.providerStatus, source: row.source, ...row.checks,
+    } };
+  }
+
   const readiness = await read('health/ready', ready, false);
   if ('failure' in readiness) return { passed: false, checks: [unavailable('api_readiness', readiness)] };
   const { stripeOrder, payHereOrder, connectedAccountId, payHereRefund, stripeBankPayout } = config;
@@ -218,6 +249,7 @@ export async function runPaymentSmoke(config: ReturnType<typeof paymentSmokeConf
     ...(connectedAccountId ? [checkStripe(connectedAccountId)] : []),
     ...(config.recoveryOrder ? [checkRecovery(config.recoveryOrder)] : []),
     ...(payHereRefund ? [checkPayHereRefund(payHereRefund.executionId, payHereRefund.amountMinor)] : []),
+    ...config.settledRefunds.map(checkSettledRefund),
     ...(stripeBankPayout ? [checkBankPayout(stripeBankPayout.payoutOrderId, stripeBankPayout.bankPayoutId)] : []),
   ])];
   return { passed: checks.every(check => check.status === 'pass'), checks };
