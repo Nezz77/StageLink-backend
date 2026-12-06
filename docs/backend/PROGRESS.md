@@ -2,6 +2,12 @@
 
 Updated 6 December 2026 against `main` and the pull requests below. The [completion backlog](StageLink-Completion-Backlog.md) tracks **118 of 127 backend checklist items complete (92.9%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 6 December active preview restore and HTTPS session checks
+
+The Mac API and worker use `stagelink_preview_checkout_20261206_075939` from the checkout rollout. PostgreSQL was originally initialized with `stagelink_vercel`. The updated restore command obtains the source from both running services. The archive and the source comparison use one PostgreSQL snapshot. The restore matched rows, sequence state, constraints, indexes, triggers and routines. The scratch database and archive were removed, and the API and worker continued using the verified database. [Restore command](HOSTING.md#verify-the-mac-hosted-preview).
+
+The current Mac release passed signed-in checks through its temporary public HTTPS gateway. The API rejected requests from an untrusted origin. Refresh cookies were Secure, HttpOnly and SameSite=Strict. Financial analytics allowed only the verified administrator. Session restore required the CSRF token, rotated the cookie and revoked access on logout. The test accounts and their sessions were removed. The protected Vercel path, live settlement totals and wider hosted release checks still need verification.
+
 ## 6 December keyboard fixes and preview release evidence
 
 Chromium tested frontend `c166af2` with an isolated copy of Mac backend `0e0667b`. Both sign-in buttons opened the dialog and regained focus when it closed. Tab and Shift+Tab wrapped inside recovery. Closing recovery restored focus to its link in sign-in. Submitting a support case moved focus to the selected case and announced success. The support view fit at 320 CSS pixels without horizontal overflow. PostgreSQL confirmed one saved test case. The test services and records were removed. The frontend build and 242 tests passed, and Vercel built a protected preview for the fix. [Frontend PR #55](https://github.com/Nezz77/StageLink/pull/55) · [Vercel deployment](https://vercel.com/nezz77/stagelink/4GNzUJErsKu9AEeRz3trt2JxPujD).

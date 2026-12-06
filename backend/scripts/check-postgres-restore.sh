@@ -3,16 +3,29 @@ set -euo pipefail
 
 # The default mode runs after migrations and tests finish in the CI database.
 case "$#:${1:-}" in
-  0:) source_db=stagelink_test ;;
-  1:--local-preview) source_db=stagelink_vercel ;;
+  0:)
+    source_db=stagelink_test
+    if [[ ${POSTGRES_DB:-} != "$source_db" ]]; then
+      printf '%s\n' 'This mode requires the StageLink CI database.' >&2
+      exit 1
+    fi
+    ;;
+  2:--local-preview)
+    source_db=$2
+    preview_database='^stagelink_(vercel|preview_[a-z][a-z0-9_]{0,44})$'
+    if [[ ! $source_db =~ $preview_database || ! ${POSTGRES_DB:-} =~ $preview_database ]]; then
+      printf '%s\n' 'This mode requires a StageLink preview database in the preview PostgreSQL container.' >&2
+      exit 1
+    fi
+    ;;
   *)
-    printf '%s\n' 'Usage: bash -s -- [--local-preview]' >&2
+    printf '%s\n' 'Usage: bash -s -- [--local-preview DATABASE]' >&2
     exit 1
     ;;
 esac
 
-if [[ ${POSTGRES_DB:-} != "$source_db" || ${POSTGRES_USER:-} != stagelink ]]; then
-  printf 'This mode requires the StageLink PostgreSQL container for %s.\n' "$source_db" >&2
+if [[ ${POSTGRES_USER:-} != stagelink ]]; then
+  printf '%s\n' 'The restore drill requires the StageLink PostgreSQL role.' >&2
   exit 1
 fi
 
@@ -39,6 +52,7 @@ trap 'exit 143' TERM
 
 snapshot() {
   STAGELINK_RESTORE_ARCHIVE="$workdir/archive.dump" \
+    STAGELINK_RESTORE_DATABASE="$1" \
     psql "${connection[@]}" --dbname="$1" -XAtq -v ON_ERROR_STOP=1 -v capture_archive="${2:-false}" <<'SQL'
 BEGIN ISOLATION LEVEL REPEATABLE READ;
 SET LOCAL TIME ZONE 'UTC';
@@ -47,7 +61,7 @@ SET LOCAL TIME ZONE 'UTC';
 \if :capture_archive
 SELECT pg_catalog.pg_export_snapshot() AS snapshot_id \gset
 \setenv STAGELINK_RESTORE_SNAPSHOT :snapshot_id
-\! pg_dump --host=/var/run/postgresql --username=stagelink --no-password --dbname="$POSTGRES_DB" --snapshot="$STAGELINK_RESTORE_SNAPSHOT" --format=custom --file="$STAGELINK_RESTORE_ARCHIVE"
+\! pg_dump --host=/var/run/postgresql --username=stagelink --no-password --dbname="$STAGELINK_RESTORE_DATABASE" --snapshot="$STAGELINK_RESTORE_SNAPSHOT" --format=custom --file="$STAGELINK_RESTORE_ARCHIVE"
 \if :SHELL_ERROR
 DO $$ BEGIN RAISE EXCEPTION 'Could not create the PostgreSQL restore archive'; END $$;
 \endif
