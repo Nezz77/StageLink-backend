@@ -1,0 +1,47 @@
+services:
+  tailscale:
+    image: tailscale/tailscale@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4
+    restart: unless-stopped
+    entrypoint: ["tailscaled"]
+    command: ["--tun=userspace-networking", "--statedir=/var/lib/tailscale", "--state=/var/lib/tailscale/tailscaled.state"]
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+    network_mode: service:relay
+    depends_on:
+      relay:
+        condition: service_healthy
+        restart: true
+
+  relay:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    networks: [preview]
+    configs:
+      - source: relay-caddyfile
+        target: /etc/caddy/Caddyfile
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/api/v1/health/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+
+configs:
+  relay-caddyfile:
+    content: |
+      {
+        admin off
+      }
+      http://:8081 {
+        bind 127.0.0.1
+        reverse_proxy http://gateway:8080
+      }
+
+networks:
+  preview:
+    external: true
+    name: "${STAGELINK_PREVIEW_NETWORK:-stagelink-local-vercel_default}"
+
+volumes:
+  tailscale-state:
+    external: true
+    name: "${STAGELINK_TAILSCALE_STATE_VOLUME:-stagelink-preview-tailscale-state}"
