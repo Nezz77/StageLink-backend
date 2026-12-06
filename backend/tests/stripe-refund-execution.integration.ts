@@ -19,6 +19,7 @@ const config = readConfig({
   STRIPE_TEST_SECRET_KEY: 'sk_test_refund', STRIPE_TEST_WEBHOOK_SECRET: 'whsec_refund',
   PAYHERE_SANDBOX_REFUND_EXECUTION: 'true', PAYHERE_SANDBOX_RETRIEVAL_APP_ID: 'fixture-app', PAYHERE_SANDBOX_RETRIEVAL_APP_SECRET: 'fixture-secret',
   PAYHERE_SANDBOX_MANUAL_REFUND_RECONCILIATION: 'true',
+  MANUAL_SANDBOX_PAYOUT_RECONCILIATION: 'true',
 });
 if (config.NODE_ENV !== 'test' || !new URL(config.DATABASE_URL).pathname.endsWith('_test')) {
   throw new Error('Stripe refund execution requires an isolated *_test database.');
@@ -484,7 +485,7 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       status: 'approved', createdAt: reviewedAt, decidedBy: arbitrationAdmin.id, decidedAt: reviewedAt, reason: 'Independent fixture identity review.',
     } });
 
-    async function arbitration(refundMinor: number, gateway: 'stripe' | 'payhere' = 'stripe') {
+    async function arbitration(refundMinor: number, gateway: 'stripe' | 'payhere' | 'mixed' = 'stripe') {
       const booking = await deps.db.booking.create({ data: {
         customerId: customer.id, providerId: arbitrationProvider.id, requestKey: randomUUID(), requestDigest: '0'.repeat(64),
         targetKind: 'gig', targetId: randomUUID(), targetVersion: 1, startsAt, holdExpiresAt: startsAt,
@@ -504,7 +505,7 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
         const order = await deps.db.$transaction(async tx => {
           const order = await tx.paymentOrder.create({ data: { bookingId: booking.id, purpose, amountMinor: 150001, status: 'paid' } });
           const intent = 'pi_arbitration_' + order.id.replaceAll('-', '');
-          if (gateway === 'payhere') await payHereCapture(tx, order, String(nextPayHerePaymentId++));
+          if (gateway === 'payhere' || gateway === 'mixed' && purpose === 'balance') await payHereCapture(tx, order, String(nextPayHerePaymentId++));
           else {
             await stripeCapture(tx, order, intent);
             refundAmounts.set(intent, Math.min(remaining, order.amountMinor));
@@ -904,6 +905,22 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       method: 'POST', headers: actor.headers, body: JSON.stringify(body),
     });
     const depositOrderId = partial.depositOrderId!;
+    const renterDestination = { ...destination, userId: renter.id };
+    await deps.db.payoutDestination.create({ data: renterDestination });
+    await deps.db.payoutDestinationVersion.create({ data: {
+      ...renterDestination, reviewerId: arbitrationAdmin.id, reviewedAt, reviewReason: 'Verified sandbox rental provider destination.',
+    } });
+    await deps.db.verificationCase.create({ data: {
+      providerId: renter.id, kind: 'renter', requestKey: randomUUID(), version: 1, subject: 'Rental provider identity',
+      body: 'Verified fictional rental provider identity evidence.', status: 'approved', createdAt: reviewedAt, decidedBy: arbitrationAdmin.id,
+      decidedAt: reviewedAt, reason: 'Independent review of the sandbox provider.',
+    } });
+    const mark = (route: string, body: object, actor = manualRecorder) => fetch(base + route, {
+      method: 'POST', headers: actor.headers, body: JSON.stringify(body),
+    });
+    const reserveDeduction = (claimId: string) => mark('admin/damage-claims/' + claimId + '/payout', { destinationRevision: 1 });
+    const reserveAward = (id: string) => mark('admin/arbitrations/' + id + '/payout', { destinationRevision: 1 });
+    assert.equal((await reserveDeduction(partial.id)).status, 409);
     const depositCommand = {
       target: { kind: 'deposit_claim', claimId: partial.id }, requestKey: randomUUID(), recipientId: customer.id,
       amountMinor: damageRefundMinor, transferReference: 'fixture-' + randomUUID(),
@@ -990,6 +1007,77 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.equal(awardView.refundItems.find((item: { orderId: string }) => item.orderId === partialSource.id).manualPayHereRefundState, 'settled');
     assert.equal(awardView.execution, 'awaiting_gateway');
     assert.equal(payHereSubmissions, gatewaySubmissionsBeforeManual);
+
+    async function settlePayout(payout: { id: string; netMinor: number }, amount = payout.netMinor) {
+      const route = 'admin/payouts/' + payout.id + '/manual-sandbox-settlement';
+      const command = {
+        testReference: 'SBX-' + randomUUID(), amountMinor: amount, destinationRevision: 1,
+        reason: 'Recorded the fictional provider transfer for this approved allocation.',
+      };
+      assert.equal((await mark(route, { ...command, amountMinor: amount + 1 })).status, 409);
+      const recorded = await mark(route, command);
+      assert.equal(recorded.status, 200, await recorded.clone().text());
+      assert.equal((await recorded.json()).state, 'awaiting_review');
+      const review = { decision: 'confirm', reason: 'Independently checked the fictional transfer and its approved destination.' };
+      assert.equal((await mark(route + '/review', review)).status, 403);
+      assert.equal((await (await mark('admin/payouts/' + payout.id + '/stripe-transfer', {})).json()).code, 'MANUAL_SANDBOX_PAYOUT_STARTED');
+      const results = await Promise.all([
+        mark(route + '/review', review, manualReviewer), mark(route + '/review', review, manualReviewer),
+      ]);
+      for (const result of results) assert.equal(result.status, 200, await result.clone().text());
+      const [settled, same] = await Promise.all(results.map(result => result.json()));
+      assert.deepEqual(settled, same);
+      assert.equal(settled.state, 'settled');
+      return { route, settled };
+    }
+    const deductionResponse = await reserveDeduction(partial.id);
+    assert.equal(deductionResponse.status, 200, await deductionResponse.clone().text());
+    const deductionPayout = await deductionResponse.json();
+    assert.equal(deductionPayout.netMinor, deductionMinor);
+    const deductionTransfer = await settlePayout(deductionPayout);
+    assert.equal(await postedBalance(deps.db, (await reserveAccount(partial.id, 'provider')).id), 0n);
+    const deductionStatement = await deps.db.bookingDocument.findFirstOrThrow({
+      where: { sourceId: deductionTransfer.settled.journalId },
+    });
+    assert.equal((deductionStatement.snapshot as { damageClaimId: string }).damageClaimId, partial.id);
+    assert.equal((await dashboard(renter)).settled.paidOutMinor, String(deductionMinor));
+
+    assert.equal((await reserveAward(payHerePartial.decision.id)).status, 409);
+    const fullAwardSource = payHerePartial.orders.find(order => order.purpose === 'advance')!;
+    await selectPayHerePayment(fullAwardSource.id);
+    payHereStatus = 'RECEIVED';
+    payHereMethod = 'VISA';
+    providerRefundId = firstProviderRefundId + 1000;
+    const awardGatewayAdmin = await fixture('admin');
+    await deps.redis.del(`${config.AUTH_RATE_PREFIX}:reconciliation-gateway:${gatewayKey}`);
+    assert.equal((await (await executePayHereArbitration(payHerePartial.decision.id, fullAwardSource.id, awardGatewayAdmin)).json()).state, 'pending');
+    payHereStatus = 'REFUNDED';
+    assert.equal((await (await executePayHereArbitration(payHerePartial.decision.id, fullAwardSource.id, awardGatewayAdmin)).json()).state, 'succeeded');
+    const awardPayoutResponse = await reserveAward(payHerePartial.decision.id);
+    assert.equal(awardPayoutResponse.status, 200, await awardPayoutResponse.clone().text());
+    const awardPayout = await awardPayoutResponse.json();
+    assert.equal(awardPayout.netMinor, payHerePartial.decision.payoutMinor);
+    assert.equal(awardPayout.platformFeeMinor, payHerePartial.decision.feeMinor);
+    const beforeAwardPayout = (await dashboard(arbitrationProvider)).settled;
+    const awardTransfer = await settlePayout(awardPayout);
+    const afterAwardPayout = (await dashboard(arbitrationProvider)).settled;
+    assert.equal(BigInt(afterAwardPayout.paidOutMinor) - BigInt(beforeAwardPayout.paidOutMinor), BigInt(awardPayout.netMinor));
+    assert.equal(BigInt(afterAwardPayout.feeRevenueMinor) - BigInt(beforeAwardPayout.feeRevenueMinor), BigInt(awardPayout.platformFeeMinor));
+    const providerDecision = () => fetch(base + 'arbitrations/' + payHerePartial.decision.id, customer).then(value => value.json());
+    assert.equal((await providerDecision()).execution, 'settled');
+    const reversal = await mark(awardTransfer.route + '/reversals', {
+      expectedRevision: 1, requestKey: randomUUID(), reason: 'Confirmed the fictional transfer and fee reversal.',
+    });
+    assert.equal(reversal.status, 200, await reversal.clone().text());
+    assert.equal((await providerDecision()).manualSandboxPayoutState, 'reversed');
+    assert.equal((await providerDecision()).execution, 'review_required');
+    const reversedTotals = (await dashboard(arbitrationProvider)).settled;
+    assert.equal(reversedTotals.paidOutMinor, beforeAwardPayout.paidOutMinor);
+    assert.equal(reversedTotals.feeRevenueMinor, beforeAwardPayout.feeRevenueMinor);
+    const mixed = await arbitration(0, 'mixed');
+    const mixedResponse = await reserveAward(mixed.decision.id);
+    assert.equal(mixedResponse.status, 200, await mixedResponse.clone().text());
+    await settlePayout(await mixedResponse.json());
   } finally {
     release();
     try {
@@ -1005,6 +1093,9 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
         await deps.db.refundRequest.delete({ where: { id: refundId } });
       }
       for (const bookingId of bookingIds) {
+        await deps.db.manualSandboxPayoutReversal.deleteMany({ where: { settlement: { payout: { bookingId } } } });
+        await deps.db.manualSandboxPayout.deleteMany({ where: { payout: { bookingId } } });
+        await deps.db.payoutOrder.deleteMany({ where: { bookingId } });
         await deps.db.manualPayHereRefundEvidence.deleteMany({ where: { order: { bookingId } } });
         await deps.db.payHereRefundExecution.deleteMany({ where: { item: { request: { bookingId } } } });
         await deps.db.stripeRefundExecution.deleteMany({ where: { item: { request: { bookingId } } } });

@@ -10047,6 +10047,16 @@
                         "settled",
                         "review_required"
                       ]
+                    },
+                    "manualSandboxPayoutState": {
+                      "nullable": true,
+                      "type": "string",
+                      "enum": [
+                        "awaiting_review",
+                        "settled",
+                        "review_required",
+                        "reversed"
+                      ]
                     }
                   },
                   "required": [
@@ -10063,7 +10073,8 @@
                     "execution",
                     "refundItems",
                     "payoutId",
-                    "stripeFeeState"
+                    "stripeFeeState",
+                    "manualSandboxPayoutState"
                   ],
                   "additionalProperties": false
                 }
