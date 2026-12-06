@@ -1,7 +1,7 @@
 import type { AuthRole, Booking, PayoutOrder, Prisma, VerificationStatus } from '../../../generated/prisma/client.js';
 import { PublicError } from '../auth/errors.js';
 import { paymentBlocked } from '../bookings/lifecycle.js';
-import { assertReviewedDestination } from '../profiles/service.js';
+import { assertReviewedDestination, reviewedDestination } from '../profiles/service.js';
 
 type BookingProvider = Pick<Booking, 'providerId' | 'targetKind'>;
 type Verification = { kind: AuthRole; status: VerificationStatus };
@@ -15,18 +15,27 @@ export function providerVerifiedForPayout(
   return roles.includes(kind) && latestCases.find(row => row.kind === kind)?.status === 'approved';
 }
 
-// Call after locking the provider account and booking in the financial transaction.
-export async function assertPayoutProvider(
-  tx: Prisma.TransactionClient, booking: BookingProvider, destinationRevision: number,
-) {
-  const destination = await assertReviewedDestination(tx, booking.providerId, destinationRevision);
+async function payoutIdentityApproved(tx: Prisma.TransactionClient, booking: BookingProvider) {
   const kind = payoutProviderKind(booking.targetKind);
   const latest = await tx.verificationCase.findFirst({
     where: { providerId: booking.providerId, kind, provider: { roles: { has: kind } } },
     orderBy: { version: 'desc' },
     select: { status: true },
   });
-  if (latest?.status !== 'approved') {
+  return latest?.status === 'approved';
+}
+
+export async function reviewedPayoutRevision(tx: Prisma.TransactionClient, booking: BookingProvider) {
+  const destination = await reviewedDestination(tx, booking.providerId);
+  return destination && await payoutIdentityApproved(tx, booking) ? destination.revision : null;
+}
+
+// Call after locking the provider account and booking in the financial transaction.
+export async function assertPayoutProvider(
+  tx: Prisma.TransactionClient, booking: BookingProvider, destinationRevision: number,
+) {
+  const destination = await assertReviewedDestination(tx, booking.providerId, destinationRevision);
+  if (!await payoutIdentityApproved(tx, booking)) {
     throw new PublicError(409, 'PAYOUT_PROVIDER_VERIFICATION_REQUIRED', 'Approve the provider’s identity verification for this booking role before reserving a payout.');
   }
   return destination.revision;

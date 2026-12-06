@@ -3269,6 +3269,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/damage-claims/{id}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["DamageClaimsController_evidence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/damage-claims/{id}/resolve": {
         parameters: {
             query?: never;
@@ -3279,6 +3295,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["DamageClaimsController_resolve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/payment-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PaymentOrdersController_history"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5671,6 +5703,13 @@ export interface operations {
                         configured: boolean;
                         capabilities: string[];
                         version: string | null;
+                        /** @description Time for the API to check AI service readiness. */
+                        readinessLatencyMs: number | null;
+                        /** @description Redis server keyspace counters since its most recent statistics reset. */
+                        redisLookups: {
+                            hits: number;
+                            misses: number;
+                        } | null;
                     };
                 };
             };
@@ -7490,6 +7529,7 @@ export interface operations {
         parameters: {
             query?: {
                 cursor?: string;
+                state?: "open" | "closed";
             };
             header?: never;
             path?: never;
@@ -7597,6 +7637,8 @@ export interface operations {
                             execution: "awaiting_gateway";
                         } | null;
                         eligibleHeldMinor: number | null;
+                        feeLimitMinor: number | null;
+                        destinationRevision: number | null;
                     };
                 };
             };
@@ -7679,6 +7721,7 @@ export interface operations {
                     mode: "refund" | "provider" | "split";
                     expectedHeldMinor: number;
                     refundMinor: number;
+                    expectedFeeMinor?: number;
                     reason: string;
                     /** @enum {boolean} */
                     evidenceReviewed: true;
@@ -20564,6 +20607,52 @@ export interface operations {
             };
         };
     };
+    DamageClaimsController_evidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        claimId: string;
+                        /** Format: uuid */
+                        bookingId: string;
+                        bookingTitle: string;
+                        reportRevision: number;
+                        /** Format: date-time */
+                        submittedAt: string;
+                        /** Format: date-time */
+                        acknowledgedAt: string;
+                        units: {
+                            /** Format: uuid */
+                            unitId: string;
+                            /** @enum {string} */
+                            condition: "good" | "worn" | "damaged" | "missing";
+                            notes: string;
+                            serial: string;
+                        }[];
+                        accessories: {
+                            name: string;
+                            present: boolean;
+                        }[];
+                        photoIds: string[];
+                        notes: string;
+                    };
+                };
+            };
+        };
+    };
     DamageClaimsController_resolve: {
         parameters: {
             query?: never;
@@ -20614,6 +20703,55 @@ export interface operations {
                         currency: "LKR";
                         /** @enum {string} */
                         status: "awaiting_customer" | "awaiting_admin" | "reserved" | "resolved_zero_deposit";
+                    };
+                };
+            };
+        };
+    };
+    PaymentOrdersController_history: {
+        parameters: {
+            query?: {
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            bookingId: string;
+                            title: string | null;
+                            /** Format: date-time */
+                            startsAt: string;
+                            /** Format: date-time */
+                            completionReportedAt: string | null;
+                            documentCount: number;
+                            orders: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                bookingId: string;
+                                /** @enum {string} */
+                                purpose: "advance" | "balance" | "deposit";
+                                amountMinor: number;
+                                /** @enum {string} */
+                                currency: "LKR";
+                                /** @enum {string} */
+                                status: "open" | "pending" | "failed" | "cancelled" | "paid" | "review";
+                                /** Format: date-time */
+                                createdAt: string;
+                            }[];
+                        }[];
+                        /** Format: uuid */
+                        nextCursor: string | null;
                     };
                 };
             };

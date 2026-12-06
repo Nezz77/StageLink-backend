@@ -26,6 +26,7 @@ const evidence = z.object({
   photoIds: z.array(uuid).max(4),
   notes: z.string().trim().max(2000),
 }).strict();
+export { evidence as inspectionEvidenceSchema };
 const draftInput = change.extend({ evidence });
 const submitInput = draftInput.extend({ confirmed: z.literal(true) });
 const acknowledgeInput = change.extend({ confirmed: z.literal(true) });

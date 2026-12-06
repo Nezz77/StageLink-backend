@@ -4,6 +4,7 @@ import type { Request } from 'express';
 import { z } from 'zod';
 import type { MatchingVersion } from '../../../generated/prisma/client.js';
 import { aiCapabilities, aiHealth } from '../../../shared/ai-health.js';
+import { ensureRedis } from '../../../shared/resources.js';
 import { PublicError } from '../auth/errors.js';
 import type { AuthService } from '../auth/service.js';
 import { parse, schema } from '../payments/orders.js';
@@ -15,9 +16,15 @@ const update = z.object({
   expectedRevision: z.number().int().min(1).max(2_147_483_646), weights,
 }).strict().refine(({ weights }) => Object.values(weights).reduce((sum, value) => sum + value, 0) === 100);
 const config = z.object({ revision: z.number().int().positive(), weights, updatedAt: z.iso.datetime() });
+const redisLookups = z.object({
+  hits: z.number().int().nonnegative(),
+  misses: z.number().int().nonnegative(),
+}).describe('Redis server keyspace counters since its most recent statistics reset.');
 const status = z.object({
   status: z.enum(['ready', 'unavailable']), configured: z.boolean(),
   capabilities: aiCapabilities, version: z.string().nullable(),
+  readinessLatencyMs: z.number().int().nonnegative().nullable().describe('Time for the API to check AI service readiness.'),
+  redisLookups: redisLookups.nullable(),
 });
 const period = z.enum(['24h', '7d']);
 const capability = z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/);
@@ -33,18 +40,33 @@ function present({ revision, genre, budget, location, rating, createdAt }: Match
 }
 
 export async function checkAiService(origin: string | undefined, send = fetch) {
-  const unavailable = { status: 'unavailable' as const, configured: Boolean(origin), capabilities: [], version: null };
+  const unavailable = { status: 'unavailable' as const, configured: Boolean(origin), capabilities: [], version: null, readinessLatencyMs: null };
   if (!origin) return unavailable;
   try {
+    const started = performance.now();
     const response = await send(new URL('/health/ready', origin), {
       method: 'GET', redirect: 'error', signal: AbortSignal.timeout(2000),
     });
     if (!response.ok) return unavailable;
     const result = aiHealth.safeParse(await response.json());
     if (!result.success) return unavailable;
-    return { status: 'ready' as const, configured: true, capabilities: result.data.capabilities, version: result.data.version };
+    return { status: 'ready' as const, configured: true, capabilities: result.data.capabilities, version: result.data.version,
+      readinessLatencyMs: Math.round(performance.now() - started) };
   } catch {
     return unavailable;
+  }
+}
+
+export async function readRedisLookups(readStats: () => Promise<string>) {
+  try {
+    const stats = await readStats();
+    const hits = /^keyspace_hits:(\d+)\r?$/m.exec(stats);
+    const misses = /^keyspace_misses:(\d+)\r?$/m.exec(stats);
+    if (!hits || !misses) return null;
+    const result = redisLookups.safeParse({ hits: Number(hits[1]), misses: Number(misses[1]) });
+    return result.success ? result.data : null;
+  } catch {
+    return null;
   }
 }
 
@@ -69,7 +91,14 @@ export function makeAiOperationsController(auth: AuthService) {
     @ApiOkResponse({ schema: schema(status) })
     async status(@Req() req: Request) {
       await admin(req);
-      return checkAiService(auth.config.AI_SERVICE_ORIGIN);
+      const [service, redisLookups] = await Promise.all([
+        checkAiService(auth.config.AI_SERVICE_ORIGIN),
+        readRedisLookups(async () => {
+          await ensureRedis(auth.deps.redis);
+          return auth.deps.redis.info('stats');
+        }),
+      ]);
+      return { ...service, redisLookups };
     }
 
     @Get('config')
