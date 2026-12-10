@@ -34,6 +34,12 @@ With disposable accounts on the Mac, a brief asking for wireless lapel mics retu
 
 The public tunnel still requires owner sign-in. Verification through the protected Vercel frontend remains open.
 
+### Provider and settlement evidence on the Mac
+
+A read-only audit of the running `868c60c` candidate confirmed that Stripe test checkout, PayHere sandbox checkout and retrieval, and Text.lk were unconfigured. Email was routed to the private Mailpit inbox. FastAPI reported ready with only its health capability, and semantic recommendations were disabled.
+
+The preview database contained zero paid orders, posted journals, Stripe bank payout settlements, successful PayHere gateway refunds, confirmed manual PayHere refunds, and recorded manual sandbox payouts. This check covered the preview database. Production reconciliation and external provider delivery still require their own evidence. [Open checklist items](StageLink-Completion-Backlog.md#evidence-required-for-the-nine-open-backend-checks).
+
 ### Same-origin browser release check
 
 The frontend used a temporary HTTPS reverse proxy on the Mac with the exact `868c60c` backend image. The first browser run refreshed the session successfully but stayed on the splash screen after reload. The frontend fix bounded the splash wait, handled already-loaded images, and skipped the wait for reduced-motion users.

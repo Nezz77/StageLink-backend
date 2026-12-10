@@ -45,9 +45,9 @@ The Mac-hosted API and worker pass readiness. The protected Vercel preview used 
 | P17 SMTP and SMS | Confirmed delivery to a controlled inbox and handset, along with hosted member enrollment, replacement, consent, opt-out and history checks. Verify administrator reminder and campaign outcomes against provider delivery status. |
 | P18 production release | Live financial totals that reconcile with the supported settlement workflows, plus signed-off security, accessibility, backup restore and rollback checks for the release candidate. The Mac candidate passed a local same-origin browser check and cross-replica recommendation replay check. [Candidate evidence](PROGRESS.md#mac-recommendation-candidate-release). |
 
-### Provider requirements checked on 6 December
+### Provider requirements checked against the Mac candidate
 
-- The Mac has a private Mailpit inbox. Stripe test credentials, PayHere checkout and retrieval credentials, Text.lk sender credentials and live model keys are absent from the running preview.
+- The running Mac recommendation candidate uses a private Mailpit inbox. Stripe test, PayHere checkout and retrieval, and Text.lk were unconfigured. FastAPI reported only its health capability, with semantic recommendations disabled. The preview had no paid orders or posted journals to reconcile. [Read-only candidate audit](PROGRESS.md#provider-and-settlement-evidence-on-the-mac).
 - PayHere Sandbox simulates card payments. Checkout requires its own sandbox merchant configuration, and retrieved payment and refund evidence must belong to the same sandbox merchant. [PayHere Sandbox](https://support.payhere.lk/sandbox-and-testing).
 - PayHere documents full card refunds through its gateway and a separate manual bank route for partial refunds. P14 and P16 still require an authorized route and independently matched evidence for the exact partial amount, reservation and settlement. [PayHere refund process](https://support.payhere.lk/refund-process).
 - Confirm merchant and connected-account eligibility for the StageLink Stripe test flow. The supported Stripe country and region list omits Sri Lanka. Card presentment in LKR and a viable connected-account transfer route require their own provider evidence. [Stripe availability](https://stripe.com/global).
