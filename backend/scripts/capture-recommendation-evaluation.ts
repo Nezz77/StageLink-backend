@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { embeddingProvider } from '../shared/config.js';
 import {
-  caseKey, evaluateRecommendations, evaluateWeightedRecommendations, evaluationModel, judgments, recommendationRun,
+  caseKey, evaluateRecommendations, evaluateRentalRecommendations, evaluateWeightedRecommendations, evaluationModel,
+  judgments, recommendationRun, rentalJudgments,
 } from './evaluate-recommendations.js';
 
 const httpsOrigin = z.url({ protocol: /^https$/ }).refine(raw => {
@@ -35,6 +36,13 @@ const weightedPlan = z.object({
     new Set(cases.map(item => item.weightedRequestKey)).size === cases.length,
   'Use distinct case keys and request keys.'),
 }).strict();
+const rentalPlan = weightedPlan.extend({
+  mode: z.literal('weighted-rentals'),
+  cases: z.array(weightedCase.omit({ genres: true }).extend({ judgments: rentalJudgments })).min(1).max(5).refine(cases =>
+    new Set(cases.map(item => item.key)).size === cases.length &&
+    new Set(cases.map(item => item.weightedRequestKey)).size === cases.length,
+  'Use distinct case keys and request keys.'),
+});
 const settings = z.object({
   origin: httpsOrigin,
   webOrigin: httpsOrigin,
@@ -42,7 +50,7 @@ const settings = z.object({
     accessToken: z.string().max(2048).regex(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/),
     csrfToken: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
   }).strict(),
-  plan: z.union([pairedPlan, weightedPlan]),
+  plan: z.union([pairedPlan, weightedPlan, rentalPlan]),
 });
 
 export async function captureRecommendationEvaluation(raw: unknown, send = fetch) {
@@ -56,7 +64,7 @@ export async function captureRecommendationEvaluation(raw: unknown, send = fetch
   const cases = [];
   for (const item of config.plan.cases) {
     const path = '/api/v1/event-posts/' + item.briefId + '/recommendations';
-    const command = { expectedRevision: item.briefRevision, genres: item.genres };
+    const command = { expectedRevision: item.briefRevision, ...('genres' in item ? { genres: item.genres } : {}) };
     let stage: 'create_weighted' | 'create_semantic' | 'read_weighted' | 'read_semantic' = 'create_weighted';
     let httpStatus: number | undefined;
     async function request(endpoint: string, options: RequestInit) {
@@ -107,9 +115,11 @@ export async function captureRecommendationEvaluation(raw: unknown, send = fetch
   }
   return {
     captured: true as const,
-    evaluation: 'mode' in config.plan
-      ? evaluateWeightedRecommendations({ version: 1, mode: config.plan.mode, cases })
-      : evaluateRecommendations({ version: 1, expectedModel: config.plan.expectedModel, cases }),
+    evaluation: 'expectedModel' in config.plan
+      ? evaluateRecommendations({ version: 1, expectedModel: config.plan.expectedModel, cases })
+      : config.plan.mode === 'weighted-rentals'
+        ? evaluateRentalRecommendations({ version: 1, mode: config.plan.mode, cases })
+        : evaluateWeightedRecommendations({ version: 1, mode: config.plan.mode, cases }),
   };
 }
 

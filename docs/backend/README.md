@@ -427,9 +427,9 @@ Verified administrators can send `POST /api/v1/admin/ai/listing-embeddings/:gigI
 
 ## Equipment and bundle recommendations
 
-Event brief recommendation responses include up to three equipment or bundle alternatives in `rentalItems`. The API matches equipment requirements against published item titles and categories. For bundles it uses the current component publications. It scores requirement coverage, price, location and reviews using the recorded weights. Each result gives an estimated one-day subtotal for the suggested quantity before any deposit. The budget applies to each alternative individually.
+Event brief recommendation responses include up to three equipment or bundle alternatives in `rentalItems`. The API matches equipment requirements against published item titles and categories. It recognizes common variants such as mic and microphone, lapel and lavalier, and mixing console and mixer. A requirement can include a purpose after “for”, such as “wireless lapel mic for speeches”. The matcher still requires the equipment descriptors before that phrase. Bundles use the current component publications. The ranking scores requirement coverage, price, location and reviews using the recorded weights. Each result gives an estimated one-day subtotal for the suggested quantity before any deposit. The budget applies to each alternative individually.
 
-The ranking checks reservations and serial availability across the event date in Sri Lanka. Customers confirm the exact dates, times, price and stock in the booking flow. A saved run retains its original estimates, and `currentVersion` indicates whether the listing still has the recommended publication. Runs created before this feature return an empty rental list. Rental matching uses the StageLink catalog and stays the same when an optional model reranks the artist results.
+The ranking checks reservations and serial availability across the event date in Sri Lanka. A rental provider must have an open interval that day after applying calendar hours and blackouts. The event time describes the event itself. Customers choose their pickup and return times and confirm the price and stock in the booking flow. A saved run retains its original estimates, and `currentVersion` indicates whether the listing still has the recommended publication. Runs created before this feature return an empty rental list. Rental matching uses the StageLink catalog and stays the same when an optional model reranks the artist results.
 
 ## Semantic recommendations
 
@@ -444,6 +444,12 @@ Semantic calls are limited to five per customer per 24 hours and `AI_SEMANTIC_DA
 Use `recommendations:capture` with a plan containing `version: 1` and `mode: "weighted"` to evaluate the weighted ranker without an embedding model. Include the case's `weightedRequestKey` and relevance judgments using the case format below. Omit `expectedModel` and `semanticRequestKey`. The command captures and rereads only weighted results, then reports top-three reciprocal rank, nDCG and judged recall. It excludes cases with stale or unjudged results.
 
 The representative ranking integration covers 14 fictional listings and five Sri Lankan event briefs. It assigns relevance before making API requests. The initial isolated PostgreSQL run scored all five cases with mean reciprocal rank and judged recall of 1.00 and mean nDCG@3 of 0.914. The jazz gala and baila wedding ranked a lower-priced solo act above the preferred ensemble, reflecting the signals available to the weighted ranker. This run establishes a weighted baseline for comparison with the configured hosted model.
+
+### Weighted equipment and bundle evaluation
+
+Use `recommendations:capture` with `version: 1` and `mode: "weighted-rentals"` to score the rental part of a brief. For each case, set `key`, `briefId`, `briefRevision`, `weightedRequestKey`, and `judgments`. A judgment uses `{listingId, relevance}`. Label every returned equipment item and package, and include other relevant listings before checking the results. Use relevance grades 0 to 3, with at least one positive judgment per case. Use a fresh request key for each case or a previously saved run with verified rental results.
+
+The capture disables model calls and reads the saved recommendation from the API. The report uses reciprocal rank, nDCG and judged recall at three. An empty rental ranking scores zero. Missing rental data, stale publications, and unjudged returned listings exclude a case. Reports contain the case keys and scores. To score previously saved responses offline, pass a manifest with the same version and mode to `recommendations:evaluate`. Each case in that manifest uses `key`, `judgments` and the saved response as `weighted`.
 
 ### Paired ranking evaluation
 

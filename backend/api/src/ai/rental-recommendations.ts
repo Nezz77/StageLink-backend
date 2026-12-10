@@ -7,6 +7,7 @@ import { bookingSelection } from '../bookings/selection.js';
 import { publicRentalFilter } from '../catalog/rentals.js';
 import { providerWithinRadius } from '../catalog/search.js';
 import { briefRequirements } from '../events/briefs.js';
+import { colomboEventWindow, hasOpenRecommendationInterval, recommendationCalendar } from './recommendation-calendar.js';
 
 const rentalResult = z.object({
   listingId: z.string().uuid(),
@@ -39,6 +40,16 @@ export async function presentRentalRecommendations(tx: Prisma.TransactionClient,
 
 const dayMs = 86_400_000;
 
+function equipmentKeywords(text: Prisma.Sql) {
+  return Prisma.sql`regexp_replace(
+    regexp_replace(
+      regexp_replace(lower(${text}), '\\m(lapels?|laval(iere|ier)s?)\\M', 'lavalier', 'g'),
+      '\\m(mics?|microphones?)\\M', 'microphone', 'g'
+    ),
+    '\\m(mixing consoles?|mixers?)\\M', 'mixer', 'g'
+  )`;
+}
+
 export async function rankRentals(tx: Prisma.TransactionClient, brief: EventBrief, weights: MatchingVersion) {
   const needs = briefRequirements.parse(brief.requirements).filter(requirement => requirement.category === 'equipment');
   if (!needs.length) return [];
@@ -47,9 +58,13 @@ export async function rankRentals(tx: Prisma.TransactionClient, brief: EventBrie
     ? providerWithinRadius(brief.matchLatitude.toNumber(), brief.matchLongitude.toNumber(), brief.matchRadiusKm)
     : Prisma.sql`lower(trim(p.approved_snapshot->>'city')) = ${city}`;
 
+  const date = brief.eventDate.toISOString().slice(0, 10);
   const candidates = await tx.$queryRaw<RentalResult[]>`
-    WITH needs AS MATERIALIZED (
-      SELECT quantity, plainto_tsquery('english', description) AS keywords
+    WITH ${colomboEventWindow(date)}, needs AS MATERIALIZED (
+      SELECT quantity, plainto_tsquery('english', ${equipmentKeywords(Prisma.sql`description`)}) AS keywords,
+             plainto_tsquery('english', ${equipmentKeywords(Prisma.sql`
+               regexp_replace(description, '\\s+for\\s+.+$', '', 'i')
+             `)}) AS equipment_keywords
       FROM jsonb_to_recordset(${JSON.stringify(needs)}::jsonb) AS need(description text, quantity integer)
     )
     SELECT l.id AS "listingId", l.kind::text, v.title, v.version, p.approved_snapshot->>'city' AS city,
@@ -65,6 +80,8 @@ export async function rankRentals(tx: Prisma.TransactionClient, brief: EventBrie
     JOIN rental_listing_versions v ON v.listing_id = l.id AND v.version = l.published_version
     JOIN auth_users u ON u.id = l.owner_id
     JOIN provider_profiles p ON p.user_id = l.owner_id AND p.kind = 'renter'
+    CROSS JOIN event_window
+    ${recommendationCalendar()}
     CROSS JOIN LATERAL (
       WITH components AS (
         SELECT l.id, v.title, v.category, 1 AS units
@@ -83,8 +100,11 @@ export async function rankRentals(tx: Prisma.TransactionClient, brief: EventBrie
         FROM needs
         CROSS JOIN LATERAL (
           SELECT id, units FROM components
-          WHERE to_tsvector('english', title || ' ' || category) @@ needs.keywords
-          ORDER BY units DESC, id ASC LIMIT 1
+          CROSS JOIN LATERAL (
+            SELECT to_tsvector('english', ${equipmentKeywords(Prisma.sql`title || ' ' || category`)}) AS terms
+          ) catalog
+          WHERE catalog.terms @@ needs.keywords OR catalog.terms @@ needs.equipment_keywords
+          ORDER BY (catalog.terms @@ needs.keywords) DESC, units DESC, id ASC LIMIT 1
         ) component
         GROUP BY component.id, component.units
       )
@@ -101,11 +121,11 @@ export async function rankRentals(tx: Prisma.TransactionClient, brief: EventBrie
       AND v.daily_rate_minor <= ${brief.budgetMinor} AND subtotal.minor <= ${brief.budgetMinor}
       AND u.disabled_at IS NULL AND u.email_verified_at IS NOT NULL AND 'renter'::"AuthRole" = ANY(u.roles)
       AND p.approved_revision IS NOT NULL AND p.approved_snapshot IS NOT NULL
+      AND (${hasOpenRecommendationInterval})
     ORDER BY score DESC, l.id ASC
   `;
   if (!candidates.length) return [];
 
-  const date = brief.eventDate.toISOString().slice(0, 10);
   const startsAt = new Date(date + 'T00:00:00+05:30');
   const window = { startsAt, endsAt: new Date(startsAt.getTime() + dayMs) };
   const now = await databaseNow(tx);
