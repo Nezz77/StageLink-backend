@@ -566,6 +566,8 @@ model EventBrief {
   title String @db.VarChar(120)
   description String @db.VarChar(2000)
   eventDate DateTime @map("event_date") @db.Date
+  eventType String? @map("event_type") @db.VarChar(80)
+  eventTime String? @map("event_time") @db.VarChar(5)
   city String @db.VarChar(100)
   matchLatitude Decimal? @map("match_latitude") @db.Decimal(9,6)
   matchLongitude Decimal? @map("match_longitude") @db.Decimal(9,6)

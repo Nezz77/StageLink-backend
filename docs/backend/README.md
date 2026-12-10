@@ -385,6 +385,8 @@ Customers can request up to three ranked published gigs at `POST /api/v1/event-p
 
 Event briefs and their private drafts accept an optional `location` with `latitude`, `longitude`, and an integer `radiusKm` from 1 to 500. With a radius, weighted and semantic recommendations award the configured location points to providers whose approved approximate coordinates fall within it. Other artists can still rank based on the remaining criteria. When the brief has no location, the city name determines the location points. Send `location: null` in a brief edit to clear the preference. Coordinates stay in the owner’s brief and are omitted from recommendation results and embedding requests.
 
+Private briefs and drafts also accept an optional `eventType` (up to 80 characters) and `eventTime` (24-hour `HH:mm` in Asia/Colombo). A brief edit preserves omitted fields and clears fields sent as `null`. Recommendation availability is estimated using the date. Exact time and duration are checked during booking.
+
 ## Prompt model previews
 
 The administrator preview endpoint `POST /api/v1/admin/ai/prompts/:key/preview` resolves the template with the supplied fields. Set `generate: true` to request a model suggestion as well. The response includes the rendered template, model status and optional plain-text draft for review.

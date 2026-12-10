@@ -6,6 +6,7 @@ import type { Prisma, PrivateDraft } from '../../../generated/prisma/client.js';
 import type { AuthService } from '../auth/service.js';
 import { PublicError } from '../auth/errors.js';
 import { ProfileService } from '../profiles/service.js';
+import { briefDetails } from './brief-details.js';
 import { briefLocation } from './brief-location.js';
 
 const keySchema = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,79}$/);
@@ -16,6 +17,7 @@ const draftFields = z.object({
   description: z.string().max(2000).optional(),
   city: z.string().max(100).optional(),
   eventDate: z.iso.date().optional(),
+  ...briefDetails,
   budgetMinor: z.number().int().min(1).max(2_147_483_647).optional(),
   location: briefLocation.nullable().optional(),
   requirements: z.array(z.object({

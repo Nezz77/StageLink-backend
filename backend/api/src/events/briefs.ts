@@ -7,6 +7,7 @@ import type { AuthService, Identity } from '../auth/service.js';
 import { PublicError } from '../auth/errors.js';
 import { ProfileService } from '../profiles/service.js';
 import { consumeDraft, draftReference } from './drafts.js';
+import { briefDetails } from './brief-details.js';
 import { briefLocation } from './brief-location.js';
 
 const uuid = z.string().uuid();
@@ -20,6 +21,7 @@ export const briefRequirements = z.array(z.object({
 }).strict()).max(25);
 const fields = z.object({
   title: text(120), description: text(2000), eventDate: date, city: text(100),
+  ...briefDetails,
   budgetMinor: z.number().int().min(1).max(2_147_483_647), currency: z.literal('LKR'),
   requirements: briefRequirements, location: briefLocation.nullable().optional(),
 }).strict();
@@ -36,15 +38,16 @@ const pageSize = 30;
 
 function parse<T>(type: z.ZodType<T>, value: unknown): T {
   const result = type.safeParse(value);
-  if (!result.success) throw new PublicError(400, 'INVALID_EVENT_BRIEF', 'Check the event date, LKR budget, and requirements.');
+  if (!result.success) throw new PublicError(400, 'INVALID_EVENT_BRIEF', 'Check the event details, LKR budget, and requirements.');
   return result.data;
 }
 
 function present(record: EventBrief) {
-  const { id, title, description, city, budgetMinor, revision, eventDate, createdAt, updatedAt } = record;
+  const { id, title, description, city, budgetMinor, revision, eventDate, eventType, eventTime, createdAt, updatedAt } = record;
   return {
     id, title, description, city, budgetMinor, revision, currency: 'LKR' as const,
-    eventDate: eventDate.toISOString().slice(0, 10), requirements: briefRequirements.parse(record.requirements),
+    eventDate: eventDate.toISOString().slice(0, 10), eventType, eventTime,
+    requirements: briefRequirements.parse(record.requirements),
     ...(record.matchLatitude !== null && record.matchLongitude !== null && record.matchRadiusKm !== null
       ? { location: {
         latitude: record.matchLatitude.toNumber(), longitude: record.matchLongitude.toNumber(), radiusKm: record.matchRadiusKm,

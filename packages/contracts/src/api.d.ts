@@ -15953,6 +15953,9 @@ export interface operations {
                             /** Format: date */
                             eventDate: string;
                             city: string;
+                            eventType?: string | null;
+                            /** @description Local event time in Asia/Colombo, in 24-hour HH:mm format. */
+                            eventTime?: string | null;
                             budgetMinor: number;
                             /** @enum {string} */
                             currency: "LKR";
@@ -16004,6 +16007,9 @@ export interface operations {
                         /** Format: date */
                         eventDate: string;
                         city: string;
+                        eventType?: string | null;
+                        /** @description Local event time in Asia/Colombo, in 24-hour HH:mm format. */
+                        eventTime?: string | null;
                         budgetMinor: number;
                         /** @enum {string} */
                         currency: "LKR";
@@ -16077,6 +16083,9 @@ export interface operations {
                     /** Format: date */
                     eventDate?: string;
                     city?: string;
+                    eventType?: string | null;
+                    /** @description Local event time in Asia/Colombo, in 24-hour HH:mm format. */
+                    eventTime?: string | null;
                     budgetMinor?: number;
                     /** @enum {string} */
                     currency?: "LKR";
@@ -16107,6 +16116,9 @@ export interface operations {
                         /** Format: date */
                         eventDate: string;
                         city: string;
+                        eventType?: string | null;
+                        /** @description Local event time in Asia/Colombo, in 24-hour HH:mm format. */
+                        eventTime?: string | null;
                         budgetMinor: number;
                         /** @enum {string} */
                         currency: "LKR";
@@ -16148,6 +16160,9 @@ export interface operations {
                     /** Format: date */
                     eventDate: string;
                     city: string;
+                    eventType?: string | null;
+                    /** @description Local event time in Asia/Colombo, in 24-hour HH:mm format. */
+                    eventTime?: string | null;
                     budgetMinor: number;
                     /** @enum {string} */
                     currency: "LKR";
@@ -16183,6 +16198,9 @@ export interface operations {
                         /** Format: date */
                         eventDate: string;
                         city: string;
+                        eventType?: string | null;
+                        /** @description Local event time in Asia/Colombo, in 24-hour HH:mm format. */
+                        eventTime?: string | null;
                         budgetMinor: number;
                         /** @enum {string} */
                         currency: "LKR";
@@ -16333,6 +16351,9 @@ export interface operations {
                                     city?: string;
                                     /** Format: date */
                                     eventDate?: string;
+                                    eventType?: string | null;
+                                    /** @description Local event time in Asia/Colombo, in 24-hour HH:mm format. */
+                                    eventTime?: string | null;
                                     budgetMinor?: number;
                                     location?: {
                                         latitude: number;
@@ -16385,6 +16406,9 @@ export interface operations {
                             city?: string;
                             /** Format: date */
                             eventDate?: string;
+                            eventType?: string | null;
+                            /** @description Local event time in Asia/Colombo, in 24-hour HH:mm format. */
+                            eventTime?: string | null;
                             budgetMinor?: number;
                             location?: {
                                 latitude: number;
@@ -16426,6 +16450,9 @@ export interface operations {
                                 city?: string;
                                 /** Format: date */
                                 eventDate?: string;
+                                eventType?: string | null;
+                                /** @description Local event time in Asia/Colombo, in 24-hour HH:mm format. */
+                                eventTime?: string | null;
                                 budgetMinor?: number;
                                 location?: {
                                     latitude: number;
