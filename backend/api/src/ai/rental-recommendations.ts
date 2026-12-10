@@ -40,6 +40,16 @@ export async function presentRentalRecommendations(tx: Prisma.TransactionClient,
 
 const dayMs = 86_400_000;
 
+function equipmentKeywords(text: Prisma.Sql) {
+  return Prisma.sql`regexp_replace(
+    regexp_replace(
+      regexp_replace(lower(${text}), '\\m(lapels?|laval(iere|ier)s?)\\M', 'lavalier', 'g'),
+      '\\m(mics?|microphones?)\\M', 'microphone', 'g'
+    ),
+    '\\m(mixing consoles?|mixers?)\\M', 'mixer', 'g'
+  )`;
+}
+
 export async function rankRentals(tx: Prisma.TransactionClient, brief: EventBrief, weights: MatchingVersion) {
   const needs = briefRequirements.parse(brief.requirements).filter(requirement => requirement.category === 'equipment');
   if (!needs.length) return [];
@@ -51,7 +61,10 @@ export async function rankRentals(tx: Prisma.TransactionClient, brief: EventBrie
   const date = brief.eventDate.toISOString().slice(0, 10);
   const candidates = await tx.$queryRaw<RentalResult[]>`
     WITH ${colomboEventWindow(date)}, needs AS MATERIALIZED (
-      SELECT quantity, plainto_tsquery('english', description) AS keywords
+      SELECT quantity, plainto_tsquery('english', ${equipmentKeywords(Prisma.sql`description`)}) AS keywords,
+             plainto_tsquery('english', ${equipmentKeywords(Prisma.sql`
+               regexp_replace(description, '\\s+for\\s+.+$', '', 'i')
+             `)}) AS equipment_keywords
       FROM jsonb_to_recordset(${JSON.stringify(needs)}::jsonb) AS need(description text, quantity integer)
     )
     SELECT l.id AS "listingId", l.kind::text, v.title, v.version, p.approved_snapshot->>'city' AS city,
@@ -87,8 +100,11 @@ export async function rankRentals(tx: Prisma.TransactionClient, brief: EventBrie
         FROM needs
         CROSS JOIN LATERAL (
           SELECT id, units FROM components
-          WHERE to_tsvector('english', title || ' ' || category) @@ needs.keywords
-          ORDER BY units DESC, id ASC LIMIT 1
+          CROSS JOIN LATERAL (
+            SELECT to_tsvector('english', ${equipmentKeywords(Prisma.sql`title || ' ' || category`)}) AS terms
+          ) catalog
+          WHERE catalog.terms @@ needs.keywords OR catalog.terms @@ needs.equipment_keywords
+          ORDER BY (catalog.terms @@ needs.keywords) DESC, units DESC, id ASC LIMIT 1
         ) component
         GROUP BY component.id, component.units
       )

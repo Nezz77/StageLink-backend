@@ -222,6 +222,35 @@ test('rental recommendations match the equipment brief and store private, versio
     const closed = await rerank();
     assert.equal(closed.status, 200);
     assert.deepEqual(closed.data.rentalItems, [], 'A closed day excludes the provider');
+
+    await deps.db.availabilityCalendar.update({ where: { ownerId: renter.id }, data: { hours } });
+    const lavalier = await listing('Wireless Lavalier Microphone', 90_000);
+    const handheld = await listing('Wireless Handheld Mic', 70_000);
+    const wired = await listing('Wired Lavalier Microphone', 35_000);
+    const mixer = await listing('Digital Mixer', 210_000);
+    const speechBundle = await listing('Speech Audio Kit', 255_000, {
+      kind: 'bundle', category: 'Other', bundleItems: [
+        { listingId: lavalier.id, title: lavalier.title, version: 1, quantity: 2 },
+        { listingId: mixer.id, title: mixer.title, version: 1, quantity: 1 },
+      ],
+    });
+    const speech = await call<{ id: string; revision: number }>('event-posts', ownerSession, {
+      title: 'Awards ceremony', description: 'An awards ceremony and speeches', eventDate, city: 'Colombo',
+      budgetMinor: 520_000, currency: 'LKR', requirements: [
+        { category: 'equipment', description: 'Wireless lapel mics for awards speeches', quantity: 2 },
+        { category: 'equipment', description: 'Digital mixing console for music cues', quantity: 1 },
+      ],
+    });
+    assert.equal(speech.status, 200);
+    const speechMatches = await call<Run>('event-posts/' + speech.data.id + '/recommendations', ownerSession, {
+      ...command, expectedRevision: speech.data.revision, requestKey: randomUUID(),
+    });
+    assert.equal(speechMatches.status, 200);
+    assert.equal(speechMatches.data.rentalItems[0]?.listingId, speechBundle.id);
+    assert.equal(speechMatches.data.rentalItems[0]?.matchedRequirements, 2);
+    assert.equal(speechMatches.data.rentalItems[0]?.quantity, 1);
+    assert.deepEqual(speechMatches.data.rentalItems.map(item => item.listingId).sort(), [speechBundle.id, lavalier.id, mixer.id].sort());
+    assert.ok(speechMatches.data.rentalItems.every(item => item.listingId !== handheld.id && item.listingId !== wired.id));
   } finally {
     try {
       const owned = { in: users };
