@@ -445,6 +445,12 @@ Use `recommendations:capture` with a plan containing `version: 1` and `mode: "we
 
 The representative ranking integration covers 14 fictional listings and five Sri Lankan event briefs. It assigns relevance before making API requests. The initial isolated PostgreSQL run scored all five cases with mean reciprocal rank and judged recall of 1.00 and mean nDCG@3 of 0.914. The jazz gala and baila wedding ranked a lower-priced solo act above the preferred ensemble, reflecting the signals available to the weighted ranker. This run establishes a weighted baseline for comparison with the configured hosted model.
 
+### Weighted equipment and bundle evaluation
+
+Use `recommendations:capture` with `version: 1` and `mode: "weighted-rentals"` to score the rental part of a brief. For each case, set `key`, `briefId`, `briefRevision`, `weightedRequestKey`, and `judgments`. A judgment uses `{listingId, relevance}`. Label every returned equipment item and package, and include other relevant listings before checking the results. Use relevance grades 0 to 3, with at least one positive judgment per case. Use a fresh request key for each case or a previously saved run with verified rental results.
+
+The capture disables model calls and reads the saved recommendation from the API. The report uses reciprocal rank, nDCG and judged recall at three. An empty rental ranking scores zero. Missing rental data, stale publications, and unjudged returned listings exclude a case. Reports contain the case keys and scores. To score previously saved responses offline, pass a manifest with the same version and mode to `recommendations:evaluate`. Each case in that manifest uses `key`, `judgments` and the saved response as `weighted`.
+
 ### Paired ranking evaluation
 
 For each staging brief, capture one weighted run and one run with `useSemantic: true`. Use separate request keys and keep the brief revision, requested genres, published catalog and matching weights fixed. Save both responses from `GET /api/v1/recommendations/:id`. Label results before inspecting how the two rankers ordered them.

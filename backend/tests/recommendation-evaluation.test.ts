@@ -168,3 +168,37 @@ test('weighted-only capture scores the saved baseline without opting into a mode
     assert.equal(partial.evaluation.mean.weighted, null);
   }
 });
+
+test('rental capture judges the saved equipment results and distinguishes missing evidence from an empty ranking', async () => {
+  const scenario = {
+    key: 'speech-audio', briefId: captureCase.briefId, briefRevision: captureCase.briefRevision,
+    weightedRequestKey: captureCase.weightedRequestKey,
+    judgments: [{ listingId: id(40), relevance: 3 }, { listingId: id(41), relevance: 0 }],
+  };
+  const options = { ...captureSettings, plan: { version: 1, mode: 'weighted-rentals', cases: [scenario] } };
+  const item = { listingId: id(40), version: 1, currentVersion: true };
+  async function score(rentalItems?: (typeof item)[]) {
+    let calls = 0;
+    const report = await captureRecommendationEvaluation(options, async (_url, input) => {
+      calls++;
+      if (input?.method === 'POST') {
+        assert.deepEqual(JSON.parse(String(input.body)), {
+          expectedRevision: scenario.briefRevision, requestKey: scenario.weightedRequestKey, useSemantic: false,
+        });
+      }
+      return Response.json({ ...pair.weighted, rentalItems });
+    });
+    assert.equal(calls, 2);
+    assert.ok(report.captured && 'mode' in report.evaluation);
+    assert.equal(report.evaluation.mode, 'weighted-rentals');
+    assert.doesNotMatch(JSON.stringify(report), /00000000-0000-4000|staging\.session\.fixture/);
+    return report.evaluation;
+  }
+  assert.deepEqual((await score([item])).mean.weighted, { reciprocalRankAt3: 1, ndcgAt3: 1, judgedRecallAt3: 1 });
+  assert.deepEqual((await score([])).mean.weighted, { reciprocalRankAt3: 0, ndcgAt3: 0, judgedRecallAt3: 0 });
+  assert.deepEqual((await score()).cases, [{ key: scenario.key, status: 'excluded', reason: 'rental_snapshot_missing' }]);
+  assert.deepEqual((await score([{ ...item, currentVersion: false }])).cases,
+    [{ key: scenario.key, status: 'excluded', reason: 'listing_revision_changed' }]);
+  assert.deepEqual((await score([{ ...item, listingId: id(99) }])).cases,
+    [{ key: scenario.key, status: 'excluded', reason: 'unjudged_result' }]);
+});
