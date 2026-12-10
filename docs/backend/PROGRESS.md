@@ -40,6 +40,12 @@ The frontend used a temporary HTTPS reverse proxy on the Mac with the exact `868
 
 After the fix, Chromium passed the flow with both normal and reduced motion. The same-origin browser kept an HttpOnly, Secure, SameSite=Strict refresh cookie and reopened the private brief without a second login. At 320 CSS pixels, Tab reached the consent control, Space selected it, and its associated text named Gemini and the brief fields the customer could share. A fake provider received one request per explicit opt-in. The local browser stack and fixtures were removed. [Frontend PR #60](https://github.com/Nezz77/StageLink/pull/60).
 
+### Recommendation concurrency across two replicas
+
+Two private API containers ran candidate `868c60c` on the same isolated PostgreSQL and Redis services. Six customer fixtures searched 30 equipment and bundle publications. Sixty weighted requests ran in five batches of 12, with each request key submitted to both replicas. The matching responses were identical and PostgreSQL stored exactly 30 runs. The ranked results respected the rental provider blackout and matched the requested microphone and mixer. An unrelated customer received HTTP 404 when reading a saved run.
+
+The measured HTTP round trips were 52 ms median, 166 ms p95, and 169 ms maximum in this short Mac loopback run. These measurements cover the local fixture and exclude the public tunnel, Vercel and live providers. The disposable containers and databases were removed.
+
 ## 10 December current Mac recovery checks
 
 The restore drill read the database configuration from both running services. A scratch restore of the active preview database matched its rows, sequences, constraints, indexes, triggers, and routines. The drill removed the archive and scratch database. Both services continued using the original database.
