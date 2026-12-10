@@ -34,6 +34,12 @@ With disposable accounts on the Mac, a brief asking for wireless lapel mics retu
 
 The public tunnel still requires owner sign-in. Verification through the protected Vercel frontend remains open.
 
+### Same-origin browser release check
+
+The frontend used a temporary HTTPS reverse proxy on the Mac with the exact `868c60c` backend image. The first browser run refreshed the session successfully but stayed on the splash screen after reload. The frontend fix bounded the splash wait, handled already-loaded images, and skipped the wait for reduced-motion users.
+
+After the fix, Chromium passed the flow with both normal and reduced motion. The same-origin browser kept an HttpOnly, Secure, SameSite=Strict refresh cookie and reopened the private brief without a second login. At 320 CSS pixels, Tab reached the consent control, Space selected it, and its associated text named Gemini and the brief fields the customer could share. A fake provider received one request per explicit opt-in. The local browser stack and fixtures were removed. [Frontend PR #60](https://github.com/Nezz77/StageLink/pull/60).
+
 ## 10 December current Mac recovery checks
 
 The restore drill read the database configuration from both running services. A scratch restore of the active preview database matched its rows, sequences, constraints, indexes, triggers, and routines. The drill removed the archive and scratch database. Both services continued using the original database.
