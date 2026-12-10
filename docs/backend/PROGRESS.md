@@ -44,7 +44,7 @@ After the fix, Chromium passed the flow with both normal and reduced motion. The
 
 Two private API containers ran candidate `868c60c` on the same isolated PostgreSQL and Redis services. Six customer fixtures searched 30 equipment and bundle publications. Sixty weighted requests ran in five batches of 12, with each request key submitted to both replicas. The matching responses were identical and PostgreSQL stored exactly 30 runs. The ranked results respected the rental provider blackout and matched the requested microphone and mixer. An unrelated customer received HTTP 404 when reading a saved run.
 
-The measured HTTP round trips were 52 ms median, 166 ms p95, and 169 ms maximum in this short Mac loopback run. These measurements cover the local fixture and exclude the public tunnel, Vercel and live providers. The disposable containers and databases were removed.
+The measured HTTP round trips were 52 ms median, 166 ms p95, and 169 ms maximum on the Mac's private Docker network. These measurements cover the local fixture and exclude the public tunnel, Vercel and live providers. The disposable containers and databases were removed.
 
 ## 10 December current Mac recovery checks
 
