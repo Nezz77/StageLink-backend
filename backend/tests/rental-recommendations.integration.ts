@@ -195,6 +195,65 @@ test('rental recommendations match the equipment brief and store private, versio
     assert.notEqual(fresh.data.id, first.data.id);
     assert.deepEqual(fresh.data.rentalItems.map(item => item.listingId).sort(), [bundle.id, reserved.id, reservedBundle.id].sort());
     assert.ok(fresh.data.rentalItems.every(item => item.currentVersion));
+
+    const hours = Array.from({ length: 7 }, (_, day) => ({ day, opens: '03:30', closes: '11:30' }));
+    await deps.db.availabilityCalendar.create({ data: { ownerId: renter.id, timezone: 'UTC', hours } });
+    async function blackout(fromHour: number, untilHour: number) {
+      await deps.db.availabilityBlock.create({ data: {
+        ownerId: renter.id, reason: 'Fixture blackout',
+        startsAt: new Date(dayStart + fromHour * 60 * minute),
+        endsAt: new Date(dayStart + untilHour * 60 * minute),
+      } });
+    }
+    const rerank = () => call<Run>(path, ownerSession, { ...command, requestKey: randomUUID() });
+    await blackout(9, 13);
+    const afternoon = await rerank();
+    assert.equal(afternoon.status, 200);
+    assert.deepEqual(afternoon.data.rentalItems, fresh.data.rentalItems, 'A partial blackout leaves open rental hours');
+
+    await blackout(13, 17);
+    const blocked = await rerank();
+    assert.equal(blocked.status, 200);
+    assert.deepEqual(blocked.data.rentalItems, [], 'Adjacent blackouts covering open hours exclude the provider');
+    assert.deepEqual(await call('recommendations/' + afternoon.data.id, ownerSession), afternoon, 'Saved estimates remain a snapshot');
+
+    await deps.db.availabilityBlock.deleteMany({ where: { ownerId: renter.id } });
+    await deps.db.availabilityCalendar.update({ where: { ownerId: renter.id }, data: {
+      hours: hours.map(day => day.day === new Date(dayStart + 12 * 60 * minute).getUTCDay()
+        ? { day: day.day, opens: null, closes: null } : day),
+    } });
+    const closed = await rerank();
+    assert.equal(closed.status, 200);
+    assert.deepEqual(closed.data.rentalItems, [], 'A closed day excludes the provider');
+
+    await deps.db.availabilityCalendar.update({ where: { ownerId: renter.id }, data: { hours } });
+    const lavalier = await listing('Wireless Lavalier Microphone', 90_000);
+    const handheld = await listing('Wireless Handheld Mic', 70_000);
+    const wired = await listing('Wired Lavalier Microphone', 35_000);
+    const mixer = await listing('Digital Mixer', 210_000);
+    const speechBundle = await listing('Speech Audio Kit', 255_000, {
+      kind: 'bundle', category: 'Other', bundleItems: [
+        { listingId: lavalier.id, title: lavalier.title, version: 1, quantity: 2 },
+        { listingId: mixer.id, title: mixer.title, version: 1, quantity: 1 },
+      ],
+    });
+    const speech = await call<{ id: string; revision: number }>('event-posts', ownerSession, {
+      title: 'Awards ceremony', description: 'An awards ceremony and speeches', eventDate, city: 'Colombo',
+      budgetMinor: 520_000, currency: 'LKR', requirements: [
+        { category: 'equipment', description: 'Wireless lapel mics for awards speeches', quantity: 2 },
+        { category: 'equipment', description: 'Digital mixing console for music cues', quantity: 1 },
+      ],
+    });
+    assert.equal(speech.status, 200);
+    const speechMatches = await call<Run>('event-posts/' + speech.data.id + '/recommendations', ownerSession, {
+      ...command, expectedRevision: speech.data.revision, requestKey: randomUUID(),
+    });
+    assert.equal(speechMatches.status, 200);
+    assert.equal(speechMatches.data.rentalItems[0]?.listingId, speechBundle.id);
+    assert.equal(speechMatches.data.rentalItems[0]?.matchedRequirements, 2);
+    assert.equal(speechMatches.data.rentalItems[0]?.quantity, 1);
+    assert.deepEqual(speechMatches.data.rentalItems.map(item => item.listingId).sort(), [speechBundle.id, lavalier.id, mixer.id].sort());
+    assert.ok(speechMatches.data.rentalItems.every(item => item.listingId !== handheld.id && item.listingId !== wired.id));
   } finally {
     try {
       const owned = { in: users };

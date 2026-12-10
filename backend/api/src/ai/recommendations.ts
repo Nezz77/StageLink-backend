@@ -12,6 +12,7 @@ import { providerWithinRadius } from '../catalog/search.js';
 import { parse, schema, uuid } from '../payments/orders.js';
 import { ProfileService } from '../profiles/service.js';
 import { listingEmbeddingInput, requestEmbedding } from './embedding-client.js';
+import { colomboEventWindow, hasOpenRecommendationInterval, recommendationCalendar } from './recommendation-calendar.js';
 import { presentRentalRecommendations, rankRentals, rentalRecommendationItems } from './rental-recommendations.js';
 import { briefEmbeddingInput, compatibleEmbeddings, minimumEmbeddedCandidates, rerank, semanticCandidateLimit, semanticWeight } from './semantic-ranking.js';
 
@@ -58,16 +59,8 @@ export async function rank(
     ? providerWithinRadius(brief.matchLatitude.toNumber(), brief.matchLongitude.toNumber(), brief.matchRadiusKm)
     : Prisma.sql`lower(trim(p.approved_snapshot->>'city')) = ${normalize(brief.city)}`;
   const date = brief.eventDate.toISOString().slice(0, 10);
-  const startsAt = Prisma.sql`((${date}::date + COALESCE(${brief.eventTime}::time, time '00:00')) AT TIME ZONE 'Asia/Colombo')`;
-  const endsAt = brief.eventTime === null
-    ? Prisma.sql`((${date}::date + 1)::timestamp AT TIME ZONE 'Asia/Colombo')`
-    : Prisma.sql`${startsAt} + interval '1 millisecond'`;
   const rows = await tx.$queryRaw<z.infer<typeof result>[]>`
-    WITH event_window AS MATERIALIZED (
-      SELECT tstzrange(${startsAt}, ${endsAt}, '[)') AS span, clock_timestamp() AS observed_at
-    ), calendar_zones AS MATERIALIZED (
-      SELECT DISTINCT lower(name) AS name FROM pg_timezone_names
-    )
+    WITH ${colomboEventWindow(date, brief.eventTime)}
     SELECT l.id AS "gigId", v.version, v.price_minor AS "priceMinor", p.approved_snapshot->>'city' AS city,
            r.rating, r.count AS "reviewCount",
            round((
@@ -81,30 +74,7 @@ export async function rank(
     JOIN auth_users u ON u.id = l.owner_id
     JOIN provider_profiles p ON p.user_id = u.id AND p.kind = 'artist'
     CROSS JOIN event_window
-    LEFT JOIN availability_calendars calendar ON calendar.owner_id = l.owner_id
-    LEFT JOIN calendar_zones zone ON zone.name = lower(calendar.timezone)
-    LEFT JOIN LATERAL (
-      SELECT COALESCE(range_agg(tstzrange(busy.starts_at, busy.ends_at, '[)')), '{}'::tstzmultirange) AS span
-      FROM (
-        SELECT block.starts_at, block.ends_at
-        FROM availability_blocks block
-        WHERE block.owner_id = l.owner_id
-          AND block.starts_at < upper(event_window.span) AND block.ends_at > lower(event_window.span)
-        UNION ALL
-        SELECT booking.starts_at, booking.ends_at
-        FROM booking_reservation_lines line
-        JOIN bookings booking ON booking.id = line.booking_id
-        WHERE line.resource = 'artist' AND line.resource_id = l.owner_id
-          AND booking.starts_at < upper(event_window.span) AND booking.ends_at > lower(event_window.span)
-          -- Mirror the active allocation rule in reservationStock.
-          AND booking.cancelled_at IS NULL AND (
-            booking.agreed_at IS NOT NULL OR (
-              (booking.provider_decision IS NULL OR booking.provider_decision = 'accepted')
-              AND booking.hold_expires_at > event_window.observed_at
-            )
-          )
-      ) busy
-    ) unavailable ON true
+    ${recommendationCalendar(true)}
     LEFT JOIN LATERAL (
       SELECT avg(reviews.rating)::double precision AS rating, count(*)::integer AS count
       FROM booking_reviews reviews
@@ -113,26 +83,7 @@ export async function rank(
     WHERE l.status = 'published' AND v.price_minor <= ${brief.budgetMinor}
       AND u.disabled_at IS NULL AND u.email_verified_at IS NOT NULL AND 'artist'::"AuthRole" = ANY(u.roles)
       AND p.approved_revision IS NOT NULL AND p.approved_snapshot IS NOT NULL
-      -- A date-only brief can overlap more than one day in the provider's calendar.
-      AND CASE WHEN zone.name IS NOT NULL AND jsonb_array_length(calendar.hours) = 7 THEN EXISTS (
-        SELECT 1
-        FROM LATERAL (
-          SELECT (lower(event_window.span) AT TIME ZONE zone.name)::date AS first_day,
-                 ((upper(event_window.span) - interval '1 millisecond') AT TIME ZONE zone.name)::date AS last_day
-        ) local_days
-        CROSS JOIN LATERAL generate_series(0, local_days.last_day - local_days.first_day) AS days(day_offset)
-        CROSS JOIN LATERAL jsonb_to_recordset(calendar.hours) AS hours(day integer, opens time, closes time)
-        CROSS JOIN LATERAL (
-          SELECT ((local_days.first_day + days.day_offset) + hours.opens) AT TIME ZONE zone.name AS opens_at,
-                 ((local_days.first_day + days.day_offset) + hours.closes) AT TIME ZONE zone.name AS closes_at
-        ) schedule
-        WHERE hours.day = extract(dow FROM local_days.first_day + days.day_offset)
-          AND hours.opens IS NOT NULL AND hours.closes IS NOT NULL
-          AND NOT isempty(
-            (tstzmultirange(tstzrange(schedule.opens_at, greatest(schedule.opens_at, schedule.closes_at), '[)'))
-              * tstzmultirange(event_window.span)) - unavailable.span
-          )
-      ) ELSE NOT (unavailable.span @> event_window.span) END
+      AND (${hasOpenRecommendationInterval})
     ORDER BY score DESC, l.id ASC LIMIT ${limit}
   `;
   return z.array(result).max(limit).parse(rows);
