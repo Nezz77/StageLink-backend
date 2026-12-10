@@ -74,9 +74,9 @@ async function semanticRecommendationIntegration(model: EmbeddingModel) {
       users.push(row.id);
       return row.id;
     }
-    async function session(ownerId: string) {
+    async function session(ownerId: string, role: 'customer' | 'artist' = 'customer') {
       const row = await deps.db.authSession.create({ data: {
-        userId: ownerId, activeRole: 'customer', expiresAt: new Date(Date.now() + 600_000),
+        userId: ownerId, activeRole: role, expiresAt: new Date(Date.now() + 600_000),
       } });
       const token = await new SignJWT({ sid: row.id }).setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
         .setIssuer('stagelink-api').setAudience('stagelink-web').setSubject(ownerId)
@@ -111,6 +111,17 @@ async function semanticRecommendationIntegration(model: EmbeddingModel) {
     const ownerId = await user('customer');
     const owner = await session(ownerId);
     const other = await session(await user('customer'));
+    const capabilitiesPath = base + 'recommendations/capabilities';
+    const configured = await fetch(capabilitiesPath, { headers: owner });
+    assert.equal(configured.status, 200);
+    assert.equal(configured.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await configured.json(), { semanticProvider: embeddingProvider(model) });
+    assert.equal((await fetch(capabilitiesPath)).status, 401);
+    assert.equal((await fetch(capabilitiesPath, { headers: await session(await user('artist'), 'artist') })).status, 403);
+    const unverified = await user('customer');
+    await deps.db.authUser.update({ where: { id: unverified }, data: { emailVerifiedAt: null } });
+    assert.equal((await fetch(capabilitiesPath, { headers: await session(unverified) })).status, 403);
+    assert.equal(calls.length, 0);
     const brief = await deps.db.eventBrief.create({ data: {
       ownerId, city: 'Colombo', eventDate: new Date('2080-02-29'), budgetMinor: 1000,
       title: 'Jazz reception', description: 'Instrumental small-band sound',

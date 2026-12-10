@@ -16,10 +16,11 @@ import { presentRentalRecommendations, rankRentals, rentalRecommendationItems } 
 import { briefEmbeddingInput, compatibleEmbeddings, minimumEmbeddedCandidates, rerank, semanticCandidateLimit, semanticWeight } from './semantic-ranking.js';
 
 const revision = z.number().int().positive().max(2_147_483_647);
+const semanticProvider = z.enum(['openai', 'gemini']);
 const input = z.object({
   requestKey: uuid, expectedRevision: revision,
   useSemantic: z.boolean().optional(),
-  semanticProvider: z.enum(['openai', 'gemini']).optional().describe('Explicitly approve the provider that can receive the current brief title and description. Required for Gemini semantic ranking.'),
+  semanticProvider: semanticProvider.optional().describe('Explicitly approve the provider that can receive the current brief title and description. Required for Gemini semantic ranking.'),
   genres: z.array(z.string().trim().min(1).max(40)).max(10).optional(),
 }).strict();
 const result = z.object({
@@ -29,6 +30,9 @@ const result = z.object({
 });
 const results = z.array(result).max(3);
 const methods = z.enum(['weighted_catalog_v1', 'semantic_hybrid_v1']);
+const capabilities = z.object({
+  semanticProvider: semanticProvider.nullable().describe('Configured provider for opt-in ranking. Null when optional model ranking is disabled.'),
+});
 const semanticPendingMs = 30_000;
 const embeddingProvenance = z.object({
   model: z.string(), listingInputVersion: z.literal(listingEmbeddingInput),
@@ -161,10 +165,14 @@ export function makeRecommendationController(auth: AuthService) {
     ? config.AI_EMBEDDING_MODEL : undefined;
   const identity = (req: Request) => auth.authenticate(req.get('Authorization'));
 
+  function requireVerifiedCustomer(actor: Identity) {
+    profiles.verified(actor);
+    if (!actor.user.roles.includes('customer')) throw new PublicError(403, 'ROLE_FORBIDDEN', 'A customer membership is required.');
+  }
+
   async function ownedBrief(tx: Prisma.TransactionClient, actor: Identity, id: string, revision: number) {
     const current = await profiles.actor(tx, actor);
-    profiles.verified(current);
-    if (!current.user.roles.includes('customer')) throw new PublicError(403, 'ROLE_FORBIDDEN', 'A customer membership is required.');
+    requireVerifiedCustomer(current);
     const brief = await tx.eventBrief.findFirst({ where: { id, ownerId: current.user.id } });
     if (!brief) throw new PublicError(404, 'EVENT_BRIEF_NOT_FOUND', 'This event brief is unavailable.');
     if (brief.revision !== revision) throw new PublicError(409, 'REVISION_CONFLICT', 'Reload the event brief before requesting recommendations.');
@@ -187,6 +195,13 @@ export function makeRecommendationController(auth: AuthService) {
   @ApiBearerAuth()
   @Controller()
   class RecommendationController {
+    @Get('recommendations/capabilities')
+    @ApiOkResponse({ schema: schema(capabilities) })
+    async capabilities(@Req() req: Request) {
+      requireVerifiedCustomer(await identity(req));
+      return { semanticProvider: model ? embeddingProvider(model) : null };
+    }
+
     @Post('event-posts/:id/recommendations')
     @HttpCode(200)
     @ApiParam({ name: 'id', format: 'uuid' })

@@ -517,6 +517,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/recommendations/capabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["RecommendationController_capabilities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/event-posts/{id}/recommendations": {
         parameters: {
             query?: never;
@@ -6600,6 +6616,31 @@ export interface operations {
                         state: "disabled" | "missing" | "processing" | "ready" | "failed";
                         /** Format: date-time */
                         indexedAt: string | null;
+                    };
+                };
+            };
+        };
+    };
+    RecommendationController_capabilities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description Configured provider for opt-in ranking. Null when optional model ranking is disabled.
+                         * @enum {string|null}
+                         */
+                        semanticProvider: "openai" | "gemini" | null;
                     };
                 };
             };
