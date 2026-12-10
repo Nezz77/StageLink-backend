@@ -52,6 +52,14 @@ Two private API containers ran candidate `868c60c` on the same isolated PostgreS
 
 The measured HTTP round trips were 52 ms median, 166 ms p95, and 169 ms maximum on the Mac's private Docker network. These measurements cover the local fixture and exclude the public tunnel, Vercel and live providers. The disposable containers and databases were removed.
 
+### Recommendation and private document recovery
+
+The exact running `868c60c` image created a private customer event brief, a saved rental recommendation, two provider verification PDFs, and a booking invoice in an isolated stack. The source application and object store stopped before PostgreSQL and the private object volume were archived. A fresh stack restored both archives with the same test keys. The API and worker passed readiness with the expected build and schema.
+
+The original sessions retained their access. The original and processed verification files and the rendered invoice matched all five pre-restore SHA-256 digests. Signed-out and unrelated requests were denied. The brief and its two-unit rental estimate returned the same response data. Replaying the request key returned the saved run, with exactly one stored run. Republishing the fixture rental at a new price kept the old estimate and marked its publication as outdated.
+
+Both test stacks, their volumes and the temporary archives were removed. The active Mac services kept running on the same image. Production storage, keys and live financial reconciliation remain open.
+
 ## 10 December current Mac recovery checks
 
 The restore drill read the database configuration from both running services. A scratch restore of the active preview database matched its rows, sequences, constraints, indexes, triggers, and routines. The drill removed the archive and scratch database. Both services continued using the original database.
