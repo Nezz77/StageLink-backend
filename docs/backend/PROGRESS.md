@@ -1,6 +1,12 @@
 # StageLink backend checkpoint
 
-Updated 6 December 2026 against `main` and the pull requests below. The [completion backlog](StageLink-Completion-Backlog.md) tracks **118 of 127 backend checklist items complete (92.9%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+Updated 10 December 2026 against `main` and the pull requests below. The [completion backlog](StageLink-Completion-Backlog.md) tracks **118 of 127 backend checklist items complete (92.9%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+
+## 10 December customer event briefs and recommendations
+
+The signed-in customer can create, edit and delete a private event brief over the existing API. The browser verified reload persistence, precise LKR minor units, typed equipment requirements, and the handoff from a current ranked artist to the existing booking panel. A second customer saw an empty workspace. Direct API checks also verified cross-account denials, stale revision rejection, and recommendation replay without duplicate runs. All 252 frontend tests and both builds passed. The test accounts and catalog were isolated from staging and removed with the test stack. [Frontend PR #58](https://github.com/Nezz77/StageLink/pull/58).
+
+This workflow uses weighted ranking of published artist gigs. Live Gemini verification and the paired ranking evaluation still require provider access. The broader proposal's rental recommendations remain outside this artist ranking flow.
 
 ## 6 December Mac booking alert release and rollback
 

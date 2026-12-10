@@ -1,12 +1,12 @@
 # StageLink completion backlog
 
-Updated 6 December 2026. Scope comes from the final proposal, sections 4, 5 and 7, and the [interim report](https://chatgpt.com/library?file_id=libfile_52b19e94cb7c8191abf03766b2de8ca8&account_id=personal), sections 5.11, 6.4–6.8 and 7.6.
+Updated 10 December 2026. Scope comes from the final proposal, sections 4, 5 and 7, and the [interim report](https://chatgpt.com/library?file_id=libfile_52b19e94cb7c8191abf03766b2de8ca8&account_id=personal), sections 5.11, 6.4–6.8 and 7.6.
 
 ## Completed backend work
 
 **118 of 127 backend build checklist items are complete (92.9%).** The count uses the checkboxes in [Backend build order](#backend-build-order), excluding four frontend-only entries. Each item counts once. Hosted and release gates retain their own acceptance criteria.
 
-The Mac release candidate `0e0667b` passed 111 unit and 51 integration tests. Its GitHub checks passed the PostgreSQL restore drill, contract regeneration, the Python suite, and both container builds. [GitHub run 47608738692](https://github.com/Nezz77/StageLink-backend/actions/runs/47608738692) · [Build history](PROGRESS.md).
+The Mac runs release `f6e316b`. The booking alert release passed 111 unit and 52 integration tests, and its GitHub checks covered PostgreSQL restore, contract regeneration and both container builds. [GitHub checks](https://github.com/Nezz77/StageLink-backend/actions/runs/47669779277) · [Build history](PROGRESS.md).
 
 Full PayHere sandbox arbitration refunds and audited recovery are on `main`. Recovery covers uncertain full card refunds for cancellations, rental deposits and arbitration. It checks fresh payment evidence, settles the original reservation once, and records the administrator and journal. Hosted verification and partial PayHere refunds remain open.
 
@@ -140,7 +140,7 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] P15 Offline paired ranking evaluator with graded relevance, fallback counts and snapshot compatibility checks.
 - [x] P15 Staging command to capture and score paired runs using the same briefs, explicit semantic opt-in and replay-safe request keys.
 - [x] P15 Staging smoke command for hosted model readiness, a synthetic prompt preview and recorded usage.
-- [ ] P15 Live model smoke test and ranking evaluation against a representative catalog and event briefs. The HTTPS weighted baseline and an isolated paired rehearsal with simulated Gemini responses each compared five briefs against 14 fictional listings. [Ranking evidence](PROGRESS.md#5-december-https-ranking-baseline).
+- [ ] P15 Live model smoke test and ranking evaluation against a representative catalog and event briefs. The HTTPS weighted baseline and an isolated paired rehearsal with simulated Gemini responses each compared five briefs against 14 fictional listings. The connected customer workflow passed local browser checks using weighted artist recommendations. [Ranking evidence](PROGRESS.md#5-december-https-ranking-baseline) · [Customer event briefs](PROGRESS.md#10-december-customer-event-briefs-and-recommendations).
 - [x] P15 Manufacturer reference bundle with original and mkII Yamaha DXS and DXR references, QSC K.2 speakers, administrator preview, digest-based approval and safeguards for duplicate, conflicting and retired entries. [Bundle guide](Equipment-Reference-Bundle.md).
 - [x] P15 Read-only equipment reference coverage report for published rental listings and versioned manufacturer/model reviews.
 - [x] P15 Approve the bundled references on staging and expand coverage against the rental catalog. The Mac preview approved all 23 existing references and added two manufacturer sources to cover all eight published staging samples. [Staging coverage evidence](Equipment-Reference-Bundle.md#1-december-staging-coverage).
