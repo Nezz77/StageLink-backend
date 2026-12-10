@@ -192,6 +192,36 @@ test('rental recommendations match the equipment brief and store private, versio
     assert.notEqual(fresh.data.id, first.data.id);
     assert.deepEqual(fresh.data.rentalItems.map(item => item.listingId).sort(), [bundle.id, reserved.id, reservedBundle.id].sort());
     assert.ok(fresh.data.rentalItems.every(item => item.currentVersion));
+
+    const hours = Array.from({ length: 7 }, (_, day) => ({ day, opens: '03:30', closes: '11:30' }));
+    await deps.db.availabilityCalendar.create({ data: { ownerId: renter.id, timezone: 'UTC', hours } });
+    async function blackout(fromHour: number, untilHour: number) {
+      await deps.db.availabilityBlock.create({ data: {
+        ownerId: renter.id, reason: 'Fixture blackout',
+        startsAt: new Date(dayStart + fromHour * 60 * minute),
+        endsAt: new Date(dayStart + untilHour * 60 * minute),
+      } });
+    }
+    const rerank = () => call<Run>(path, ownerSession, { ...command, requestKey: randomUUID() });
+    await blackout(9, 13);
+    const afternoon = await rerank();
+    assert.equal(afternoon.status, 200);
+    assert.deepEqual(afternoon.data.rentalItems, fresh.data.rentalItems, 'A partial blackout leaves open rental hours');
+
+    await blackout(13, 17);
+    const blocked = await rerank();
+    assert.equal(blocked.status, 200);
+    assert.deepEqual(blocked.data.rentalItems, [], 'Adjacent blackouts covering open hours exclude the provider');
+    assert.deepEqual(await call('recommendations/' + afternoon.data.id, ownerSession), afternoon, 'Saved estimates remain a snapshot');
+
+    await deps.db.availabilityBlock.deleteMany({ where: { ownerId: renter.id } });
+    await deps.db.availabilityCalendar.update({ where: { ownerId: renter.id }, data: {
+      hours: hours.map(day => day.day === new Date(dayStart + 12 * 60 * minute).getUTCDay()
+        ? { day: day.day, opens: null, closes: null } : day),
+    } });
+    const closed = await rerank();
+    assert.equal(closed.status, 200);
+    assert.deepEqual(closed.data.rentalItems, [], 'A closed day excludes the provider');
   } finally {
     try {
       const owned = { in: users };
