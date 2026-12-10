@@ -6,6 +6,7 @@ import { hashPassword } from '../api/src/auth/security.js';
 import { readConfig } from '../shared/config.js';
 import { databaseNow } from '../shared/database-clock.js';
 import { resources } from '../shared/resources.js';
+import { captureRecommendationEvaluation } from '../scripts/capture-recommendation-evaluation.js';
 
 const config = readConfig({
   ...process.env, AUTH_RATE_PREFIX: 'rental-recommendations-' + randomUUID(),
@@ -254,6 +255,36 @@ test('rental recommendations match the equipment brief and store private, versio
     assert.equal(speechMatches.data.rentalItems[0]?.quantity, 1);
     assert.deepEqual(speechMatches.data.rentalItems.map(item => item.listingId).sort(), [speechBundle.id, lavalier.id, mixer.id].sort());
     assert.ok(speechMatches.data.rentalItems.every(item => item.listingId !== handheld.id && item.listingId !== wired.id));
+
+    const evaluation = await captureRecommendationEvaluation({
+      origin: 'https://api.stagelink.test', webOrigin: config.WEB_ORIGIN,
+      session: { accessToken: ownerSession.accessToken, csrfToken: ownerSession.csrfToken },
+      plan: {
+        version: 1, mode: 'weighted-rentals',
+        cases: [{
+          key: 'concert-speakers', briefId: brief.data.id, briefRevision: brief.data.revision,
+          weightedRequestKey: randomUUID(),
+          judgments: [
+            { listingId: reserved.id, relevance: 3 }, { listingId: reservedBundle.id, relevance: 1 },
+            { listingId: bundle.id, relevance: 1 }, { listingId: speakers.id, relevance: 0 },
+            { listingId: maintenance.id, relevance: 0 },
+          ],
+        }, {
+          key: 'ceremony-audio', briefId: speech.data.id, briefRevision: speech.data.revision,
+          weightedRequestKey: randomUUID(),
+          judgments: [
+            { listingId: speechBundle.id, relevance: 3 }, { listingId: lavalier.id, relevance: 1 },
+            { listingId: mixer.id, relevance: 1 }, { listingId: wired.id, relevance: 0 },
+            { listingId: handheld.id, relevance: 0 },
+          ],
+        }],
+      },
+    }, async (url, options) => fetch(new URL(String(url)).pathname.replace('/api/v1/', base), options));
+    assert.ok(evaluation.captured && 'mode' in evaluation.evaluation);
+    assert.equal(evaluation.evaluation.complete, true);
+    assert.equal(evaluation.evaluation.mode, 'weighted-rentals');
+    assert.deepEqual(evaluation.evaluation.counts, { total: 2, scored: 2, excluded: 0 });
+    assert.deepEqual(evaluation.evaluation.mean.weighted, { reciprocalRankAt3: 1, ndcgAt3: 1, judgedRecallAt3: 1 });
   } finally {
     try {
       const owned = { in: users };

@@ -7,6 +7,7 @@ import { embeddingModels } from '../shared/config.js';
 const uuid = z.uuid().transform(value => value.toLowerCase());
 const revision = z.number().int().positive().max(2_147_483_647);
 const item = z.object({ gigId: uuid, version: revision, currentVersion: z.boolean() });
+const rentalItem = z.object({ listingId: uuid, version: revision, currentVersion: z.boolean() });
 export const recommendationRun = z.object({
   id: uuid, briefId: uuid, briefRevision: revision, weightsRevision: revision,
   method: z.enum(['weighted_catalog_v1', 'semantic_hybrid_v1']),
@@ -14,10 +15,15 @@ export const recommendationRun = z.object({
     model: z.string(), listingInputVersion: z.string(), briefInputVersion: z.string(), semanticWeight: z.number(),
   }).optional(),
   items: z.array(item).max(3).refine(items => new Set(items.map(row => row.gigId)).size === items.length),
+  rentalItems: z.array(rentalItem).max(3)
+    .refine(items => new Set(items.map(row => row.listingId)).size === items.length).optional(),
 });
 export const caseKey = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/);
-export const judgments = z.array(z.object({ gigId: uuid, relevance: z.number().int().min(0).max(3) }).strict()).min(1).max(500)
+const relevance = z.number().int().min(0).max(3);
+export const judgments = z.array(z.object({ gigId: uuid, relevance }).strict()).min(1).max(500)
   .refine(rows => new Set(rows.map(row => row.gigId)).size === rows.length && rows.some(row => row.relevance > 0));
+export const rentalJudgments = z.array(z.object({ listingId: uuid, relevance }).strict()).min(1).max(500)
+  .refine(rows => new Set(rows.map(row => row.listingId)).size === rows.length && rows.some(row => row.relevance > 0));
 export const evaluationModel = z.enum(embeddingModels);
 const weightedScenario = z.object({
   key: caseKey, judgments,
@@ -35,6 +41,11 @@ const weightedManifest = z.object({
   mode: z.literal('weighted'),
   cases: z.array(weightedScenario).min(1).max(500).refine(cases => new Set(cases.map(row => row.key)).size === cases.length),
 }).strict();
+const rentalManifest = weightedManifest.extend({
+  mode: z.literal('weighted-rentals'),
+  cases: z.array(weightedScenario.extend({ judgments: rentalJudgments })).min(1).max(500)
+    .refine(cases => new Set(cases.map(row => row.key)).size === cases.length),
+});
 
 type Scenario = z.infer<typeof scenario>;
 type Metrics = { reciprocalRankAt3: number; ndcgAt3: number; judgedRecallAt3: number };
@@ -50,8 +61,8 @@ function discountedGain(grades: number[]) {
   return grades.slice(0, 3).reduce((sum, grade, index) => sum + (2 ** grade - 1) / Math.log2(index + 2), 0);
 }
 
-function metrics(items: z.infer<typeof item>[], judgments: Map<string, number>): Metrics {
-  const scores = items.map(row => judgments.get(row.gigId)!);
+function metrics(itemIds: string[], judgments: Map<string, number>): Metrics {
+  const scores = itemIds.map(id => judgments.get(id)!);
   const ideal = [...judgments.values()].sort((a, b) => b - a);
   const firstRelevant = scores.findIndex(grade => grade > 0);
   return {
@@ -81,8 +92,8 @@ function compare({ key, weighted, semantic, judgments }: Scenario, model: string
   const labels = new Map(judgments.map(row => [row.gigId, row.relevance]));
   if (items.some(row => !labels.has(row.gigId))) return excluded('unjudged_result');
 
-  const baseline = metrics(weighted.items, labels);
-  const hybrid = metrics(semantic.items, labels);
+  const baseline = metrics(weighted.items.map(row => row.gigId), labels);
+  const hybrid = metrics(semantic.items.map(row => row.gigId), labels);
   const delta = hybrid.ndcgAt3 - baseline.ndcgAt3;
   return {
     key, status: 'compared', weighted: baseline, semantic: hybrid,
@@ -118,26 +129,47 @@ export function evaluateRecommendations(raw: unknown) {
   };
 }
 
-export function evaluateWeightedRecommendations(raw: unknown) {
-  const { cases } = weightedManifest.parse(raw);
-  const results = cases.map(({ key, judgments, weighted }) => {
-    const labels = new Map(judgments.map(row => [row.gigId, row.relevance]));
-    if (weighted.items.some(row => !row.currentVersion)) {
+function weightedReport<Mode extends 'weighted' | 'weighted-rentals'>(mode: Mode, cases: {
+  key: string;
+  items: { id: string; currentVersion: boolean }[] | undefined;
+  labels: Map<string, number>;
+}[]) {
+  const results = cases.map(({ key, items, labels }) => {
+    if (!items) return { key, status: 'excluded' as const, reason: 'rental_snapshot_missing' };
+    if (items.some(row => !row.currentVersion)) {
       return { key, status: 'excluded' as const, reason: 'listing_revision_changed' };
     }
-    if (weighted.items.some(row => !labels.has(row.gigId))) {
+    if (items.some(row => !labels.has(row.id))) {
       return { key, status: 'excluded' as const, reason: 'unjudged_result' };
     }
-    return { key, status: 'scored' as const, weighted: metrics(weighted.items, labels) };
+    return { key, status: 'scored' as const, weighted: metrics(items.map(row => row.id), labels) };
   });
   const scored = results.filter(row => row.status === 'scored');
   return {
-    mode: 'weighted' as const,
+    mode,
     complete: scored.length === cases.length,
     counts: { total: cases.length, scored: scored.length, excluded: cases.length - scored.length },
     mean: { weighted: mean(scored.map(row => row.weighted)) },
     cases: results,
   };
+}
+
+export function evaluateWeightedRecommendations(raw: unknown) {
+  const { mode, cases } = weightedManifest.parse(raw);
+  return weightedReport(mode, cases.map(({ key, weighted, judgments }) => ({
+    key,
+    items: weighted.items.map(row => ({ id: row.gigId, currentVersion: row.currentVersion })),
+    labels: new Map(judgments.map(row => [row.gigId, row.relevance])),
+  })));
+}
+
+export function evaluateRentalRecommendations(raw: unknown) {
+  const { mode, cases } = rentalManifest.parse(raw);
+  return weightedReport(mode, cases.map(({ key, weighted, judgments }) => ({
+    key,
+    items: weighted.rentalItems?.map(row => ({ id: row.listingId, currentVersion: row.currentVersion })),
+    labels: new Map(judgments.map(row => [row.listingId, row.relevance])),
+  })));
 }
 
 if (import.meta.main) {
@@ -147,7 +179,10 @@ if (import.meta.main) {
     process.exitCode = 1;
   } else {
     try {
-      const report = evaluateRecommendations(JSON.parse(readFileSync(path, 'utf8')));
+      const manifest: unknown = JSON.parse(readFileSync(path, 'utf8'));
+      const mode = z.object({ mode: z.string() }).safeParse(manifest).data?.mode;
+      const report = mode === 'weighted-rentals' ? evaluateRentalRecommendations(manifest)
+        : mode === 'weighted' ? evaluateWeightedRecommendations(manifest) : evaluateRecommendations(manifest);
       console.log(JSON.stringify(report, null, 2));
       if (!report.complete) process.exitCode = 1;
     } catch (error) {
