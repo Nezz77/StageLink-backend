@@ -6,7 +6,7 @@ Updated 10 December 2026. Scope comes from the final proposal, sections 4, 5 and
 
 **118 of 127 backend build checklist items are complete (92.9%).** The count uses the checkboxes in [Backend build order](#backend-build-order), excluding four frontend-only entries. Each item counts once. Hosted and release gates retain their own acceptance criteria.
 
-The Mac runs release `f6e316b`. The booking alert release passed 111 unit and 52 integration tests, and its GitHub checks covered PostgreSQL restore, contract regeneration and both container builds. [GitHub checks](https://github.com/Nezz77/StageLink-backend/actions/runs/47669779277) · [Build history](PROGRESS.md).
+The Mac runs release `7b8acd5` with private event details, rental recommendations and current published rental detail. The merged image passed the isolated upgrade and rollback rehearsal. The installed API and worker passed readiness against the upgraded preview database. [Current Mac evidence](PROGRESS.md#10-december-mac-event-briefs-release) · [Build history](PROGRESS.md).
 
 Full PayHere sandbox arbitration refunds and audited recovery are on `main`. Recovery covers uncertain full card refunds for cancellations, rental deposits and arbitration. It checks fresh payment evidence, settles the original reservation once, and records the administrator and journal. Hosted verification and partial PayHere refunds remain open.
 
