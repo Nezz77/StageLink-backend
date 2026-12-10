@@ -26,6 +26,14 @@ The Mac API and worker now run merged backend `7a2ddfd` on the existing preview 
 
 Through the private Mac gateway, a signed-in customer found an artist during opening hours, lost the match when a hold covered the start, and found it again at the hold boundary and after expiry. A date-only brief still matched the artist during remaining open hours. The original saved run remained readable and unchanged. The disposable accounts, session, listing, brief records and booking hold were removed. Rental calendar filtering is a separate change pending review. [Backend PR #131](https://github.com/Nezz77/StageLink-backend/pull/131).
 
+## Mac recommendation candidate release
+
+The local Mac preview runs the GitHub-tested candidate `868c60c` from PR #135. The API, worker and FastAPI passed readiness with the existing preview database and schema `20261210111500_event_brief_details`. The gateway and the private tunnel relay returned fingerprint `54b18916e146c530ca70eceaa5742efa207b1565c985e406f9ebd5ef35877aef`. The preceding image is retained as `stagelink-backend:rollback-before-recommendation-release-7a2ddfd`. [Backend PR #135](https://github.com/Nezz77/StageLink-backend/pull/135) · [GitHub checks](https://github.com/Nezz77/StageLink-backend/actions/runs/48527200964).
+
+With disposable accounts on the Mac, a brief asking for wireless lapel mics returned the expected wireless lavalier microphone listing and quoted two units. A partial blackout kept the listing eligible. Two adjacent blocks covering all operating hours excluded it from new runs. The saved recommendation retained its original result. Verified customers received a null AI provider with the integration disabled, and unauthenticated requests were denied. The fixture accounts, sessions, briefs, listing and calendar records were removed.
+
+The public tunnel still requires owner sign-in. Verification through the protected Vercel frontend remains open.
+
 ## 10 December current Mac recovery checks
 
 The restore drill read the database configuration from both running services. A scratch restore of the active preview database matched its rows, sequences, constraints, indexes, triggers, and routines. The drill removed the archive and scratch database. Both services continued using the original database.
