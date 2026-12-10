@@ -52,6 +52,20 @@ Two private API containers ran candidate `868c60c` on the same isolated PostgreS
 
 The measured HTTP round trips were 52 ms median, 166 ms p95, and 169 ms maximum on the Mac's private Docker network. These measurements cover the local fixture and exclude the public tunnel, Vercel and live providers. The disposable containers and databases were removed.
 
+### Weighted rental ranking baseline
+
+The built-in capture command scored five pre-judged rental briefs against 14 fictional equipment and bundle publications in Colombo, Kandy and Galle on the `868c60c` image. Judgments considered requirement coverage, location, budget and availability. The evaluation used the default weights and averaged 1.000 reciprocal rank, 0.915 nDCG and 0.800 judged recall at rank three. All five cases scored, five runs persisted, and zero model calls were recorded.
+
+| Fixture | Top-ranked result | nDCG@3 |
+| --- | --- | --- |
+| Colombo conference with lavalier microphones and mixer | Local speech audio package | 0.866 |
+| Kandy concert with LED wash lights and DMX controller | Local stage lighting package | 0.972 |
+| Galle concert with two PA speakers and a wired microphone | Local wired microphone, followed by the complete PA package | 0.736 |
+| Colombo conference while the local provider was closed | Kandy speech audio package | 1.000 |
+| Two-speaker hire while two of three local units were held | In-budget Colombo PA speakers | 1.000 |
+
+The Galle case records where the current price weighting puts a lower-cost partial match ahead of a complete package. The evaluation ran through the private Docker API. The fixtures and services were removed. The staged paired artist evaluation still needs a configured live model.
+
 ### Recommendation and private document recovery
 
 The exact running `868c60c` image created a private customer event brief, a saved rental recommendation, two provider verification PDFs, and a booking invoice in an isolated stack. The source application and object store stopped before PostgreSQL and the private object volume were archived. A fresh stack restored both archives with the same test keys. The API and worker passed readiness with the expected build and schema.
