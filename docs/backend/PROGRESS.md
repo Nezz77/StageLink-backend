@@ -28,7 +28,7 @@ Through the private Mac gateway, a signed-in customer found an artist during ope
 
 ## Mac recommendation candidate release
 
-The local Mac preview runs the GitHub-tested candidate `868c60c` from PR #135. The API, worker and FastAPI passed readiness with the existing preview database and schema `20261210111500_event_brief_details`. The gateway and the private tunnel relay returned fingerprint `54b18916e146c530ca70eceaa5742efa207b1565c985e406f9ebd5ef35877aef`. The preceding image is retained as `stagelink-backend:rollback-before-recommendation-release-7a2ddfd`. [Backend PR #135](https://github.com/Nezz77/StageLink-backend/pull/135) · [GitHub checks](https://github.com/Nezz77/StageLink-backend/actions/runs/48527200964).
+The Mac preview first deployed the GitHub-tested candidate `868c60c` from PR #135. The API, worker and FastAPI passed readiness with the existing preview database and schema `20261210111500_event_brief_details`. The gateway and the private tunnel relay returned fingerprint `54b18916e146c530ca70eceaa5742efa207b1565c985e406f9ebd5ef35877aef`. The preceding image is retained as `stagelink-backend:rollback-before-recommendation-release-7a2ddfd`. [Backend PR #135](https://github.com/Nezz77/StageLink-backend/pull/135) · [GitHub checks](https://github.com/Nezz77/StageLink-backend/actions/runs/48527200964).
 
 With disposable accounts on the Mac, a brief asking for wireless lapel mics returned the expected wireless lavalier microphone listing and quoted two units. A partial blackout kept the listing eligible. Two adjacent blocks covering all operating hours excluded it from new runs. The saved recommendation retained its original result. Verified customers received a null AI provider with the integration disabled, and unauthenticated requests were denied. The fixture accounts, sessions, briefs, listing and calendar records were removed.
 
@@ -64,7 +64,7 @@ The built-in capture command scored five pre-judged rental briefs against 14 fic
 | Colombo conference while the local provider was closed | Kandy speech audio package | 1.000 |
 | Two-speaker hire while two of three local units were held | In-budget Colombo PA speakers | 1.000 |
 
-The Galle case records where the current price weighting puts a lower-cost partial match ahead of a complete package. The evaluation ran through the private Docker API. The fixtures and services were removed. The staged paired artist evaluation still needs a configured live model.
+The Galle case showed how the original price weighting could put a lower-cost partial match ahead of a complete package. The evaluation ran through the private Docker API. The fixtures and services were removed. The staged paired artist evaluation still needs a configured live model.
 
 ### Recommendation and private document recovery
 
@@ -73,6 +73,14 @@ The exact running `868c60c` image created a private customer event brief, a save
 The original sessions retained their access. The original and processed verification files and the rendered invoice matched all five pre-restore SHA-256 digests. Signed-out and unrelated requests were denied. The brief and its two-unit rental estimate returned the same response data. Replaying the request key returned the saved run, with exactly one stored run. Republishing the fixture rental at a new price kept the old estimate and marked its publication as outdated.
 
 Both test stacks, their volumes and the temporary archives were removed. The active Mac services kept running on the same image. Production storage, keys and live financial reconciliation remain open.
+
+### Rental coverage release
+
+The Mac preview now runs backend `d872fef`. Available rentals covering all equipment requirements rank before partial matches. The existing weights determine order within each group. The regression reproduced the old order on `868c60c`, then passed alongside all 112 unit tests and 54 PostgreSQL integration tests on the fix. The generated OpenAPI document matched the committed contract.
+
+The same five rental briefs improved from 0.915 to 0.989 mean nDCG@3, with judged recall still at 0.800. The complete Galle PA package moved to first. Blackout and stock-hold rankings stayed the same. The private Mac gateway then verified the package order with a fresh fictional brief and preserved the saved order after the provider's calendar was blocked. An unrelated account was denied, and the test accounts, sessions, listings, briefs and calendar records were removed.
+
+The API, worker, FastAPI and private relay passed readiness on the existing preview database with fingerprint `acc570924a65c24ebbc14b854f4a95e901c1800f059d75a69f6ff4e45469aa26`. The preceding image is retained as `stagelink-backend:rollback-before-rental-coverage-868c60c`. Tailscale still requires owner sign-in for the protected Vercel route. [Backend PR #136](https://github.com/Nezz77/StageLink-backend/pull/136) · [GitHub checks](https://github.com/Nezz77/StageLink-backend/actions/runs/48537930396).
 
 ## 10 December current Mac recovery checks
 
