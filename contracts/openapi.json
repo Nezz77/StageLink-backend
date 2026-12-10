@@ -6272,6 +6272,47 @@
         ]
       }
     },
+    "/api/v1/recommendations/capabilities": {
+      "get": {
+        "operationId": "RecommendationController_capabilities",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "semanticProvider": {
+                      "nullable": true,
+                      "description": "Configured provider for opt-in ranking. Null when optional model ranking is disabled.",
+                      "type": "string",
+                      "enum": [
+                        "openai",
+                        "gemini"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "semanticProvider"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Catalog recommendations"
+        ]
+      }
+    },
     "/api/v1/event-posts/{id}/recommendations": {
       "post": {
         "operationId": "RecommendationController_create",
