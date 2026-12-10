@@ -82,6 +82,14 @@ The same five rental briefs improved from 0.915 to 0.989 mean nDCG@3, with judge
 
 The API, worker, FastAPI and private relay passed readiness on the existing preview database with fingerprint `acc570924a65c24ebbc14b854f4a95e901c1800f059d75a69f6ff4e45469aa26`. The preceding image is retained as `stagelink-backend:rollback-before-rental-coverage-868c60c`. Tailscale still requires owner sign-in for the protected Vercel route. [Backend PR #136](https://github.com/Nezz77/StageLink-backend/pull/136) · [GitHub checks](https://github.com/Nezz77/StageLink-backend/actions/runs/48537930396).
 
+### Two-account rental booking through local HTTPS
+
+Chromium used the connected frontend `345c8a9` and the exact Mac backend image `d872fef` over a private same-origin HTTPS gateway. In separate signed-in browser sessions, a customer requested two speakers from an event brief and a renter accepted the request, sent a message and issued a quotation. The customer read the message and accepted the LKR 12,000 quote. The API persisted the Sri Lanka pickup time, two-unit hold and the agreed booking.
+
+StageLink computed a LKR 6,000 advance and a LKR 1,800 refundable deposit. The customer prepared the advance in the browser, and the server recorded one open order with both checkout providers unavailable. The worker generated the booking invoice. Its authenticated download returned a non-cacheable PDF, and the browser showed the preview and download link. A third account received HTTP 404 for the booking and invoice. The signed-out invoice request returned HTTP 401.
+
+Chromium exposed the booking drawer as a named dialog. Closing the invoice preview returned focus to its action. At 320 CSS pixels, Escape closed the booking drawer and restored focus to the booking row. All synthetic data, services, storage and test browser profiles were removed. The GitHub Node and Python jobs for `d872fef` passed. [GitHub run](https://github.com/Nezz77/StageLink-backend/actions/runs/48537930396).
+
 ## 10 December current Mac recovery checks
 
 The restore drill read the database configuration from both running services. A scratch restore of the active preview database matched its rows, sequences, constraints, indexes, triggers, and routines. The drill removed the archive and scratch database. Both services continued using the original database.
