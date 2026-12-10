@@ -16,7 +16,9 @@ An isolated Mac rehearsal upgraded the booking-alert build to the event briefs c
 
 The Mac preview now runs merged backend `7b8acd5`. The release image repeated the isolated upgrade and rollback before deployment. The Mac applied both migrations to a copy of its preview database and retained the prior image, database and private object archive. Existing row and sequence digests matched after migration when compared on the original fields. The API, worker and FastAPI passed readiness on schema `20261210111500_event_brief_details`. The loopback gateway returned fingerprint `88f0bde19be7acc76eb5ba61a22ef7b5051576bbb67382693458066b8bf9f416`. A published rental detail returned HTTP 200 without its private stock quantity, and an anonymous request to list event briefs returned HTTP 401.
 
-The recorded temporary HTTPS route did not return this fingerprint. The protected Vercel readiness URL returned HTTP 302, so authenticated verification of the frontend's API rewrite remains open. [Protected Vercel preview](https://stagelink-8j6xjaebj-nezz77.vercel.app).
+Two disposable customer accounts exercised the deployed API through the Mac's private gateway. The gateway rejected an untrusted origin and a write without a CSRF token. The brief stored the requested start time, and the equipment match returned the expected quantity and LKR estimate. Replaying the request key returned the same run. The second customer could access neither the brief nor the run. Deleting the brief removed its runs. The fixture accounts, sessions, briefs and listing were removed and their absence was verified.
+
+The recorded temporary HTTPS route did not return this fingerprint, and the stable tunnel requires sign-in. The protected Vercel readiness URL returned HTTP 302, so authenticated verification of the frontend's API rewrite remains open. [Protected Vercel preview](https://stagelink-8j6xjaebj-nezz77.vercel.app).
 
 ## 6 December Mac booking alert release and rollback
 
