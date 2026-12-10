@@ -14,11 +14,17 @@ An isolated Mac rehearsal upgraded the booking-alert build to the event briefs c
 
 ## 10 December Mac event briefs release
 
-The Mac preview now runs merged backend `7b8acd5`. The release image repeated the isolated upgrade and rollback before deployment. The Mac applied both migrations to a copy of its preview database and retained the prior image, database and private object archive. Existing row and sequence digests matched after migration when compared on the original fields. The API, worker and FastAPI passed readiness on schema `20261210111500_event_brief_details`. The loopback gateway returned fingerprint `88f0bde19be7acc76eb5ba61a22ef7b5051576bbb67382693458066b8bf9f416`. A published rental detail returned HTTP 200 without its private stock quantity, and an anonymous request to list event briefs returned HTTP 401.
+The Mac preview deployed merged backend `7b8acd5` before the artist availability update. The release image repeated the isolated upgrade and rollback before deployment. The Mac applied both migrations to a copy of its preview database and retained the prior image, database and private object archive. Existing row and sequence digests matched after migration when compared on the original fields. The API, worker and FastAPI passed readiness on schema `20261210111500_event_brief_details`. The loopback gateway returned fingerprint `88f0bde19be7acc76eb5ba61a22ef7b5051576bbb67382693458066b8bf9f416`. A published rental detail returned HTTP 200 without its private stock quantity, and an anonymous request to list event briefs returned HTTP 401.
 
 Two disposable customer accounts exercised the deployed API through the Mac's private gateway. The gateway rejected an untrusted origin and a write without a CSRF token. The brief stored the requested start time, and the equipment match returned the expected quantity and LKR estimate. Replaying the request key returned the same run. The second customer could access neither the brief nor the run. Deleting the brief removed its runs. The fixture accounts, sessions, briefs and listing were removed and their absence was verified.
 
 The recorded temporary HTTPS route did not return this fingerprint, and the stable tunnel requires sign-in. The protected Vercel readiness URL returned HTTP 302, so authenticated verification of the frontend's API rewrite remains open. [Protected Vercel preview](https://stagelink-8j6xjaebj-nezz77.vercel.app).
+
+## 10 December Mac artist availability release
+
+The Mac API and worker now run merged backend `7a2ddfd` on the existing preview database. The API, worker and FastAPI passed readiness on the same schema. The Mac gateway returned fingerprint `4631fa5920cd71e88e6045067b491a231f3868f5337d3d45803178c7274d7dc9`. The previous API and worker image is retained under `stagelink-backend:rollback-before-artist-matches-7b8acd5`. [Backend PR #130](https://github.com/Nezz77/StageLink-backend/pull/130).
+
+Through the private Mac gateway, a signed-in customer found an artist during opening hours, lost the match when a hold covered the start, and found it again at the hold boundary and after expiry. A date-only brief still matched the artist during remaining open hours. The original saved run remained readable and unchanged. The disposable accounts, session, listing, brief records and booking hold were removed. Rental calendar filtering is a separate change pending review. [Backend PR #131](https://github.com/Nezz77/StageLink-backend/pull/131).
 
 ## 6 December Mac booking alert release and rollback
 

@@ -6,7 +6,7 @@ Updated 10 December 2026. Scope comes from the final proposal, sections 4, 5 and
 
 **118 of 127 backend build checklist items are complete (92.9%).** The count uses the checkboxes in [Backend build order](#backend-build-order), excluding four frontend-only entries. Each item counts once. Hosted and release gates retain their own acceptance criteria.
 
-The Mac runs release `7b8acd5` with private event details, rental recommendations and current published rental detail. The merged image passed the isolated upgrade and rollback rehearsal. The installed API and worker passed readiness against the upgraded preview database. [Current Mac evidence](PROGRESS.md#10-december-mac-event-briefs-release) · [Build history](PROGRESS.md).
+The Mac runs release `7a2ddfd` with private event details, rental recommendations and start-time-aware artist matching. The installed API and worker passed readiness on the existing preview database. The signed-in gateway test covered open hours, active and expired holds, and saved recommendation replay. [Current Mac evidence](PROGRESS.md#10-december-mac-artist-availability-release) · [Build history](PROGRESS.md).
 
 Full PayHere sandbox arbitration refunds and audited recovery are on `main`. Recovery covers uncertain full card refunds for cancellations, rental deposits and arbitration. It checks fresh payment evidence, settles the original reservation once, and records the administrator and journal. Hosted verification and partial PayHere refunds remain open.
 
