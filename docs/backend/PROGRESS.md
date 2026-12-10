@@ -26,6 +26,12 @@ The Mac API and worker now run merged backend `7a2ddfd` on the existing preview 
 
 Through the private Mac gateway, a signed-in customer found an artist during opening hours, lost the match when a hold covered the start, and found it again at the hold boundary and after expiry. A date-only brief still matched the artist during remaining open hours. The original saved run remained readable and unchanged. The disposable accounts, session, listing, brief records and booking hold were removed. Rental calendar filtering is a separate change pending review. [Backend PR #131](https://github.com/Nezz77/StageLink-backend/pull/131).
 
+## 10 December current Mac recovery checks
+
+The restore drill read the database configuration from both running services. A scratch restore of the active preview database matched its rows, sequences, constraints, indexes, triggers, and routines. The drill removed the archive and scratch database. Both services continued using the original database.
+
+In a separate isolated rehearsal, the exact `7a2ddfd` image issued a fictional booking invoice and processed two fictional verification uploads. A fresh environment restored the PostgreSQL archive and private object volume with the test keys. The invoice and both original and processed verification PDFs matched their five original SHA-256 digests. Existing sessions kept their authorized access and an unrelated account was denied. The rehearsal removed both environments, their volumes, and the temporary archives. Production storage and keys remain a separate verification item. [Restore command](HOSTING.md#verify-the-mac-hosted-preview).
+
 ## 6 December Mac booking alert release and rollback
 
 The Mac API and worker were upgraded to merged backend `f6e316b`. The old services stopped while PostgreSQL was copied to a separate preview database and the local media volume was archived. Row digests and sequence state matched the source after restore and migration. Both notification kinds are present, and repeating the migration applied no further changes. The API, worker and FastAPI passed readiness, and the Mac HTTPS gateway reported schema `20261206141000_booking_quotation_notifications` with fingerprint `ea42cb3b88f17c93f4157194443b207d40ef5c13d010dab8db46884b9ccf1cf7`. [Backend PR #124](https://github.com/Nezz77/StageLink-backend/pull/124) · [Merged build checks](https://github.com/Nezz77/StageLink-backend/actions/runs/47669779277).
