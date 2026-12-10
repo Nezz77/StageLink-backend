@@ -75,6 +75,9 @@ test('rental recommendations match the equipment brief and store private, versio
     const renter = await user('renter');
     const ownerSession = await login(owner);
     const otherSession = await login(other);
+    assert.deepEqual(await call('recommendations/capabilities', ownerSession), {
+      status: 200, data: { semanticProvider: null },
+    });
     const operatingHours = Array.from({ length: 7 }, (_, day) => ({ day, opens: '09:00', closes: '17:00' }));
     const profile = { userId: renter.id, kind: 'renter' as const, displayName: 'Colombo event audio',
       city: 'Colombo', bio: 'Public audio-equipment hire.', serviceRadiusKm: 30 };
