@@ -167,6 +167,11 @@ test('rental recommendations match the equipment brief and store private, versio
       listingId: bundle.id, version: 1, currentVersion: true, title: bundle.title, kind: 'bundle',
       priceMinor: 450_000, quantity: 1, matchedRequirements: 1, city: 'Colombo', rating: null, reviewCount: 0,
     });
+    const publicRental = await call<Record<string, unknown>>('rentals/' + speakers.id);
+    assert.equal(publicRental.status, 200);
+    assert.equal(publicRental.data.id, speakers.id);
+    assert.equal(publicRental.data.version, 1);
+    assert.equal(publicRental.data.stockQuantity, undefined);
 
     const saved = 'recommendations/' + first.data.id;
     assert.equal((await call(saved)).status, 401);
@@ -176,6 +181,7 @@ test('rental recommendations match the equipment brief and store private, versio
 
     await deps.db.booking.update({ where: { id: reservedHold }, data: { holdExpiresAt: new Date(now.getTime() - minute) } });
     await deps.db.rentalListing.update({ where: { id: speakers.id }, data: { status: 'paused' } });
+    assert.equal((await call('rentals/' + speakers.id)).status, 404);
     const stale = { ...first.data, rentalItems: first.data.rentalItems.map(item =>
       item.listingId === speakers.id ? { ...item, currentVersion: false } : item) };
     assert.deepEqual(await call(saved, ownerSession), { status: 200, data: stale });
