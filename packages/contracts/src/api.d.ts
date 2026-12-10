@@ -2133,6 +2133,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rentals/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PublicRentalsController_read"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rentals": {
         parameters: {
             query?: never;
@@ -6653,6 +6669,24 @@ export interface operations {
                             reviewCount: number;
                             currentVersion: boolean;
                         }[];
+                        /** @description Day-level equipment and package estimates from the weighted catalog. Check exact times and stock when booking. */
+                        rentalItems: {
+                            /** Format: uuid */
+                            listingId: string;
+                            version: number;
+                            /** @enum {string} */
+                            kind: "equipment" | "bundle";
+                            title: string;
+                            score: number;
+                            /** @description Estimated one-day rental subtotal in LKR minor units for the suggested quantity. Excludes security deposits. */
+                            priceMinor: number;
+                            quantity: number;
+                            matchedRequirements: number;
+                            city: string;
+                            rating: number | null;
+                            reviewCount: number;
+                            currentVersion: boolean;
+                        }[];
                     };
                 };
             };
@@ -6702,6 +6736,24 @@ export interface operations {
                             version: number;
                             score: number;
                             priceMinor: number;
+                            city: string;
+                            rating: number | null;
+                            reviewCount: number;
+                            currentVersion: boolean;
+                        }[];
+                        /** @description Day-level equipment and package estimates from the weighted catalog. Check exact times and stock when booking. */
+                        rentalItems: {
+                            /** Format: uuid */
+                            listingId: string;
+                            version: number;
+                            /** @enum {string} */
+                            kind: "equipment" | "bundle";
+                            title: string;
+                            score: number;
+                            /** @description Estimated one-day rental subtotal in LKR minor units for the suggested quantity. Excludes security deposits. */
+                            priceMinor: number;
+                            quantity: number;
+                            matchedRequirements: number;
                             city: string;
                             rating: number | null;
                             reviewCount: number;
@@ -15280,6 +15332,83 @@ export interface operations {
             };
         };
     };
+    PublicRentalsController_read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        title: string;
+                        description: string;
+                        /** @enum {string} */
+                        category: "Sound" | "Lighting" | "Instruments" | "Power" | "Stage" | "Other";
+                        dailyRateMinor: number;
+                        specs: {
+                            specWattage?: string;
+                            specSpl?: string;
+                            specFrequency?: string;
+                            specWeight?: string;
+                            packageInclusions?: string;
+                        };
+                        /** Format: uuid */
+                        id: string;
+                        version: number;
+                        /** @enum {string} */
+                        currency: "LKR";
+                        /** @enum {string} */
+                        kind: "equipment" | "venue" | "bundle";
+                        hourlyRateMinor: number | null;
+                        weeklyRateMinor: number | null;
+                        venueCapacity: number | null;
+                        bundleItems: {
+                            /** Format: uuid */
+                            listingId: string;
+                            quantity: number;
+                            title: string;
+                            version: number;
+                        }[];
+                        depositPolicy: {
+                            /** @enum {string} */
+                            mode: "none";
+                            /** @enum {string} */
+                            currency: "LKR";
+                        } | {
+                            /** @enum {string} */
+                            mode: "fixed";
+                            /** @enum {string} */
+                            currency: "LKR";
+                            amountMinor: number;
+                            terms: string;
+                        } | {
+                            /** @enum {string} */
+                            mode: "percentage";
+                            /** @enum {string} */
+                            currency: "LKR";
+                            /** @enum {string} */
+                            basis: "rental_subtotal";
+                            basisPoints: number;
+                            terms: string;
+                        };
+                        storefront: {
+                            displayName: string;
+                            city: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
     PublicRentalsController_list: {
         parameters: {
             query?: {
@@ -15917,6 +16046,9 @@ export interface operations {
                             /** Format: date */
                             eventDate: string;
                             city: string;
+                            eventType?: string | null;
+                            /** @description Local event time in Asia/Colombo, in 24-hour HH:mm format. */
+                            eventTime?: string | null;
                             budgetMinor: number;
                             /** @enum {string} */
                             currency: "LKR";
@@ -15968,6 +16100,9 @@ export interface operations {
                         /** Format: date */
                         eventDate: string;
                         city: string;
+                        eventType?: string | null;
+                        /** @description Local event time in Asia/Colombo, in 24-hour HH:mm format. */
+                        eventTime?: string | null;
                         budgetMinor: number;
                         /** @enum {string} */
                         currency: "LKR";
@@ -16041,6 +16176,9 @@ export interface operations {
                     /** Format: date */
                     eventDate?: string;
                     city?: string;
+                    eventType?: string | null;
+                    /** @description Local event time in Asia/Colombo, in 24-hour HH:mm format. */
+                    eventTime?: string | null;
                     budgetMinor?: number;
                     /** @enum {string} */
                     currency?: "LKR";
@@ -16071,6 +16209,9 @@ export interface operations {
                         /** Format: date */
                         eventDate: string;
                         city: string;
+                        eventType?: string | null;
+                        /** @description Local event time in Asia/Colombo, in 24-hour HH:mm format. */
+                        eventTime?: string | null;
                         budgetMinor: number;
                         /** @enum {string} */
                         currency: "LKR";
@@ -16112,6 +16253,9 @@ export interface operations {
                     /** Format: date */
                     eventDate: string;
                     city: string;
+                    eventType?: string | null;
+                    /** @description Local event time in Asia/Colombo, in 24-hour HH:mm format. */
+                    eventTime?: string | null;
                     budgetMinor: number;
                     /** @enum {string} */
                     currency: "LKR";
@@ -16147,6 +16291,9 @@ export interface operations {
                         /** Format: date */
                         eventDate: string;
                         city: string;
+                        eventType?: string | null;
+                        /** @description Local event time in Asia/Colombo, in 24-hour HH:mm format. */
+                        eventTime?: string | null;
                         budgetMinor: number;
                         /** @enum {string} */
                         currency: "LKR";
@@ -16297,6 +16444,9 @@ export interface operations {
                                     city?: string;
                                     /** Format: date */
                                     eventDate?: string;
+                                    eventType?: string | null;
+                                    /** @description Local event time in Asia/Colombo, in 24-hour HH:mm format. */
+                                    eventTime?: string | null;
                                     budgetMinor?: number;
                                     location?: {
                                         latitude: number;
@@ -16349,6 +16499,9 @@ export interface operations {
                             city?: string;
                             /** Format: date */
                             eventDate?: string;
+                            eventType?: string | null;
+                            /** @description Local event time in Asia/Colombo, in 24-hour HH:mm format. */
+                            eventTime?: string | null;
                             budgetMinor?: number;
                             location?: {
                                 latitude: number;
@@ -16390,6 +16543,9 @@ export interface operations {
                                 city?: string;
                                 /** Format: date */
                                 eventDate?: string;
+                                eventType?: string | null;
+                                /** @description Local event time in Asia/Colombo, in 24-hour HH:mm format. */
+                                eventTime?: string | null;
                                 budgetMinor?: number;
                                 location?: {
                                     latitude: number;

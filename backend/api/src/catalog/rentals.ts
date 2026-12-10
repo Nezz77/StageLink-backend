@@ -299,6 +299,20 @@ export function makeRentalControllers(auth: AuthService) {
   @ApiTags('Public catalog')
   @Controller('rentals')
   class PublicRentalsController {
+    @Get(':id')
+    @ApiParam({ name: 'id', format: 'uuid' })
+    @ApiOkResponse({ schema: schema(publicListing) })
+    async read(@Param('id') rawId: string) {
+      const id = parse(uuid, rawId);
+      return db.$transaction(async tx => {
+        const record = await tx.rentalListing.findFirst({
+          where: { ...publicRentalFilter, id }, include: publicRentalInclude,
+        });
+        if (!record) throw new PublicError(404, 'RENTAL_NOT_FOUND', 'This rental listing is unavailable.');
+        return presentPublicRental(record);
+      }, { isolationLevel: 'RepeatableRead' });
+    }
+
     @Get()
     @ApiCatalogQuery('rental')
     @ApiOkResponse({ schema: schema(publicPage) })

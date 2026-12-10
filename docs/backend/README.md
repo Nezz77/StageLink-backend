@@ -385,6 +385,8 @@ Customers can request up to three ranked published gigs at `POST /api/v1/event-p
 
 Event briefs and their private drafts accept an optional `location` with `latitude`, `longitude`, and an integer `radiusKm` from 1 to 500. With a radius, weighted and semantic recommendations award the configured location points to providers whose approved approximate coordinates fall within it. Other artists can still rank based on the remaining criteria. When the brief has no location, the city name determines the location points. Send `location: null` in a brief edit to clear the preference. Coordinates stay in the owner’s brief and are omitted from recommendation results and embedding requests.
 
+Private briefs and drafts also accept an optional `eventType` (up to 80 characters) and `eventTime` (24-hour `HH:mm` in Asia/Colombo). A brief edit preserves omitted fields and clears fields sent as `null`. Recommendation availability is estimated using the date. Exact time and duration are checked during booking.
+
 ## Prompt model previews
 
 The administrator preview endpoint `POST /api/v1/admin/ai/prompts/:key/preview` resolves the template with the supplied fields. Set `generate: true` to request a model suggestion as well. The response includes the rendered template, model status and optional plain-text draft for review.
@@ -422,6 +424,12 @@ Set the same `AI_EMBEDDING_MODEL` on the API and private FastAPI service. Use `t
 Both providers use 256 normalized values per vector. Switching models requires indexing the current listings with the new model. Stored vectors and recommendation runs retain their original model provenance. Gemini uses distinct document and search-query formats. Gemini Embedding 2 has a standard free tier for text input on eligible projects. Use synthetic event briefs for free-tier staging because Google may use submitted content to improve its products. [Gemini embedding formats](https://ai.google.dev/gemini-api/docs/embeddings) · [Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing/#gemini-embedding-2).
 
 Verified administrators can send `POST /api/v1/admin/ai/listing-embeddings/:gigId` with the current published `expectedVersion` and the normal origin and CSRF headers. The provider receives the public title and description. Repeating an in-progress or completed request returns its status. An attempt can be retried after its 30-second PostgreSQL deadline. Late responses are recorded as model usage and leave the stored listing vector intact. `GET` on the same path reports the state for the currently published version and configured model. Vectors remain in PostgreSQL. Recommendations use the weighted catalog by default.
+
+## Equipment and bundle recommendations
+
+Event brief recommendation responses include up to three equipment or bundle alternatives in `rentalItems`. The API matches equipment requirements against published item titles and categories. For bundles it uses the current component publications. It scores requirement coverage, price, location and reviews using the recorded weights. Each result gives an estimated one-day subtotal for the suggested quantity before any deposit. The budget applies to each alternative individually.
+
+The ranking checks reservations and serial availability across the event date in Sri Lanka. Customers confirm the exact dates, times, price and stock in the booking flow. A saved run retains its original estimates, and `currentVersion` indicates whether the listing still has the recommended publication. Runs created before this feature return an empty rental list. Rental matching uses the StageLink catalog and stays the same when an optional model reranks the artist results.
 
 ## Semantic recommendations
 

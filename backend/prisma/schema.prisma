@@ -566,6 +566,8 @@ model EventBrief {
   title String @db.VarChar(120)
   description String @db.VarChar(2000)
   eventDate DateTime @map("event_date") @db.Date
+  eventType String? @map("event_type") @db.VarChar(80)
+  eventTime String? @map("event_time") @db.VarChar(5)
   city String @db.VarChar(100)
   matchLatitude Decimal? @map("match_latitude") @db.Decimal(9,6)
   matchLongitude Decimal? @map("match_longitude") @db.Decimal(9,6)
@@ -1702,6 +1704,7 @@ model RecommendationRun {
   genres Json
   method String @db.VarChar(24)
   results Json
+  rentalResults Json @default("[]") @map("rental_results")
   semanticRequested Boolean @default(false) @map("semantic_requested")
   semanticPendingUntil DateTime? @map("semantic_pending_until") @db.Timestamptz(3)
   semanticProvenance Json? @map("semantic_provenance")

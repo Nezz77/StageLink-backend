@@ -70,6 +70,8 @@ test('event briefs persist, remain private, and reject stale changes', async () 
     assert.equal((await call('event-posts', 'POST', owner, { ...brief, draft: reference })).status, 409);
     const path = 'event-posts/' + created.data.id;
     assert.equal(created.data.eventDate, brief.eventDate);
+    assert.equal(created.data.eventType, null);
+    assert.equal(created.data.eventTime, null);
     assert.deepEqual(created.data.requirements, brief.requirements);
     assert.equal((await call(path, 'GET', other)).status, 404);
     assert.deepEqual((await call('me/event-posts', 'GET', other)).data.items, []);
@@ -83,6 +85,58 @@ test('event briefs persist, remain private, and reject stale changes', async () 
     assert.equal((await call(path, 'DELETE', owner, { revision: 1 })).status, 409);
     assert.equal((await call(path, 'DELETE', owner, { revision: 2 })).status, 200);
     assert.equal((await call(path, 'GET', owner)).status, 404);
+
+    for (const eventTime of ['7:30', '24:00', '18:60', '18:30:00', '18:30Z', '18:30\n']) {
+      assert.equal((await call('event-posts', 'POST', owner, { ...brief, eventTime })).status, 400);
+    }
+    for (const eventType of ['   ', 'x'.repeat(81)]) {
+      assert.equal((await call('event-posts', 'POST', owner, { ...brief, eventType })).status, 400);
+    }
+
+    const details = { eventType: 'School concert', eventTime: '00:00' };
+    const scheduleDraft = { kind: 'event_brief', fields: { title: brief.title, ...details } };
+    assert.equal((await call(draftPath, 'PUT', owner, {
+      expected: null, payload: { ...scheduleDraft, fields: { ...scheduleDraft.fields, eventTime: '24:00' } },
+    })).status, 400);
+    const savedSchedule = await call(draftPath, 'PUT', owner, { expected: null, payload: scheduleDraft });
+    assert.equal(savedSchedule.status, 200);
+    const scheduleToken = { id: savedSchedule.data.id, key: savedSchedule.data.key, revision: savedSchedule.data.revision };
+    assert.deepEqual((await call('me/drafts', 'GET', owner)).data.items[0].payload, scheduleDraft);
+    assert.deepEqual((await call('me/drafts', 'GET', other)).data.items, []);
+    const finalDetails = { ...details, eventTime: '23:59' };
+    const updatedDraft = await call(draftPath, 'PUT', owner, { expected: { id: scheduleToken.id, revision: scheduleToken.revision },
+      payload: { ...scheduleDraft, fields: { title: brief.title, ...finalDetails } } });
+    assert.equal(updatedDraft.status, 200);
+    const submission = { ...brief, eventType: '  School concert  ', eventTime: finalDetails.eventTime };
+    assert.equal((await call('event-posts', 'POST', owner, { ...submission, draft: scheduleToken })).status, 409);
+    const currentDraft = { ...scheduleToken, revision: updatedDraft.data.revision };
+    const scheduled = await call('event-posts', 'POST', owner, { ...submission, draft: currentDraft });
+    assert.equal(scheduled.status, 200);
+    assert.equal(scheduled.data.eventType, finalDetails.eventType);
+    assert.equal(scheduled.data.eventTime, finalDetails.eventTime);
+    assert.deepEqual((await call('me/drafts', 'GET', owner)).data.items, []);
+    const scheduledPath = 'event-posts/' + scheduled.data.id;
+    assert.deepEqual((await call(scheduledPath, 'GET', owner)).data, scheduled.data);
+    assert.deepEqual((await call('me/event-posts', 'GET', owner)).data.items, [scheduled.data]);
+    const legacyEdit = await call(scheduledPath, 'PATCH', owner, { revision: 1, title: 'Updated concert' });
+    assert.equal(legacyEdit.status, 200);
+    assert.equal(legacyEdit.data.eventType, finalDetails.eventType);
+    assert.equal(legacyEdit.data.eventTime, finalDetails.eventTime);
+    assert.equal((await call(scheduledPath, 'PATCH', owner, { revision: 1, eventTime: null })).status, 409);
+    const revisedTime = '08:05';
+    const rescheduled = await call(scheduledPath, 'PATCH', owner, { revision: 2, eventTime: revisedTime });
+    assert.equal(rescheduled.status, 200);
+    assert.equal(rescheduled.data.eventType, finalDetails.eventType);
+    assert.equal(rescheduled.data.eventTime, revisedTime);
+    const withoutType = await call(scheduledPath, 'PATCH', owner, { revision: 3, eventType: null });
+    assert.equal(withoutType.status, 200);
+    assert.equal(withoutType.data.eventType, null);
+    assert.equal(withoutType.data.eventTime, revisedTime);
+    const withoutTime = await call(scheduledPath, 'PATCH', owner, { revision: 4, eventTime: null });
+    assert.equal(withoutTime.status, 200);
+    assert.equal(withoutTime.data.eventType, null);
+    assert.equal(withoutTime.data.eventTime, null);
+    assert.deepEqual((await call(scheduledPath, 'GET', owner)).data, withoutTime.data);
   } finally {
     try {
       await deps.db.authUser.deleteMany({ where: { id: { in: ids } } });
