@@ -12,6 +12,7 @@ import { providerWithinRadius } from '../catalog/search.js';
 import { parse, schema, uuid } from '../payments/orders.js';
 import { ProfileService } from '../profiles/service.js';
 import { listingEmbeddingInput, requestEmbedding } from './embedding-client.js';
+import { presentRentalRecommendations, rankRentals, rentalRecommendationItems } from './rental-recommendations.js';
 import { briefEmbeddingInput, compatibleEmbeddings, minimumEmbeddedCandidates, rerank, semanticCandidateLimit, semanticWeight } from './semantic-ranking.js';
 
 const revision = z.number().int().positive().max(2_147_483_647);
@@ -37,6 +38,7 @@ const view = z.object({
   id: uuid, briefId: uuid, briefRevision: revision, weightsRevision: revision,
   method: methods, semantic: embeddingProvenance.optional(), currency: z.literal('LKR'), createdAt: z.iso.datetime(),
   items: z.array(result.extend({ currentVersion: z.boolean() })).max(3),
+  rentalItems: rentalRecommendationItems.describe('Day-level equipment and package estimates from the weighted catalog. Check exact times and stock when booking.'),
 });
 
 const normalize = (value: string) => value.trim().toLowerCase();
@@ -130,6 +132,7 @@ async function present(tx: Prisma.TransactionClient, row: RecommendationRun) {
     ...(row.semanticProvenance ? { semantic: embeddingProvenance.parse(row.semanticProvenance) } : {}),
     currency: 'LKR' as const, createdAt: row.createdAt.toISOString(),
     items: snapshot.map(item => ({ ...item, currentVersion: versions.get(item.gigId) === item.version })),
+    rentalItems: await presentRentalRecommendations(tx, row.rentalResults),
   };
 }
 
@@ -203,6 +206,7 @@ export function makeRecommendationController(auth: AuthService) {
         }
         const weights = await tx.matchingVersion.findFirstOrThrow({ orderBy: { revision: 'desc' } });
         const candidates = await rank(tx, brief, weights, genres, semanticModel ? semanticCandidateLimit : 3);
+        const rentalResults = await rankRentals(tx, brief, weights);
         const enoughEmbeddings = semanticModel &&
           (await compatibleEmbeddings(tx, candidates, semanticModel)).size >= minimumEmbeddedCandidates;
         const semanticPendingUntil = enoughEmbeddings
@@ -212,7 +216,7 @@ export function makeRecommendationController(auth: AuthService) {
           data: {
             ...key, briefRevision: brief.revision, weightsRevision: weights.revision,
             method: 'weighted_catalog_v1', genres, results: candidates.slice(0, 3), semanticRequested,
-            semanticPendingUntil,
+            semanticPendingUntil, rentalResults,
           },
         });
         if (!enoughEmbeddings || !semanticModel) return { view: await present(tx, row) };

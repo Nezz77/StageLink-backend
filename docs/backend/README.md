@@ -423,6 +423,12 @@ Both providers use 256 normalized values per vector. Switching models requires i
 
 Verified administrators can send `POST /api/v1/admin/ai/listing-embeddings/:gigId` with the current published `expectedVersion` and the normal origin and CSRF headers. The provider receives the public title and description. Repeating an in-progress or completed request returns its status. An attempt can be retried after its 30-second PostgreSQL deadline. Late responses are recorded as model usage and leave the stored listing vector intact. `GET` on the same path reports the state for the currently published version and configured model. Vectors remain in PostgreSQL. Recommendations use the weighted catalog by default.
 
+## Equipment and bundle recommendations
+
+Event brief recommendation responses include up to three equipment or bundle alternatives in `rentalItems`. The API matches equipment requirements against published item titles and categories. For bundles it uses the current component publications. It scores requirement coverage, price, location and reviews using the recorded weights. Each result gives an estimated one-day subtotal for the suggested quantity before any deposit. The budget applies to each alternative individually.
+
+The ranking checks reservations and serial availability across the event date in Sri Lanka. Customers confirm the exact dates, times, price and stock in the booking flow. A saved run retains its original estimates, and `currentVersion` indicates whether the listing still has the recommended publication. Runs created before this feature return an empty rental list. Rental matching uses the StageLink catalog and stays the same when an optional model reranks the artist results.
+
 ## Semantic recommendations
 
 Set `AI_SEMANTIC_RECOMMENDATIONS=true` on the API to allow an opt-in request. A new request with `useSemantic: true` authorizes sending the current private brief title and description to the configured embedding provider. For Gemini, also send `semanticProvider: "gemini"` after confirming the provider with the customer. OpenAI clients can send `semanticProvider: "openai"` to require that provider explicitly. Brief requirements and account data stay in StageLink. Repeating a request key reuses its saved result and requires the same opt-in setting. While the 30-second PostgreSQL deadline is active, the API returns `RECOMMENDATION_PROCESSING` and the caller can retry with the same key. If the deadline passes first, that key returns the saved weighted results. A late model response leaves those results intact.

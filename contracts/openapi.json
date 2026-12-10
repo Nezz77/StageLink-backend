@@ -6473,6 +6473,92 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "rentalItems": {
+                      "maxItems": 3,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "listingId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "version": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "exclusiveMinimum": true,
+                            "maximum": 2147483647
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "equipment",
+                              "bundle"
+                            ]
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "score": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 100
+                          },
+                          "priceMinor": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "exclusiveMinimum": true,
+                            "maximum": 9007199254740991,
+                            "description": "Estimated one-day rental subtotal in LKR minor units for the suggested quantity. Excludes security deposits."
+                          },
+                          "quantity": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "exclusiveMinimum": true,
+                            "maximum": 9007199254740991
+                          },
+                          "matchedRequirements": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 25
+                          },
+                          "city": {
+                            "type": "string"
+                          },
+                          "rating": {
+                            "nullable": true,
+                            "type": "number",
+                            "minimum": 1,
+                            "maximum": 5
+                          },
+                          "reviewCount": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "currentVersion": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "listingId",
+                          "version",
+                          "kind",
+                          "title",
+                          "score",
+                          "priceMinor",
+                          "quantity",
+                          "matchedRequirements",
+                          "city",
+                          "rating",
+                          "reviewCount",
+                          "currentVersion"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Day-level equipment and package estimates from the weighted catalog. Check exact times and stock when booking."
                     }
                   },
                   "required": [
@@ -6483,7 +6569,8 @@
                     "method",
                     "currency",
                     "createdAt",
-                    "items"
+                    "items",
+                    "rentalItems"
                   ],
                   "additionalProperties": false
                 }
@@ -6654,6 +6741,92 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "rentalItems": {
+                      "maxItems": 3,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "listingId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "version": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "exclusiveMinimum": true,
+                            "maximum": 2147483647
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "equipment",
+                              "bundle"
+                            ]
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "score": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 100
+                          },
+                          "priceMinor": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "exclusiveMinimum": true,
+                            "maximum": 9007199254740991,
+                            "description": "Estimated one-day rental subtotal in LKR minor units for the suggested quantity. Excludes security deposits."
+                          },
+                          "quantity": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "exclusiveMinimum": true,
+                            "maximum": 9007199254740991
+                          },
+                          "matchedRequirements": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 25
+                          },
+                          "city": {
+                            "type": "string"
+                          },
+                          "rating": {
+                            "nullable": true,
+                            "type": "number",
+                            "minimum": 1,
+                            "maximum": 5
+                          },
+                          "reviewCount": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "currentVersion": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "listingId",
+                          "version",
+                          "kind",
+                          "title",
+                          "score",
+                          "priceMinor",
+                          "quantity",
+                          "matchedRequirements",
+                          "city",
+                          "rating",
+                          "reviewCount",
+                          "currentVersion"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Day-level equipment and package estimates from the weighted catalog. Check exact times and stock when booking."
                     }
                   },
                   "required": [
@@ -6664,7 +6837,8 @@
                     "method",
                     "currency",
                     "createdAt",
-                    "items"
+                    "items",
+                    "rentalItems"
                   ],
                   "additionalProperties": false
                 }

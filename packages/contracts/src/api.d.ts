@@ -6653,6 +6653,24 @@ export interface operations {
                             reviewCount: number;
                             currentVersion: boolean;
                         }[];
+                        /** @description Day-level equipment and package estimates from the weighted catalog. Check exact times and stock when booking. */
+                        rentalItems: {
+                            /** Format: uuid */
+                            listingId: string;
+                            version: number;
+                            /** @enum {string} */
+                            kind: "equipment" | "bundle";
+                            title: string;
+                            score: number;
+                            /** @description Estimated one-day rental subtotal in LKR minor units for the suggested quantity. Excludes security deposits. */
+                            priceMinor: number;
+                            quantity: number;
+                            matchedRequirements: number;
+                            city: string;
+                            rating: number | null;
+                            reviewCount: number;
+                            currentVersion: boolean;
+                        }[];
                     };
                 };
             };
@@ -6702,6 +6720,24 @@ export interface operations {
                             version: number;
                             score: number;
                             priceMinor: number;
+                            city: string;
+                            rating: number | null;
+                            reviewCount: number;
+                            currentVersion: boolean;
+                        }[];
+                        /** @description Day-level equipment and package estimates from the weighted catalog. Check exact times and stock when booking. */
+                        rentalItems: {
+                            /** Format: uuid */
+                            listingId: string;
+                            version: number;
+                            /** @enum {string} */
+                            kind: "equipment" | "bundle";
+                            title: string;
+                            score: number;
+                            /** @description Estimated one-day rental subtotal in LKR minor units for the suggested quantity. Excludes security deposits. */
+                            priceMinor: number;
+                            quantity: number;
+                            matchedRequirements: number;
                             city: string;
                             rating: number | null;
                             reviewCount: number;

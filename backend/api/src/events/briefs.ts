@@ -13,7 +13,7 @@ const uuid = z.string().uuid();
 const revision = z.number().int().min(1).max(2_147_483_647);
 const text = (max: number) => z.string().trim().min(1).max(max);
 const date = z.iso.date().refine(value => !value.startsWith('0000-'));
-const requirements = z.array(z.object({
+export const briefRequirements = z.array(z.object({
   category: z.enum(['artist', 'equipment', 'venue']),
   description: text(300),
   quantity: z.number().int().min(1).max(1000),
@@ -21,7 +21,7 @@ const requirements = z.array(z.object({
 const fields = z.object({
   title: text(120), description: text(2000), eventDate: date, city: text(100),
   budgetMinor: z.number().int().min(1).max(2_147_483_647), currency: z.literal('LKR'),
-  requirements, location: briefLocation.nullable().optional(),
+  requirements: briefRequirements, location: briefLocation.nullable().optional(),
 }).strict();
 const create = fields.extend({ draft: draftReference.optional() });
 const edit = fields.partial().extend({ revision }).refine(input => Object.keys(input).length > 1);
@@ -44,7 +44,7 @@ function present(record: EventBrief) {
   const { id, title, description, city, budgetMinor, revision, eventDate, createdAt, updatedAt } = record;
   return {
     id, title, description, city, budgetMinor, revision, currency: 'LKR' as const,
-    eventDate: eventDate.toISOString().slice(0, 10), requirements: requirements.parse(record.requirements),
+    eventDate: eventDate.toISOString().slice(0, 10), requirements: briefRequirements.parse(record.requirements),
     ...(record.matchLatitude !== null && record.matchLongitude !== null && record.matchRadiusKm !== null
       ? { location: {
         latitude: record.matchLatitude.toNumber(), longitude: record.matchLongitude.toNumber(), radiusKm: record.matchRadiusKm,
