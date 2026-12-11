@@ -98,7 +98,7 @@ test('staging capture pairs both commands and rereads the resulting snapshots', 
     }
     assert.equal(headers.has('x-csrf-token'), false);
     return Response.json(target.pathname.endsWith(pair.weighted.id) ? pair.weighted : {
-      ...pair.semantic, items: [{ ...item(3), currentVersion: false }],
+      ...pair.semantic, items: pair.semantic.items.map(row => ({ ...row, currentVersion: row.gigId !== id(3) })),
     });
   });
   const input = { expectedRevision: captureCase.briefRevision, genres: captureCase.genres };
@@ -127,6 +127,35 @@ test('staging capture validates unique request keys and stops on mismatched brie
   });
   assert.equal(calls, 1);
   assert.deepEqual(report, { captured: false, failedCase: pair.key, stage: 'create_weighted', httpStatus: 200 });
+});
+
+test('a listing stale at creation stays excluded when the saved response reports it current', async () => {
+  const staleHybrid = { ...pair.semantic, items: pair.semantic.items.map(row => ({ ...row, currentVersion: row.gigId !== id(3) })) };
+  const report = await captureRecommendationEvaluation(captureSettings, async (url, options) => {
+    if (options?.body) return Response.json(JSON.parse(String(options.body)).useSemantic ? staleHybrid : pair.weighted);
+    return Response.json(new URL(String(url)).pathname.endsWith(pair.weighted.id) ? pair.weighted : pair.semantic);
+  });
+  assert.ok(report.captured);
+  assert.equal(report.evaluation.complete, false);
+  assert.deepEqual(report.evaluation.cases, [{ key: pair.key, status: 'excluded', reason: 'listing_revision_changed' }]);
+});
+
+test('staging capture rejects changes to a saved ranking or its model provenance', async () => {
+  const rentals = [{ listingId: id(40), version: 1, currentVersion: true }];
+  const baseline = { ...pair.weighted, rentalItems: rentals };
+  const hybrid = { ...pair.semantic, rentalItems: rentals };
+  for (const [stage, weighted, semantic] of [
+    ['read_weighted', { ...baseline, items: [...baseline.items].reverse() }, hybrid],
+    ['read_weighted', { ...baseline, rentalItems: [{ listingId: id(40), version: 2, currentVersion: true }] }, hybrid],
+    ['read_semantic', baseline, { ...hybrid, semantic: { ...hybrid.semantic, model: 'text-embedding-3-large' } }],
+    ['read_semantic', baseline, { ...hybrid, weightsRevision: 5 }],
+  ] as const) {
+    const report = await captureRecommendationEvaluation(captureSettings, async (url, options) => {
+      if (options?.body) return Response.json(JSON.parse(String(options.body)).useSemantic ? hybrid : baseline);
+      return Response.json(new URL(String(url)).pathname.endsWith(baseline.id) ? weighted : semantic);
+    });
+    assert.deepEqual(report, { captured: false, failedCase: pair.key, stage, httpStatus: 200 });
+  }
 });
 
 test('weighted-only capture scores the saved baseline without opting into a model', async () => {
@@ -161,7 +190,7 @@ test('weighted-only capture scores the saved baseline without opting into a mode
     ['unjudged_result', [item(99)]],
   ] as const) {
     const partial = await captureRecommendationEvaluation(settings, async (_url, options) =>
-      Response.json(options?.body ? pair.weighted : { ...pair.weighted, items }));
+      Response.json({ ...pair.weighted, items: options?.body ? items.map(row => ({ ...row, currentVersion: true })) : items }));
     assert.ok(partial.captured && 'mode' in partial.evaluation);
     assert.equal(partial.evaluation.complete, false);
     assert.deepEqual(partial.evaluation.cases, [{ key: weightedCase.key, status: 'excluded', reason }]);
