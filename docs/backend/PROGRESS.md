@@ -6,7 +6,7 @@ Updated 11 December 2026 against `main` and the pull requests below. The [comple
 
 The owner approved Tailscale Funnel for the Mac preview device. The relay returned API readiness over HTTPS with fingerprint `acc570924a65c24ebbc14b854f4a95e901c1800f059d75a69f6ff4e45469aa26`, matching the running Mac API. The root returned HTTP 404. An anonymous request to `/api/v1/admin/analytics` returned HTTP 401 and `Cache-Control: private, no-store`.
 
-The current successful Vercel preview for frontend commit `38f96fc` still redirected anonymous readiness requests to sign-in. Updating the preview upstream and checking the fingerprint and booking flow through an authenticated Vercel session remain open. [Protected preview](https://stagelink-lqypd7gzv-nezz77.vercel.app) · [Relay runbook](HOSTING.md#keep-a-stable-https-address-for-the-mac-preview).
+Vercel deployment `dpl_4gP4UDHoXAYBHjbvW3inbHcTZExe` rebuilt frontend commit `38f96fc` with the stable Mac relay configured for the `frontend` Preview branch. The branch alias points to the ready deployment and redirects anonymous API requests to Vercel sign-in. The Mac API and worker are healthy with the branch alias as the allowed origin. Through the relay, an empty test login from that origin reached input validation and the former preview origin received HTTP 403. The authenticated browser fingerprint and the two-account booking flow still need verification. [Protected preview](https://stagelink-git-frontend-nezz77.vercel.app) · [Vercel deployment](https://vercel.com/nezz77/stagelink/4gP4UDHoXAYBHjbvW3inbHcTZExe) · [Relay runbook](HOSTING.md#keep-a-stable-https-address-for-the-mac-preview).
 
 ## 11 December release branch and protected preview
 
