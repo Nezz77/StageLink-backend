@@ -1,16 +1,124 @@
 # StageLink backend checkpoint
 
-Updated 10 December 2026 against `main` and the pull requests below. The [completion backlog](StageLink-Completion-Backlog.md) tracks **118 of 127 backend checklist items complete (92.9%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+Updated 11 December 2026 against `main` and the pull requests below. The [completion backlog](StageLink-Completion-Backlog.md) tracks **118 of 127 backend checklist items complete (92.9%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+
+## 11 December release branch and protected preview
+
+Rental ranking PR #136 merged into the backend integration branch as `abef638`. Its files match `d872fef`, the image running on the Mac. Backend `main` at `4b3de9c` already contains rental terminology, the ranking evaluator and the customer AI capability endpoint. A trial merge of the integration branch into this `main` produced the exact Mac source tree without conflicts. GitHub's Node and Python checks passed for both commits. Release PR #135 remains open. [Backend release](https://github.com/Nezz77/StageLink-backend/pull/135) · [Release checks](https://github.com/Nezz77/StageLink-backend/actions/runs/48539142433) · [Main checks](https://github.com/Nezz77/StageLink-backend/actions/runs/48539318787).
+
+Frontend PR #60 merged into `frontend` as `38f96fc`. Its files match `345c8a9`, the build used in the local browser rehearsal. Vercel reported a successful build for `38f96fc`. An anonymous readiness request to the PR's protected preview returned HTTP 302, and the public demo readiness path returned HTTP 404. The Mac returned the expected `acc5709` build fingerprint. Tailscale still reports that its owner needs to sign in. The protected route remains open for a signed-in fingerprint match and booking check after the [stable HTTPS relay setup](HOSTING.md#keep-a-stable-https-address-for-the-mac-preview). [Frontend PR #60](https://github.com/Nezz77/StageLink/pull/60) · [Merged frontend deployment](https://vercel.com/nezz77/stagelink/Ezvpvgaz7rMPktFP6qpTvYRhokmp).
 
 ## 10 December customer event briefs and recommendations
 
 The signed-in customer can create, edit and delete a private event brief over the existing API. The browser verified reload persistence, precise LKR minor units, typed equipment requirements, and the handoff from a current ranked artist to the existing booking panel. A second customer saw an empty workspace. Direct API checks also verified cross-account denials, stale revision rejection, and recommendation replay without duplicate runs. All 252 frontend tests and both builds passed. The test accounts and catalog were isolated from staging and removed with the test stack. [Frontend PR #58](https://github.com/Nezz77/StageLink/pull/58).
 
-This workflow uses weighted ranking of published artist gigs. Live Gemini verification and the paired ranking evaluation still require provider access. The broader proposal's rental recommendations remain outside this artist ranking flow.
+Event briefs also store an optional event type and Sri Lanka start time. The backend returns up to three published equipment or bundle alternatives with a one-day price estimate and suggested quantity. The connected booking form rechecks the listing version and exact availability. Chromium verified both artist and rental booking handoffs, saved and cleared the start time, checked two rental units, and reopened the brief at mobile width. A second customer could not access the owner's briefs. [Backend PR #127](https://github.com/Nezz77/StageLink-backend/pull/127) · [Frontend PR #59](https://github.com/Nezz77/StageLink/pull/59).
+
+Backend PR #128 added artist availability at the proposed start time. The PostgreSQL suite covered time-zone boundaries, full and partial daily coverage, active holds and expiry under clock skew. All 111 unit and 54 integration tests passed in the combined local build. PR #128 merged into the feature branch after its parent PR merged. PR #130 brings the same tested backend source directly to `main`. Live Gemini and the paired ranking evaluation require provider access. [Backend PR #130](https://github.com/Nezz77/StageLink-backend/pull/130).
+
+An isolated Mac rehearsal upgraded the booking-alert build to the event briefs candidate. Both additive migrations applied on the first run. A repeat found no pending migrations. The original API and worker returned HTTP 503 against the upgraded schema. The candidate passed readiness and served a legacy private brief and saved recommendation with the same ranking, empty rental results, and null event metadata. Restoring the original archive separately brought both original services back and preserved the signed-in read. The rehearsal removed its synthetic data and services.
+
+## 10 December Mac event briefs release
+
+The Mac preview deployed merged backend `7b8acd5` before the artist availability update. The release image repeated the isolated upgrade and rollback before deployment. The Mac applied both migrations to a copy of its preview database and retained the prior image, database and private object archive. Existing row and sequence digests matched after migration when compared on the original fields. The API, worker and FastAPI passed readiness on schema `20261210111500_event_brief_details`. The loopback gateway returned fingerprint `88f0bde19be7acc76eb5ba61a22ef7b5051576bbb67382693458066b8bf9f416`. A published rental detail returned HTTP 200 without its private stock quantity, and an anonymous request to list event briefs returned HTTP 401.
+
+Two disposable customer accounts exercised the deployed API through the Mac's private gateway. The gateway rejected an untrusted origin and a write without a CSRF token. The brief stored the requested start time, and the equipment match returned the expected quantity and LKR estimate. Replaying the request key returned the same run. The second customer could access neither the brief nor the run. Deleting the brief removed its runs. The fixture accounts, sessions, briefs and listing were removed and their absence was verified.
+
+The recorded temporary HTTPS route did not return this fingerprint, and the stable tunnel requires sign-in. The protected Vercel readiness URL returned HTTP 302, so authenticated verification of the frontend's API rewrite remains open. [Protected Vercel preview](https://stagelink-8j6xjaebj-nezz77.vercel.app).
+
+## 10 December Mac artist availability release
+
+The Mac API and worker now run merged backend `7a2ddfd` on the existing preview database. The API, worker and FastAPI passed readiness on the same schema. The Mac gateway returned fingerprint `4631fa5920cd71e88e6045067b491a231f3868f5337d3d45803178c7274d7dc9`. The previous API and worker image is retained under `stagelink-backend:rollback-before-artist-matches-7b8acd5`. [Backend PR #130](https://github.com/Nezz77/StageLink-backend/pull/130).
+
+Through the private Mac gateway, a signed-in customer found an artist during opening hours, lost the match when a hold covered the start, and found it again at the hold boundary and after expiry. A date-only brief still matched the artist during remaining open hours. The original saved run remained readable and unchanged. The disposable accounts, session, listing, brief records and booking hold were removed. Rental calendar filtering is a separate change pending review. [Backend PR #131](https://github.com/Nezz77/StageLink-backend/pull/131).
+
+## Mac recommendation candidate release
+
+The Mac preview first deployed the GitHub-tested candidate `868c60c` from PR #135. The API, worker and FastAPI passed readiness with the existing preview database and schema `20261210111500_event_brief_details`. The gateway and the private tunnel relay returned fingerprint `54b18916e146c530ca70eceaa5742efa207b1565c985e406f9ebd5ef35877aef`. The preceding image is retained as `stagelink-backend:rollback-before-recommendation-release-7a2ddfd`. [Backend PR #135](https://github.com/Nezz77/StageLink-backend/pull/135) · [GitHub checks](https://github.com/Nezz77/StageLink-backend/actions/runs/48527200964).
+
+With disposable accounts on the Mac, a brief asking for wireless lapel mics returned the expected wireless lavalier microphone listing and quoted two units. A partial blackout kept the listing eligible. Two adjacent blocks covering all operating hours excluded it from new runs. The saved recommendation retained its original result. Verified customers received a null AI provider with the integration disabled, and unauthenticated requests were denied. The fixture accounts, sessions, briefs, listing and calendar records were removed.
+
+The public tunnel still requires owner sign-in. Verification through the protected Vercel frontend remains open.
+
+### Provider and settlement evidence on the Mac
+
+A read-only audit of the running `868c60c` candidate confirmed that Stripe test checkout, PayHere sandbox checkout and retrieval, and Text.lk were unconfigured. Email was routed to the private Mailpit inbox. FastAPI reported ready with only its health capability, and semantic recommendations were disabled.
+
+The preview database contained zero paid orders, posted journals, Stripe bank payout settlements, successful PayHere gateway refunds, confirmed manual PayHere refunds, and recorded manual sandbox payouts. This check covered the preview database. Production reconciliation and external provider delivery still require their own evidence. [Open checklist items](StageLink-Completion-Backlog.md#evidence-required-for-the-nine-open-backend-checks).
+
+### Same-origin browser release check
+
+The frontend used a temporary HTTPS reverse proxy on the Mac with the exact `868c60c` backend image. The first browser run refreshed the session successfully but stayed on the splash screen after reload. The frontend fix bounded the splash wait, handled already-loaded images, and skipped the wait for reduced-motion users.
+
+After the fix, Chromium passed the flow with both normal and reduced motion. The same-origin browser kept an HttpOnly, Secure, SameSite=Strict refresh cookie and reopened the private brief without a second login. At 320 CSS pixels, Tab reached the consent control, Space selected it, and its associated text named Gemini and the brief fields the customer could share. A fake provider received one request per explicit opt-in. The local browser stack and fixtures were removed. [Frontend PR #60](https://github.com/Nezz77/StageLink/pull/60).
+
+### Recommendation concurrency across two replicas
+
+Two private API containers ran candidate `868c60c` on the same isolated PostgreSQL and Redis services. Six customer fixtures searched 30 equipment and bundle publications. Sixty weighted requests ran in five batches of 12, with each request key submitted to both replicas. The matching responses were identical and PostgreSQL stored exactly 30 runs. The ranked results respected the rental provider blackout and matched the requested microphone and mixer. An unrelated customer received HTTP 404 when reading a saved run.
+
+The measured HTTP round trips were 52 ms median, 166 ms p95, and 169 ms maximum on the Mac's private Docker network. These measurements cover the local fixture and exclude the public tunnel, Vercel and live providers. The disposable containers and databases were removed.
+
+### Weighted rental ranking baseline
+
+The built-in capture command scored five pre-judged rental briefs against 14 fictional equipment and bundle publications in Colombo, Kandy and Galle on the `868c60c` image. Judgments considered requirement coverage, location, budget and availability. The evaluation used the default weights and averaged 1.000 reciprocal rank, 0.915 nDCG and 0.800 judged recall at rank three. All five cases scored, five runs persisted, and zero model calls were recorded.
+
+| Fixture | Top-ranked result | nDCG@3 |
+| --- | --- | --- |
+| Colombo conference with lavalier microphones and mixer | Local speech audio package | 0.866 |
+| Kandy concert with LED wash lights and DMX controller | Local stage lighting package | 0.972 |
+| Galle concert with two PA speakers and a wired microphone | Local wired microphone, followed by the complete PA package | 0.736 |
+| Colombo conference while the local provider was closed | Kandy speech audio package | 1.000 |
+| Two-speaker hire while two of three local units were held | In-budget Colombo PA speakers | 1.000 |
+
+The Galle case showed how the original price weighting could put a lower-cost partial match ahead of a complete package. The evaluation ran through the private Docker API. The fixtures and services were removed. The staged paired artist evaluation still needs a configured live model.
+
+### Recommendation and private document recovery
+
+The exact running `868c60c` image created a private customer event brief, a saved rental recommendation, two provider verification PDFs, and a booking invoice in an isolated stack. The source application and object store stopped before PostgreSQL and the private object volume were archived. A fresh stack restored both archives with the same test keys. The API and worker passed readiness with the expected build and schema.
+
+The original sessions retained their access. The original and processed verification files and the rendered invoice matched all five pre-restore SHA-256 digests. Signed-out and unrelated requests were denied. The brief and its two-unit rental estimate returned the same response data. Replaying the request key returned the saved run, with exactly one stored run. Republishing the fixture rental at a new price kept the old estimate and marked its publication as outdated.
+
+Both test stacks, their volumes and the temporary archives were removed. The active Mac services kept running on the same image. Production storage, keys and live financial reconciliation remain open.
+
+### Rental coverage release
+
+The Mac preview now runs backend `d872fef`. Available rentals covering all equipment requirements rank before partial matches. The existing weights determine order within each group. The regression reproduced the old order on `868c60c`, then passed alongside all 112 unit tests and 54 PostgreSQL integration tests on the fix. The generated OpenAPI document matched the committed contract.
+
+The same five rental briefs improved from 0.915 to 0.989 mean nDCG@3, with judged recall still at 0.800. The complete Galle PA package moved to first. Blackout and stock-hold rankings stayed the same. The private Mac gateway then verified the package order with a fresh fictional brief and preserved the saved order after the provider's calendar was blocked. An unrelated account was denied, and the test accounts, sessions, listings, briefs and calendar records were removed.
+
+The API, worker, FastAPI and private relay passed readiness on the existing preview database with fingerprint `acc570924a65c24ebbc14b854f4a95e901c1800f059d75a69f6ff4e45469aa26`. The preceding image is retained as `stagelink-backend:rollback-before-rental-coverage-868c60c`. Tailscale still requires owner sign-in for the protected Vercel route. [Backend PR #136](https://github.com/Nezz77/StageLink-backend/pull/136) · [GitHub checks](https://github.com/Nezz77/StageLink-backend/actions/runs/48537930396).
+
+### Active Mac backup and rollback check
+
+The PostgreSQL restore drill detected the database used by the running `d872fef` API and worker. A scratch restore matched table contents, sequences, constraints, indexes, triggers and routines. The scratch database and archive were removed, and the same running services continued using their original database.
+
+In a separate test, `d872fef` saved a fictional event brief and rental recommendation and generated a booking invoice and normalized verification PDFs. The retained `868c60c` rollback image passed API and worker readiness on the restored database and private object volume. It preserved the saved recommendation, request replay, access controls and five original PDF digests. Starting `d872fef` again on the same restored data passed readiness and the same checks. All test containers, volumes and archives were removed. Production storage and live settlement reconciliation remain open.
+
+### Hosted gateway security and outage rehearsal
+
+An isolated stack ran the exact `d872fef` backend image in production mode using the hosted Compose overlay and its pinned Caddy image. Caddy used an internal test certificate that the test client explicitly trusted. PostgreSQL, Redis, the API, the worker and Caddy had no host ports. The gateway reported the expected build fingerprint and schema. The production API documentation paths returned HTTP 404.
+
+The gateway rejected a login from an untrusted origin. A valid login issued a host-only `Secure`, `HttpOnly`, `SameSite=Strict` refresh cookie. Refresh required a CSRF token and rotated the cookie. Signed-out and customer requests to administrator analytics returned HTTP 401 and 403 respectively, with `Cache-Control: no-store`. After the API stopped, Caddy returned HTTP 503 for login. It resumed routing to the original fingerprint after the API restarted.
+
+The isolated network used fictional SMTP and object-store settings. The test exercised neither external delivery nor external storage. All fixture services, volumes and certificates were removed. The active Mac preview stayed healthy. [Hosted configuration](HOSTING.md#small-deployment-on-an-always-free-vm).
+
+### Two-account rental booking through local HTTPS
+
+Chromium used the connected frontend `345c8a9` and the exact Mac backend image `d872fef` over a private same-origin HTTPS gateway. In separate signed-in browser sessions, a customer requested two speakers from an event brief and a renter accepted the request, sent a message and issued a quotation. The customer read the message and accepted the LKR 12,000 quote. The API persisted the Sri Lanka pickup time, two-unit hold and the agreed booking.
+
+StageLink computed a LKR 6,000 advance and a LKR 1,800 refundable deposit. The customer prepared the advance in the browser, and the server recorded one open order with both checkout providers unavailable. The worker generated the booking invoice. Its authenticated download returned a non-cacheable PDF, and the browser showed the preview and download link. A third account received HTTP 404 for the booking and invoice. The signed-out invoice request returned HTTP 401.
+
+Chromium exposed the booking drawer as a named dialog. Closing the invoice preview returned focus to its action. At 320 CSS pixels, Escape closed the booking drawer and restored focus to the booking row. All synthetic data, services, storage and test browser profiles were removed. The GitHub Node and Python jobs for `d872fef` passed. [GitHub run](https://github.com/Nezz77/StageLink-backend/actions/runs/48537930396).
+
+## 10 December current Mac recovery checks
+
+The restore drill read the database configuration from both running services. A scratch restore of the active preview database matched its rows, sequences, constraints, indexes, triggers, and routines. The drill removed the archive and scratch database. Both services continued using the original database.
+
+In a separate isolated rehearsal, the exact `7a2ddfd` image issued a fictional booking invoice and processed two fictional verification uploads. A fresh environment restored the PostgreSQL archive and private object volume with the test keys. The invoice and both original and processed verification PDFs matched their five original SHA-256 digests. Existing sessions kept their authorized access and an unrelated account was denied. The rehearsal removed both environments, their volumes, and the temporary archives. Production storage and keys remain a separate verification item. [Restore command](HOSTING.md#verify-the-mac-hosted-preview).
 
 ## 6 December Mac booking alert release and rollback
 
-The Mac API and worker run the merged backend `f6e316b`. The old services stopped while PostgreSQL was copied to a separate preview database and the local media volume was archived. Row digests and sequence state matched the source after restore and migration. Both notification kinds are present, and repeating the migration applied no further changes. The API, worker and FastAPI passed readiness, and the Mac HTTPS gateway reported schema `20261206141000_booking_quotation_notifications` with fingerprint `ea42cb3b88f17c93f4157194443b207d40ef5c13d010dab8db46884b9ccf1cf7`. [Backend PR #124](https://github.com/Nezz77/StageLink-backend/pull/124) · [Merged build checks](https://github.com/Nezz77/StageLink-backend/actions/runs/47669779277).
+The Mac API and worker were upgraded to merged backend `f6e316b`. The old services stopped while PostgreSQL was copied to a separate preview database and the local media volume was archived. Row digests and sequence state matched the source after restore and migration. Both notification kinds are present, and repeating the migration applied no further changes. The API, worker and FastAPI passed readiness, and the Mac HTTPS gateway reported schema `20261206141000_booking_quotation_notifications` with fingerprint `ea42cb3b88f17c93f4157194443b207d40ef5c13d010dab8db46884b9ccf1cf7`. [Backend PR #124](https://github.com/Nezz77/StageLink-backend/pull/124) · [Merged build checks](https://github.com/Nezz77/StageLink-backend/actions/runs/47669779277).
 
 The active worker delivered five distinct request, decision and quotation alerts to their intended recipients. Signed-in HTTPS requests verified offer, counter-offer and decline, replay deduplication, outsider denial, CSRF protection, persistent read state after another sign-in, and a bulk-read cutoff that left newer alerts unread. The test removed its accounts, sessions, listing, booking and related rows.
 

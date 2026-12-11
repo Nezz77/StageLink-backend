@@ -1,12 +1,12 @@
 # StageLink completion backlog
 
-Updated 10 December 2026. Scope comes from the final proposal, sections 4, 5 and 7, and the [interim report](https://chatgpt.com/library?file_id=libfile_52b19e94cb7c8191abf03766b2de8ca8&account_id=personal), sections 5.11, 6.4–6.8 and 7.6.
+Updated 11 December 2026. Scope comes from the final proposal, sections 4, 5 and 7, and the [interim report](https://chatgpt.com/library?file_id=libfile_52b19e94cb7c8191abf03766b2de8ca8&account_id=personal), sections 5.11, 6.4–6.8 and 7.6.
 
 ## Completed backend work
 
 **118 of 127 backend build checklist items are complete (92.9%).** The count uses the checkboxes in [Backend build order](#backend-build-order), excluding four frontend-only entries. Each item counts once. Hosted and release gates retain their own acceptance criteria.
 
-The Mac runs release `f6e316b`. The booking alert release passed 111 unit and 52 integration tests, and its GitHub checks covered PostgreSQL restore, contract regeneration and both container builds. [GitHub checks](https://github.com/Nezz77/StageLink-backend/actions/runs/47669779277) · [Build history](PROGRESS.md).
+The Mac preview runs `d872fef`, the same source as the checked backend release at `abef638`. It includes calendar filtering, equipment terminology matching, rental ranking evaluation, complete-package ordering and optional customer AI consent support. The API and worker passed readiness on the existing preview database. The private gateway verified the rental shortlist and saved recommendation replay. [Mac evidence](PROGRESS.md#rental-coverage-release) · [GitHub and Vercel status](PROGRESS.md#11-december-release-branch-and-protected-preview).
 
 Full PayHere sandbox arbitration refunds and audited recovery are on `main`. Recovery covers uncertain full card refunds for cancellations, rental deposits and arbitration. It checks fresh payment evidence, settles the original reservation once, and records the administrator and journal. Hosted verification and partial PayHere refunds remain open.
 
@@ -21,7 +21,7 @@ Full PayHere sandbox arbitration refunds and audited recovery are on `main`. Rec
 
 ## Remaining work in order
 
-The Mac-hosted API and worker pass readiness. The protected Vercel preview used the Mac API for sign-in, a saved booking, an invoice and participant chat. The latest preview also passed email consent and campaign draft checks. [Current integration evidence](PROGRESS.md#4-december-protected-booking-preview) · [Hosted chat evidence](PROGRESS.md#1-december-hosted-websocket-verification).
+The Mac-hosted API and worker pass readiness. An earlier protected Vercel preview used the Mac API for sign-in, a saved booking, an invoice and participant chat. The current frontend passed the two-account booking flow over local HTTPS. The current protected deployment still needs the tunnel and signed-in browser check. [Current release status](PROGRESS.md#11-december-release-branch-and-protected-preview) · [Prior hosted booking evidence](PROGRESS.md#4-december-protected-booking-preview) · [Hosted chat evidence](PROGRESS.md#1-december-hosted-websocket-verification).
 
 | Order | Task | Completion criteria |
 | --- | --- | --- |
@@ -40,14 +40,14 @@ The Mac-hosted API and worker pass readiness. The protected Vercel preview used 
 | P12 manual bank payout | An authorized bank payout route, independently reviewed execution evidence, and a matched settlement entry for the original reservation. |
 | P13 production document issuance | A production booking with an authorized invoice or receipt, generated from its confirmed financial record. Verify its content and authenticated download on the production configuration. |
 | P14 rental deductions | Hosted refund and deduction evidence for a rental claim, including the Stripe payout and the supported PayHere partial refund and deduction routes. Match each amount to its provider result and ledger entry. The [payout statement check](README.md#verify-payout-statements-on-staging) compares the PayHere deduction, reviewed payout and private PDF. |
-| P15 live models and ranking | A successful hosted model smoke result and an evaluation report for representative listings and event briefs, with recorded judgments, model version and ranking results. |
+| P15 live models and ranking | A successful hosted model smoke result and an evaluation report for representative listings and event briefs, with recorded judgments, model version and ranking results. The Mac candidate has a separate [weighted rental baseline](PROGRESS.md#weighted-rental-ranking-baseline). |
 | P16 private evidence and arbitration | Hosted private PDF access has passed. Still needed are hosted arbitration execution, reconciled partial PayHere refunds, and PayHere payout and fee evidence matched to the dispute decision and ledger. Use the [payout statement check](README.md#verify-payout-statements-on-staging) for provider awards and the [fee audit](README.md#reconcile-payhere-provider-allocations-in-sandbox) for fee-only decisions. |
 | P17 SMTP and SMS | Confirmed delivery to a controlled inbox and handset, along with hosted member enrollment, replacement, consent, opt-out and history checks. Verify administrator reminder and campaign outcomes against provider delivery status. |
-| P18 production release | Live financial totals that reconcile with the supported settlement workflows, plus signed-off security, accessibility, backup restore and rollback checks for the release candidate. The current Mac release passed a joint PostgreSQL and private object-storage rehearsal. [Private document recovery](PROGRESS.md#6-december-private-document-recovery-rehearsal). |
+| P18 production release | Live financial totals that reconcile with the supported settlement workflows, plus signed-off security, accessibility, backup restore and rollback checks for the release candidate. The current Mac build passed the active database restore, private data rollback and isolated production gateway rehearsal. [Booking rehearsal](PROGRESS.md#two-account-rental-booking-through-local-https) · [Mac backup and rollback](PROGRESS.md#active-mac-backup-and-rollback-check) · [Gateway rehearsal](PROGRESS.md#hosted-gateway-security-and-outage-rehearsal). |
 
-### Provider requirements checked on 6 December
+### Provider requirements checked against the Mac candidate
 
-- The Mac has a private Mailpit inbox. Stripe test credentials, PayHere checkout and retrieval credentials, Text.lk sender credentials and live model keys are absent from the running preview.
+- The running Mac recommendation candidate uses a private Mailpit inbox. Stripe test, PayHere checkout and retrieval, and Text.lk were unconfigured. FastAPI reported only its health capability, with semantic recommendations disabled. The preview had no paid orders or posted journals to reconcile. [Read-only candidate audit](PROGRESS.md#provider-and-settlement-evidence-on-the-mac).
 - PayHere Sandbox simulates card payments. Checkout requires its own sandbox merchant configuration, and retrieved payment and refund evidence must belong to the same sandbox merchant. [PayHere Sandbox](https://support.payhere.lk/sandbox-and-testing).
 - PayHere documents full card refunds through its gateway and a separate manual bank route for partial refunds. P14 and P16 still require an authorized route and independently matched evidence for the exact partial amount, reservation and settlement. [PayHere refund process](https://support.payhere.lk/refund-process).
 - Confirm merchant and connected-account eligibility for the StageLink Stripe test flow. The supported Stripe country and region list omits Sri Lanka. Card presentment in LKR and a viable connected-account transfer route require their own provider evidence. [Stripe availability](https://stripe.com/global).
@@ -185,7 +185,7 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] P18 PostgreSQL test backup and restore drill compares data, sequences, constraints, indexes, triggers and routines in CI.
 - [x] P18 Dependency patches for Node and FastAPI runtime packages are merged and covered by the current test and container builds. [PR #43](https://github.com/Nezz77/StageLink-backend/pull/43).
 - [x] P18 Worker scans and queued outbox jobs defer processing while the database has an incompatible or unfinished migration.
-- [ ] P18 Live financial totals for supported workflows and release verification for security, accessibility, backup and rollback. The current Mac release passed HTTPS booking alert checks and an isolated rollback using its own pre-upgrade archive. The active database restore, HTTPS session checks, two-replica catalog load and last-unit contention checks also passed. Chromium verified the local sign-in, recovery and support focus fixes with the preview backend. [Current Mac release evidence](PROGRESS.md#6-december-mac-booking-alert-release-and-rollback) · [Local recovery](README.md#local-recovery-rehearsal) · [Local load check](README.md#local-catalog-load-and-booking-contention) · [Keyboard and release evidence](PROGRESS.md#6-december-keyboard-fixes-and-preview-release-evidence).
+- [ ] P18 Live financial totals for supported workflows and release verification for security, accessibility, backup and rollback. The current Mac release passed an active database restore. Its retained rollback image and the current image both opened the restored private PDFs and saved recommendations in an isolated rehearsal. Earlier preview builds passed HTTPS booking alert and session checks, two-replica catalog load and last-unit contention checks. Chromium verified the local sign-in, recovery and support focus fixes with the preview backend. [Mac backup and rollback](PROGRESS.md#active-mac-backup-and-rollback-check) · [Candidate verification](https://github.com/Nezz77/StageLink-backend/pull/135) · [Local load check](README.md#local-catalog-load-and-booking-contention) · [Keyboard and release evidence](PROGRESS.md#6-december-keyboard-fixes-and-preview-release-evidence).
 - [x] P18 API and worker readiness use the build's migration version and reject unfinished migrations or a different database version.
 - [x] P18 Deployment and rollback readiness check verifies both services against the expected build and exercises the live endpoints in integration tests.
 
@@ -233,6 +233,6 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] GitHub CI passed for Stripe test fee settlement without a provider payment through `6085ea4`. See [run 44683400682](https://github.com/Nezz77/StageLink-backend/actions/runs/44683400682).
 - [x] GitHub CI passed for full PayHere sandbox customer arbitration refunds at `f8114f6`. See [run 44685259243](https://github.com/Nezz77/StageLink-backend/actions/runs/44685259243).
 - [ ] Reconcile the [team frontend](https://github.com/Nezz77/StageLink) with the current backend contracts. Update the corresponding StageLink Figma screens and flows during each UI task.
-- [ ] Verify hosted model calls, signed sandbox payment callbacks, gateway reconciliation and two-account booking flows in staging.
+- [ ] Verify hosted model calls, signed sandbox payment callbacks, gateway reconciliation and two-account booking flows in staging. The current Mac image passed the customer and renter flow through local HTTPS, including quotation acceptance, advance preparation and the private invoice. [Booking rehearsal](PROGRESS.md#two-account-rental-booking-through-local-https).
 
 See [backend-backlog.json](backend-backlog.json) for ticket acceptance criteria and [PROGRESS.md](PROGRESS.md) for implementation details.
