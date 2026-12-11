@@ -4,7 +4,7 @@ Updated 11 December 2026 against `main` and the pull requests below. The [comple
 
 ## 11 December release branch and protected preview
 
-Rental ranking PR #136 merged into the backend integration branch as `abef638`. Its files match `d872fef`, the image running on the Mac. Backend `main` at `4b3de9c` already contains rental terminology, the ranking evaluator and the customer AI capability endpoint. A trial merge of the integration branch into this `main` produced the exact Mac source tree without conflicts. GitHub's Node and Python checks passed for both commits. Release PR #135 remains open. [Backend release](https://github.com/Nezz77/StageLink-backend/pull/135) · [Release checks](https://github.com/Nezz77/StageLink-backend/actions/runs/48539142433) · [Main checks](https://github.com/Nezz77/StageLink-backend/actions/runs/48539318787).
+Rental ranking PR #136 merged into the backend integration branch as `abef638`. Its files match `d872fef`, the image running on the Mac. The prior `main` at `4b3de9c` and the candidate passed the GitHub Node and Python checks before release PR #135 merged. The resulting `main` at `4dc20b6` has the same backend runtime, infrastructure and API contracts as the candidate. [Backend release](https://github.com/Nezz77/StageLink-backend/pull/135) · [Release checks](https://github.com/Nezz77/StageLink-backend/actions/runs/48539142433) · [Prior main checks](https://github.com/Nezz77/StageLink-backend/actions/runs/48539318787).
 
 Frontend PR #60 merged into `frontend` as `38f96fc`. Its files match `345c8a9`, the build used in the local browser rehearsal. Vercel reported a successful build for `38f96fc`. An anonymous readiness request to the PR's protected preview returned HTTP 302, and the public demo readiness path returned HTTP 404. The Mac returned the expected `acc5709` build fingerprint. Tailscale still reports that its owner needs to sign in. The protected route remains open for a signed-in fingerprint match and booking check after the [stable HTTPS relay setup](HOSTING.md#keep-a-stable-https-address-for-the-mac-preview). [Frontend PR #60](https://github.com/Nezz77/StageLink/pull/60) · [Merged frontend deployment](https://vercel.com/nezz77/stagelink/Ezvpvgaz7rMPktFP6qpTvYRhokmp).
 
@@ -71,6 +71,12 @@ The built-in capture command scored five pre-judged rental briefs against 14 fic
 | Two-speaker hire while two of three local units were held | In-budget Colombo PA speakers | 1.000 |
 
 The Galle case showed how the original price weighting could put a lower-cost partial match ahead of a complete package. The evaluation ran through the private Docker API. The fixtures and services were removed. The staged paired artist evaluation still needs a configured live model.
+
+### Staging ranking capture verification
+
+Backend PR #137 verifies that a saved recommendation has the same ranked listings, listing versions, weights revision and model provenance as its creation response. The evaluator excludes a case if either response marks a ranked publication stale. Regression tests reproduced both false passes on the earlier evaluator. The latest commit passed 114 local unit tests and the full GitHub backend workflow, including PostgreSQL integration, restore, API contracts and both container builds. The new evidence check can be used when the hosted model is configured. [Evaluator PR #137](https://github.com/Nezz77/StageLink-backend/pull/137) · [GitHub checks](https://github.com/Nezz77/StageLink-backend/actions/runs/48812477886).
+
+PR #137 merged as `9ce3bdb`. The Mac built `stagelink-backend:verified-main-9ce3bdb` from that exact revision. It passed nine evaluator unit tests and three PostgreSQL integration tests against fictional artist and rental listings with simulated model responses. The new image and the running preview returned the same API and worker build fingerprint. The updated evaluator can run separately while the Mac preview stays online. [Merged main workflow](https://github.com/Nezz77/StageLink-backend/actions/runs/48814139212).
 
 ### Recommendation and private document recovery
 
