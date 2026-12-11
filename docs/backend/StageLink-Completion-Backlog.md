@@ -21,7 +21,7 @@ Full PayHere sandbox arbitration refunds and audited recovery are on `main`. Rec
 
 ## Remaining work in order
 
-The Mac-hosted API and worker pass readiness. An earlier protected Vercel preview used the Mac API for sign-in, a saved booking, an invoice and participant chat. The current frontend passed the two-account booking flow over local HTTPS. The current protected deployment still needs the tunnel and signed-in browser check. [Current release status](PROGRESS.md#11-december-release-branch-and-protected-preview) · [Prior hosted booking evidence](PROGRESS.md#4-december-protected-booking-preview) · [Hosted chat evidence](PROGRESS.md#1-december-hosted-websocket-verification).
+The Mac-hosted API and worker pass readiness. An earlier protected Vercel preview used the Mac API for sign-in, a saved booking, an invoice and participant chat. The current frontend passed the two-account booking flow over local HTTPS. The Mac tunnel passed direct HTTPS checks and the protected preview redeployed with the new upstream. The signed-in readiness route returned the Mac build fingerprint in Safari. The protected Chrome preview passed the two-account rental booking, chat, quotation, advance preparation and private invoice checks. [Current release status](PROGRESS.md#11-december-stable-mac-https-relay) · [Prior hosted booking evidence](PROGRESS.md#4-december-protected-booking-preview) · [Hosted chat evidence](PROGRESS.md#1-december-hosted-websocket-verification).
 
 | Order | Task | Completion criteria |
 | --- | --- | --- |
@@ -49,7 +49,7 @@ The Mac-hosted API and worker pass readiness. An earlier protected Vercel previe
 
 - The running Mac recommendation candidate uses a private Mailpit inbox. Stripe test, PayHere checkout and retrieval, and Text.lk were unconfigured. FastAPI reported only its health capability, with semantic recommendations disabled. The preview had no paid orders or posted journals to reconcile. [Read-only candidate audit](PROGRESS.md#provider-and-settlement-evidence-on-the-mac).
 - PayHere Sandbox simulates card payments. Checkout requires its own sandbox merchant configuration, and retrieved payment and refund evidence must belong to the same sandbox merchant. [PayHere Sandbox](https://support.payhere.lk/sandbox-and-testing).
-- PayHere documents full card refunds through its gateway and a separate manual bank route for partial refunds. P14 and P16 still require an authorized route and independently matched evidence for the exact partial amount, reservation and settlement. [PayHere refund process](https://support.payhere.lk/refund-process).
+- PayHere's Refund API documents a partial amount, while its refund guide describes a manual bank transfer for partial refunds. P14 and P16 still require evidence of the supported route and an independent match of the exact amount, reservation and settlement. [PayHere Refund API](https://support.payhere.lk/api-%26-mobile-sdk/refund-api) · [PayHere refund guide](https://support.payhere.lk/refund-process).
 - Confirm merchant and connected-account eligibility for the StageLink Stripe test flow. The supported Stripe country and region list omits Sri Lanka. Card presentment in LKR and a viable connected-account transfer route require their own provider evidence. [Stripe availability](https://stripe.com/global).
 - Text.lk lists a free demo with a demo sender and ten test units. A controlled handset, a configured demo sender and provider delivery evidence are still required. [Text.lk demo](https://text.lk/demo/).
 
@@ -233,6 +233,6 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] GitHub CI passed for Stripe test fee settlement without a provider payment through `6085ea4`. See [run 44683400682](https://github.com/Nezz77/StageLink-backend/actions/runs/44683400682).
 - [x] GitHub CI passed for full PayHere sandbox customer arbitration refunds at `f8114f6`. See [run 44685259243](https://github.com/Nezz77/StageLink-backend/actions/runs/44685259243).
 - [ ] Reconcile the [team frontend](https://github.com/Nezz77/StageLink) with the current backend contracts. Update the corresponding StageLink Figma screens and flows during each UI task.
-- [ ] Verify hosted model calls, signed sandbox payment callbacks, gateway reconciliation and two-account booking flows in staging. The current Mac image passed the customer and renter flow through local HTTPS, including quotation acceptance, advance preparation and the private invoice. [Booking rehearsal](PROGRESS.md#two-account-rental-booking-through-local-https).
+- [ ] Verify hosted model calls, signed sandbox payment callbacks, gateway reconciliation and two-account booking flows in staging. The current Mac image and protected Vercel preview passed the customer and renter flow, including quotation acceptance, advance preparation and the private invoice. Hosted model calls and gateway evidence remain pending. [Protected booking verification](PROGRESS.md#11-december-stable-mac-https-relay).
 
 See [backend-backlog.json](backend-backlog.json) for ticket acceptance criteria and [PROGRESS.md](PROGRESS.md) for implementation details.
