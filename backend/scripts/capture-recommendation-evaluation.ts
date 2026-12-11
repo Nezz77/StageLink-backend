@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { embeddingProvider } from '../shared/config.js';
 import {
@@ -53,6 +54,15 @@ const settings = z.object({
   plan: z.union([pairedPlan, weightedPlan, rentalPlan]),
 });
 
+function savedSnapshot({ items, rentalItems, ...run }: z.infer<typeof recommendationRun>) {
+  // Publication status can change between requests. The saved ranking cannot.
+  return {
+    ...run,
+    items: items.map(({ currentVersion: _current, ...item }) => item),
+    rentalItems: rentalItems?.map(({ currentVersion: _current, ...item }) => item),
+  };
+}
+
 export async function captureRecommendationEvaluation(raw: unknown, send = fetch) {
   const config = settings.parse(raw);
   const semanticProvider = 'expectedModel' in config.plan ? embeddingProvider(config.plan.expectedModel) : undefined;
@@ -99,12 +109,12 @@ export async function captureRecommendationEvaluation(raw: unknown, send = fetch
       }
       stage = 'read_weighted';
       const weighted = await request('/api/v1/recommendations/' + baseline.id, { headers: authorization });
-      if (weighted.id !== baseline.id || weighted.method !== 'weighted_catalog_v1') throw new Error('RECOMMENDATION_RUN_MISMATCH');
+      if (!isDeepStrictEqual(savedSnapshot(weighted), savedSnapshot(baseline))) throw new Error('RECOMMENDATION_RUN_MISMATCH');
       const captured = { key: item.key, judgments: item.judgments, weighted };
       if (hybrid) {
         stage = 'read_semantic';
         const semantic = await request('/api/v1/recommendations/' + hybrid.id, { headers: authorization });
-        if (semantic.id !== hybrid.id) throw new Error('RECOMMENDATION_RUN_MISMATCH');
+        if (!isDeepStrictEqual(savedSnapshot(semantic), savedSnapshot(hybrid))) throw new Error('RECOMMENDATION_RUN_MISMATCH');
         cases.push({ ...captured, semantic });
       } else {
         cases.push(captured);
