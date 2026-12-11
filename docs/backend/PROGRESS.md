@@ -1,6 +1,12 @@
 # StageLink backend checkpoint
 
-Updated 10 December 2026 against `main` and the pull requests below. The [completion backlog](StageLink-Completion-Backlog.md) tracks **118 of 127 backend checklist items complete (92.9%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+Updated 11 December 2026 against `main` and the pull requests below. The [completion backlog](StageLink-Completion-Backlog.md) tracks **118 of 127 backend checklist items complete (92.9%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+
+## 11 December release branch and protected preview
+
+Rental ranking PR #136 merged into the backend integration branch as `abef638`. Its files match `d872fef`, the image running on the Mac. Backend `main` at `4b3de9c` already contains rental terminology, the ranking evaluator and the customer AI capability endpoint. A trial merge of the integration branch into this `main` produced the exact Mac source tree without conflicts. GitHub's Node and Python checks passed for both commits. Release PR #135 remains open. [Backend release](https://github.com/Nezz77/StageLink-backend/pull/135) · [Release checks](https://github.com/Nezz77/StageLink-backend/actions/runs/48539142433) · [Main checks](https://github.com/Nezz77/StageLink-backend/actions/runs/48539318787).
+
+Frontend PR #60 merged into `frontend` as `38f96fc`. Its files match `345c8a9`, the build used in the local browser rehearsal. Vercel reported a successful build for `38f96fc`. An anonymous readiness request to the PR's protected preview returned HTTP 302, and the public demo readiness path returned HTTP 404. The Mac returned the expected `acc5709` build fingerprint. Tailscale still reports that its owner needs to sign in. The protected route remains open for a signed-in fingerprint match and booking check after the [stable HTTPS relay setup](HOSTING.md#keep-a-stable-https-address-for-the-mac-preview). [Frontend PR #60](https://github.com/Nezz77/StageLink/pull/60) · [Merged frontend deployment](https://vercel.com/nezz77/stagelink/Ezvpvgaz7rMPktFP6qpTvYRhokmp).
 
 ## 10 December customer event briefs and recommendations
 

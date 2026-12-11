@@ -1,12 +1,12 @@
 # StageLink completion backlog
 
-Updated 10 December 2026. Scope comes from the final proposal, sections 4, 5 and 7, and the [interim report](https://chatgpt.com/library?file_id=libfile_52b19e94cb7c8191abf03766b2de8ca8&account_id=personal), sections 5.11, 6.4–6.8 and 7.6.
+Updated 11 December 2026. Scope comes from the final proposal, sections 4, 5 and 7, and the [interim report](https://chatgpt.com/library?file_id=libfile_52b19e94cb7c8191abf03766b2de8ca8&account_id=personal), sections 5.11, 6.4–6.8 and 7.6.
 
 ## Completed backend work
 
 **118 of 127 backend build checklist items are complete (92.9%).** The count uses the checkboxes in [Backend build order](#backend-build-order), excluding four frontend-only entries. Each item counts once. Hosted and release gates retain their own acceptance criteria.
 
-The Mac preview runs candidate `868c60c` from backend PR #135 with rental calendar filtering, equipment terminology matching, rental ranking evaluation and optional customer AI consent support. The API and worker passed readiness on the existing preview database. The private gateway checks verified the rental shortlist and saved recommendation replay. [Current Mac evidence](PROGRESS.md#mac-recommendation-candidate-release) · [Build history](PROGRESS.md).
+The Mac preview runs `d872fef`, the same source as the checked backend release at `abef638`. It includes calendar filtering, equipment terminology matching, rental ranking evaluation, complete-package ordering and optional customer AI consent support. The API and worker passed readiness on the existing preview database. The private gateway verified the rental shortlist and saved recommendation replay. [Mac evidence](PROGRESS.md#rental-coverage-release) · [GitHub and Vercel status](PROGRESS.md#11-december-release-branch-and-protected-preview).
 
 Full PayHere sandbox arbitration refunds and audited recovery are on `main`. Recovery covers uncertain full card refunds for cancellations, rental deposits and arbitration. It checks fresh payment evidence, settles the original reservation once, and records the administrator and journal. Hosted verification and partial PayHere refunds remain open.
 
@@ -21,7 +21,7 @@ Full PayHere sandbox arbitration refunds and audited recovery are on `main`. Rec
 
 ## Remaining work in order
 
-The Mac-hosted API and worker pass readiness. The protected Vercel preview used the Mac API for sign-in, a saved booking, an invoice and participant chat. The latest preview also passed email consent and campaign draft checks. [Current integration evidence](PROGRESS.md#4-december-protected-booking-preview) · [Hosted chat evidence](PROGRESS.md#1-december-hosted-websocket-verification).
+The Mac-hosted API and worker pass readiness. An earlier protected Vercel preview used the Mac API for sign-in, a saved booking, an invoice and participant chat. The current frontend passed the two-account booking flow over local HTTPS. The current protected deployment still needs the tunnel and signed-in browser check. [Current release status](PROGRESS.md#11-december-release-branch-and-protected-preview) · [Prior hosted booking evidence](PROGRESS.md#4-december-protected-booking-preview) · [Hosted chat evidence](PROGRESS.md#1-december-hosted-websocket-verification).
 
 | Order | Task | Completion criteria |
 | --- | --- | --- |
