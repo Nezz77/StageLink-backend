@@ -88,6 +88,12 @@ The same five rental briefs improved from 0.915 to 0.989 mean nDCG@3, with judge
 
 The API, worker, FastAPI and private relay passed readiness on the existing preview database with fingerprint `acc570924a65c24ebbc14b854f4a95e901c1800f059d75a69f6ff4e45469aa26`. The preceding image is retained as `stagelink-backend:rollback-before-rental-coverage-868c60c`. Tailscale still requires owner sign-in for the protected Vercel route. [Backend PR #136](https://github.com/Nezz77/StageLink-backend/pull/136) · [GitHub checks](https://github.com/Nezz77/StageLink-backend/actions/runs/48537930396).
 
+### Active Mac backup and rollback check
+
+The PostgreSQL restore drill detected the database used by the running `d872fef` API and worker. A scratch restore matched table contents, sequences, constraints, indexes, triggers and routines. The scratch database and archive were removed, and the same running services continued using their original database.
+
+In a separate test, `d872fef` saved a fictional event brief and rental recommendation and generated a booking invoice and normalized verification PDFs. The retained `868c60c` rollback image passed API and worker readiness on the restored database and private object volume. It preserved the saved recommendation, request replay, access controls and five original PDF digests. Starting `d872fef` again on the same restored data passed readiness and the same checks. All test containers, volumes and archives were removed. Production storage and live settlement reconciliation remain open.
+
 ### Two-account rental booking through local HTTPS
 
 Chromium used the connected frontend `345c8a9` and the exact Mac backend image `d872fef` over a private same-origin HTTPS gateway. In separate signed-in browser sessions, a customer requested two speakers from an event brief and a renter accepted the request, sent a message and issued a quotation. The customer read the message and accepted the LKR 12,000 quote. The API persisted the Sri Lanka pickup time, two-unit hold and the agreed booking.
