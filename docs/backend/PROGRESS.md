@@ -72,6 +72,10 @@ The built-in capture command scored five pre-judged rental briefs against 14 fic
 
 The Galle case showed how the original price weighting could put a lower-cost partial match ahead of a complete package. The evaluation ran through the private Docker API. The fixtures and services were removed. The staged paired artist evaluation still needs a configured live model.
 
+### Staging ranking capture verification
+
+Backend PR #137 verifies that a saved recommendation has the same ranked listings, listing versions, weights revision and model provenance as its creation response. The evaluator excludes a case if either response marks a ranked publication stale. Regression tests reproduced both false passes on the earlier evaluator. The latest commit passed 114 local unit tests and GitHub's PostgreSQL integration, restore and API contract checks. The new evidence check can be used when the hosted model is configured. [Evaluator PR #137](https://github.com/Nezz77/StageLink-backend/pull/137) · [GitHub checks](https://github.com/Nezz77/StageLink-backend/actions/runs/48812477886).
+
 ### Recommendation and private document recovery
 
 The exact running `868c60c` image created a private customer event brief, a saved rental recommendation, two provider verification PDFs, and a booking invoice in an isolated stack. The source application and object store stopped before PostgreSQL and the private object volume were archived. A fresh stack restored both archives with the same test keys. The API and worker passed readiness with the expected build and schema.
