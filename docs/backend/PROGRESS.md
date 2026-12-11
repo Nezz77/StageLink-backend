@@ -2,6 +2,12 @@
 
 Updated 11 December 2026 against `main` and the pull requests below. The [completion backlog](StageLink-Completion-Backlog.md) tracks **118 of 127 backend checklist items complete (92.9%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 11 December stable Mac HTTPS relay
+
+The owner approved Tailscale Funnel for the Mac preview device. The relay returned API readiness over HTTPS with fingerprint `acc570924a65c24ebbc14b854f4a95e901c1800f059d75a69f6ff4e45469aa26`, matching the running Mac API. The root returned HTTP 404. An anonymous request to `/api/v1/admin/analytics` returned HTTP 401 and `Cache-Control: private, no-store`.
+
+The current successful Vercel preview for frontend commit `38f96fc` still redirected anonymous readiness requests to sign-in. Updating the preview upstream and checking the fingerprint and booking flow through an authenticated Vercel session remain open. [Protected preview](https://stagelink-lqypd7gzv-nezz77.vercel.app) · [Relay runbook](HOSTING.md#keep-a-stable-https-address-for-the-mac-preview).
+
 ## 11 December release branch and protected preview
 
 Rental ranking PR #136 merged into the backend integration branch as `abef638`. Its files match `d872fef`, the image running on the Mac. The prior `main` at `4b3de9c` and the candidate passed the GitHub Node and Python checks before release PR #135 merged. The resulting `main` at `4dc20b6` has the same backend runtime, infrastructure and API contracts as the candidate. [Backend release](https://github.com/Nezz77/StageLink-backend/pull/135) · [Release checks](https://github.com/Nezz77/StageLink-backend/actions/runs/48539142433) · [Prior main checks](https://github.com/Nezz77/StageLink-backend/actions/runs/48539318787).
