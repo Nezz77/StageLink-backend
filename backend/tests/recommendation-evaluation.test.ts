@@ -129,6 +129,17 @@ test('staging capture validates unique request keys and stops on mismatched brie
   assert.deepEqual(report, { captured: false, failedCase: pair.key, stage: 'create_weighted', httpStatus: 200 });
 });
 
+test('a listing stale at creation stays excluded when the saved response reports it current', async () => {
+  const staleHybrid = { ...pair.semantic, items: pair.semantic.items.map(row => ({ ...row, currentVersion: row.gigId !== id(3) })) };
+  const report = await captureRecommendationEvaluation(captureSettings, async (url, options) => {
+    if (options?.body) return Response.json(JSON.parse(String(options.body)).useSemantic ? staleHybrid : pair.weighted);
+    return Response.json(new URL(String(url)).pathname.endsWith(pair.weighted.id) ? pair.weighted : pair.semantic);
+  });
+  assert.ok(report.captured);
+  assert.equal(report.evaluation.complete, false);
+  assert.deepEqual(report.evaluation.cases, [{ key: pair.key, status: 'excluded', reason: 'listing_revision_changed' }]);
+});
+
 test('staging capture rejects changes to a saved ranking or its model provenance', async () => {
   const rentals = [{ listingId: id(40), version: 1, currentVersion: true }];
   const baseline = { ...pair.weighted, rentalItems: rentals };
