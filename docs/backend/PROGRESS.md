@@ -94,6 +94,14 @@ The PostgreSQL restore drill detected the database used by the running `d872fef`
 
 In a separate test, `d872fef` saved a fictional event brief and rental recommendation and generated a booking invoice and normalized verification PDFs. The retained `868c60c` rollback image passed API and worker readiness on the restored database and private object volume. It preserved the saved recommendation, request replay, access controls and five original PDF digests. Starting `d872fef` again on the same restored data passed readiness and the same checks. All test containers, volumes and archives were removed. Production storage and live settlement reconciliation remain open.
 
+### Hosted gateway security and outage rehearsal
+
+An isolated stack ran the exact `d872fef` backend image in production mode using the hosted Compose overlay and its pinned Caddy image. Caddy used an internal test certificate that the test client explicitly trusted. PostgreSQL, Redis, the API, the worker and Caddy had no host ports. The gateway reported the expected build fingerprint and schema. The production API documentation paths returned HTTP 404.
+
+The gateway rejected a login from an untrusted origin. A valid login issued a host-only `Secure`, `HttpOnly`, `SameSite=Strict` refresh cookie. Refresh required a CSRF token and rotated the cookie. Signed-out and customer requests to administrator analytics returned HTTP 401 and 403 respectively, with `Cache-Control: no-store`. After the API stopped, Caddy returned HTTP 503 for login. It resumed routing to the original fingerprint after the API restarted.
+
+The isolated network used fictional SMTP and object-store settings. The test exercised neither external delivery nor external storage. All fixture services, volumes and certificates were removed. The active Mac preview stayed healthy. [Hosted configuration](HOSTING.md#small-deployment-on-an-always-free-vm).
+
 ### Two-account rental booking through local HTTPS
 
 Chromium used the connected frontend `345c8a9` and the exact Mac backend image `d872fef` over a private same-origin HTTPS gateway. In separate signed-in browser sessions, a customer requested two speakers from an event brief and a renter accepted the request, sent a message and issued a quotation. The customer read the message and accepted the LKR 12,000 quote. The API persisted the Sri Lanka pickup time, two-unit hold and the agreed booking.
