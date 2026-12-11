@@ -21,7 +21,7 @@ Full PayHere sandbox arbitration refunds and audited recovery are on `main`. Rec
 
 ## Remaining work in order
 
-The Mac-hosted API and worker pass readiness. An earlier protected Vercel preview used the Mac API for sign-in, a saved booking, an invoice and participant chat. The current frontend passed the two-account booking flow over local HTTPS. The Mac tunnel passed direct HTTPS checks and the protected preview redeployed with the new upstream. The signed-in readiness route returned HTTP 200 with the Mac build fingerprint in Safari. The two-account booking check is pending. [Current release status](PROGRESS.md#11-december-stable-mac-https-relay) · [Prior hosted booking evidence](PROGRESS.md#4-december-protected-booking-preview) · [Hosted chat evidence](PROGRESS.md#1-december-hosted-websocket-verification).
+The Mac-hosted API and worker pass readiness. An earlier protected Vercel preview used the Mac API for sign-in, a saved booking, an invoice and participant chat. The current frontend passed the two-account booking flow over local HTTPS. The Mac tunnel passed direct HTTPS checks and the protected preview redeployed with the new upstream. The signed-in readiness route returned the Mac build fingerprint in Safari. The protected Chrome preview passed the two-account rental booking, chat, quotation, advance preparation and private invoice checks. [Current release status](PROGRESS.md#11-december-stable-mac-https-relay) · [Prior hosted booking evidence](PROGRESS.md#4-december-protected-booking-preview) · [Hosted chat evidence](PROGRESS.md#1-december-hosted-websocket-verification).
 
 | Order | Task | Completion criteria |
 | --- | --- | --- |
@@ -233,6 +233,6 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] GitHub CI passed for Stripe test fee settlement without a provider payment through `6085ea4`. See [run 44683400682](https://github.com/Nezz77/StageLink-backend/actions/runs/44683400682).
 - [x] GitHub CI passed for full PayHere sandbox customer arbitration refunds at `f8114f6`. See [run 44685259243](https://github.com/Nezz77/StageLink-backend/actions/runs/44685259243).
 - [ ] Reconcile the [team frontend](https://github.com/Nezz77/StageLink) with the current backend contracts. Update the corresponding StageLink Figma screens and flows during each UI task.
-- [ ] Verify hosted model calls, signed sandbox payment callbacks, gateway reconciliation and two-account booking flows in staging. The current Mac image passed the customer and renter flow through local HTTPS, including quotation acceptance, advance preparation and the private invoice. [Booking rehearsal](PROGRESS.md#two-account-rental-booking-through-local-https).
+- [ ] Verify hosted model calls, signed sandbox payment callbacks, gateway reconciliation and two-account booking flows in staging. The current Mac image and protected Vercel preview passed the customer and renter flow, including quotation acceptance, advance preparation and the private invoice. Hosted model calls and gateway evidence remain pending. [Protected booking verification](PROGRESS.md#11-december-stable-mac-https-relay).
 
 See [backend-backlog.json](backend-backlog.json) for ticket acceptance criteria and [PROGRESS.md](PROGRESS.md) for implementation details.
