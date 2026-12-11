@@ -4,7 +4,7 @@ Submit backend changes on a separate branch and open a pull request into `main` 
 
 ## Verified build
 
-**118 of 127 backend build checklist items are complete (92.9%)** as of 5 December 2026. GitHub verified unit and integration tests, PostgreSQL migrations and restore, contract consistency, and both container builds on `main` at `195ab4c`. The Mac preview runs the combined release `c2d8bc2`. Local browser checks verified keyboard sign-in, support submission, and sign-out with database session revocation. Account dialog focus, live provider checks, and production sign-off remain open. [Latest main checks](https://github.com/Nezz77/StageLink-backend/actions/runs/47278917640) · [Release evidence](PROGRESS.md#5-december-local-keyboard-and-reflow-verification) · [Completion checklist](StageLink-Completion-Backlog.md)
+**118 of 127 backend build checklist items are complete (92.9%)** as of 12 December 2026. GitHub verified Node and Python on backend `main` at `488b358`. The Mac API and worker pass readiness, and the signed-in Vercel preview reported the same API build fingerprint. The protected browser test verified the rental request, chat, quotation, advance preparation, private invoice and account isolation. The remaining checks cover provider and production evidence. [Main checks](https://github.com/Nezz77/StageLink-backend/actions/runs/48817614270) · [Hosted verification](PROGRESS.md#11-december-stable-mac-https-relay) · [Completion checklist](StageLink-Completion-Backlog.md)
 
 The 4 December local checks covered mail relay readiness, member email preferences, and administrator email and SMS campaigns. [Communication evidence](PROGRESS.md#4-december-communication-operations)
 

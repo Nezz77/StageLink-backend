@@ -4,7 +4,7 @@ Backend changes go through feature branches and pull requests into `main` in [Ne
 
 ## Current status
 
-As of 5 December 2026, **118 of 127 backend build checklist items are complete (92.9%)**. GitHub's Node and Python checks passed on `main` at `195ab4c`. The Mac preview runs `c2d8bc2` and passed API and worker readiness and PostgreSQL restore checks. The protected Vercel preview verified booking chat, private sandbox invoices and support case visibility. The replacement tunnel reached the Mac API, and Vercel identity verification is pending for the redeploy. Live provider checks and release sign-off are open. [Latest main checks](https://github.com/Nezz77/StageLink-backend/actions/runs/47278917640) · [Preview evidence](docs/backend/PROGRESS.md#5-december-protected-vercel-preview) · [Completion checklist](docs/backend/StageLink-Completion-Backlog.md)
+**118 of 127 backend build checklist items are complete (92.9%)** as of 12 December 2026. The protected Vercel preview reaches the Mac through a stable HTTPS relay. Its signed-in readiness response matched the Mac API build fingerprint. The hosted two-account rental test covered the request, chat, quotation, advance preparation and private invoice, with access denied to an unrelated account. Nine checks still require provider or production evidence. [Hosted verification](docs/backend/PROGRESS.md#11-december-stable-mac-https-relay) · [Completion checklist](docs/backend/StageLink-Completion-Backlog.md)
 
 The 4 December local checks covered mail relay readiness, member email preferences, and administrator email and SMS campaigns. [Communication evidence](docs/backend/PROGRESS.md#4-december-communication-operations)
 
