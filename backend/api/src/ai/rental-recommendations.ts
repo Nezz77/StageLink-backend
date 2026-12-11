@@ -122,7 +122,7 @@ export async function rankRentals(tx: Prisma.TransactionClient, brief: EventBrie
       AND u.disabled_at IS NULL AND u.email_verified_at IS NOT NULL AND 'renter'::"AuthRole" = ANY(u.roles)
       AND p.approved_revision IS NOT NULL AND p.approved_snapshot IS NOT NULL
       AND (${hasOpenRecommendationInterval})
-    ORDER BY score DESC, l.id ASC
+    ORDER BY (coverage.matched = ${needs.length}::integer) DESC, score DESC, l.id ASC
   `;
   if (!candidates.length) return [];
 

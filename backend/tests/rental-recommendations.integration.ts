@@ -231,8 +231,8 @@ test('rental recommendations match the equipment brief and store private, versio
     const lavalier = await listing('Wireless Lavalier Microphone', 90_000);
     const handheld = await listing('Wireless Handheld Mic', 70_000);
     const wired = await listing('Wired Lavalier Microphone', 35_000);
-    const mixer = await listing('Digital Mixer', 210_000);
-    const speechBundle = await listing('Speech Audio Kit', 255_000, {
+    const mixer = await listing('Digital Mixer', 85_000);
+    const speechBundle = await listing('Speech Audio Kit', 500_000, {
       kind: 'bundle', category: 'Other', bundleItems: [
         { listingId: lavalier.id, title: lavalier.title, version: 1, quantity: 2 },
         { listingId: mixer.id, title: mixer.title, version: 1, quantity: 1 },
@@ -250,11 +250,13 @@ test('rental recommendations match the equipment brief and store private, versio
       ...command, expectedRevision: speech.data.revision, requestKey: randomUUID(),
     });
     assert.equal(speechMatches.status, 200);
-    assert.equal(speechMatches.data.rentalItems[0]?.listingId, speechBundle.id);
-    assert.equal(speechMatches.data.rentalItems[0]?.matchedRequirements, 2);
-    assert.equal(speechMatches.data.rentalItems[0]?.quantity, 1);
-    assert.deepEqual(speechMatches.data.rentalItems.map(item => item.listingId).sort(), [speechBundle.id, lavalier.id, mixer.id].sort());
-    assert.ok(speechMatches.data.rentalItems.every(item => item.listingId !== handheld.id && item.listingId !== wired.id));
+    assert.deepEqual(speechMatches.data.rentalItems.map(item => item.listingId), [speechBundle.id, mixer.id, lavalier.id]);
+    const [complete, partial] = speechMatches.data.rentalItems;
+    assert.ok(complete && partial);
+    assert.equal(complete.matchedRequirements, 2);
+    assert.equal(complete.quantity, 1);
+    assert.equal(partial.matchedRequirements, 1);
+    assert.ok(partial.score > complete.score, 'Keep the weighted scores while preferring complete coverage');
 
     const evaluation = await captureRecommendationEvaluation({
       origin: 'https://api.stagelink.test', webOrigin: config.WEB_ORIGIN,
@@ -285,6 +287,18 @@ test('rental recommendations match the equipment brief and store private, versio
     assert.equal(evaluation.evaluation.mode, 'weighted-rentals');
     assert.deepEqual(evaluation.evaluation.counts, { total: 2, scored: 2, excluded: 0 });
     assert.deepEqual(evaluation.evaluation.mean.weighted, { reciprocalRankAt3: 1, ndcgAt3: 1, judgedRecallAt3: 1 });
+
+    await deps.db.rentalListing.update({ where: { id: speechBundle.id }, data: { status: 'paused' } });
+    const partialMatches = await call<Run>('event-posts/' + speech.data.id + '/recommendations', ownerSession, {
+      ...command, expectedRevision: speech.data.revision, requestKey: randomUUID(),
+    });
+    assert.equal(partialMatches.status, 200);
+    assert.deepEqual(partialMatches.data.rentalItems.map(item => item.listingId), [mixer.id, lavalier.id]);
+    const savedCoverage = await call<Run>('recommendations/' + speechMatches.data.id, ownerSession);
+    assert.equal(savedCoverage.status, 200);
+    assert.deepEqual(savedCoverage.data, { ...speechMatches.data, rentalItems: [
+      { ...complete, currentVersion: false }, ...speechMatches.data.rentalItems.slice(1),
+    ] });
   } finally {
     try {
       const owned = { in: users };
