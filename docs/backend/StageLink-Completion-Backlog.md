@@ -83,7 +83,7 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] P11 Verified-administrator recovery for confirmed missing sandbox captures and expired Stripe Checkout sessions. Recovery preserves the audit record and deduplicates later webhooks.
 - [x] P11 Read-only Stripe test capability checks for platform LKR and candidate connected destinations.
 - [x] P11 Read-only staging payment smoke command for Stripe and PayHere capture reconciliation, LKR and Connect capability evidence, and recorded checkout recovery.
-- [ ] P11 Verify real PayHere and Stripe sandbox payment capture, retrieval and audited recovery. Confirm Stripe merchant LKR support and Connect eligibility. The Mac HTTPS preview verified an SGD test checkout, exact Stripe retrieval and a signed expiration callback. A successful signed payment capture is still required. [Stripe preview evidence](PROGRESS.md#12-december-stripe-regional-checkout-on-the-mac).
+- [ ] P11 Verify real PayHere and Stripe sandbox payment capture, retrieval and audited recovery. Confirm Stripe merchant LKR support and Connect eligibility. Stripe passed signed capture, retrieval, expiration, LKR test payment and audited recovery with late signed callback delivery. PayHere payment and Connect eligibility remain open. [Stripe capture evidence](PROGRESS.md#12-december-signed-stripe-test-capture-and-refund) · [Stripe recovery evidence](PROGRESS.md#12-december-audited-stripe-recovery-and-lkr-eligibility).
 - [x] P12 provider check-in, counterparty overtime decisions, completion reporting and admin verification.
 - [x] P12 final balance from the accepted agreement and approved overtime, with sandbox checkout after reported completion.
 - [x] P12 cancellation, refund request review and atomic refund fund reservation.
@@ -93,7 +93,7 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] P12–P16 Audited recovery of uncertain full PayHere sandbox card refunds from fresh retrieval evidence, covering cancellation items, rental deposits and arbitration allocations without resubmission.
 - [x] P12 Audited Stripe test account links tied to reviewed payout destination revisions.
 - [x] P12 Stripe test transfers and reconciliation for eligible payout reservations, with journal posting after provider confirmation.
-- [ ] P12 Hosted Stripe and PayHere refund verification and Stripe test transfer verification with a supported LKR route.
+- [ ] P12 Hosted Stripe and PayHere refund verification and Stripe test transfer verification with a supported LKR route. The Mac verified one successful SGD Stripe test refund, matching LKR settlement, duplicate prevention and authorized PDF download. PayHere refund and Stripe Connect transfer evidence remain open. [Stripe refund evidence](PROGRESS.md#12-december-signed-stripe-test-capture-and-refund).
 - [x] P12 Stripe test transfer reversal accounting credits partial and full reversals to held payout funds during reconciliation.
 - [x] P12 Audited repair of stale payout destination revisions before transfer submission, keeping the original reserve and fee.
 - [x] P12 Audited Stripe test transfer retry after a confirmed full reversal restores the original reserve.
