@@ -37,6 +37,8 @@ test('Stripe requests stable idempotency and exact LKR minor units and checks th
   await createStripeCheckout('sk_test_fixture', attempt, send);
   const [first, second] = requests;
   assert.equal(first?.url, 'https://api.stripe.com/v1/checkout/sessions');
+  assert.equal(first?.headers.get('Stripe-Version'), '2025-09-30.clover');
+  assert.equal(second?.headers.get('Stripe-Version'), first?.headers.get('Stripe-Version'));
   assert.equal(first?.headers.get('Idempotency-Key'), 'stagelink-checkout-' + attempt.id);
   assert.equal(second?.headers.get('Idempotency-Key'), first?.headers.get('Idempotency-Key'));
   const fields = new URLSearchParams(await first!.text());

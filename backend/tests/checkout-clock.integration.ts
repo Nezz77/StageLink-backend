@@ -14,6 +14,7 @@ const merchantSecret = 'fixture-checkout-secret';
 const config = readConfig({
   ...process.env, AUTH_RATE_PREFIX: 'checkout-clock-test-' + randomUUID(),
   STRIPE_TEST_SECRET_KEY: 'sk_test_checkout_clock', STRIPE_TEST_WEBHOOK_SECRET: 'whsec_checkout_clock',
+  STRIPE_TEST_FOREIGN_CURRENCIES: 'true',
   PAYHERE_SANDBOX_MERCHANT_ID: merchantId, PAYHERE_SANDBOX_MERCHANT_SECRET: merchantSecret,
   PAYHERE_SANDBOX_NOTIFY_URL: 'https://staging.test/api/v1/payments/webhooks/payhere',
   PAYHERE_SANDBOX_RETRIEVAL_APP_ID: 'fixture-app', PAYHERE_SANDBOX_RETRIEVAL_APP_SECRET: 'fixture-secret',
@@ -25,10 +26,19 @@ if (config.NODE_ENV !== 'test' || !new URL(config.DATABASE_URL).pathname.endsWit
 test('checkout deadlines and PayHere capture timing follow PostgreSQL across API clocks', async t => {
   const localFetch = globalThis.fetch;
   const stripeExpiries: number[] = [];
+  let ratesReads = 0;
+  const rateUpdated = Math.floor(Date.now() / 1000);
   const payHereCaptures = new Map<string, { amount: string; payment_id: string }>();
   let beforeStripeResponse: (() => Promise<void>) | undefined;
   t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : input);
+    if (url.href === 'https://open.er-api.com/v6/latest/LKR') {
+      ratesReads++;
+      return Response.json({
+        result: 'success', base_code: 'LKR', rates: { SGD: 0.0042, USD: 0.0032 },
+        time_last_update_unix: rateUpdated, time_next_update_unix: rateUpdated + 86_400,
+      });
+    }
     if (url.hostname === 'sandbox.payhere.lk') {
       if (url.pathname.endsWith('/oauth/token')) {
         assert.equal(init?.method, 'POST');
@@ -50,7 +60,7 @@ test('checkout deadlines and PayHere capture timing follow PostgreSQL across API
     return Response.json({
       object: 'checkout.session', id: 'cs_test_' + randomUUID().replaceAll('-', ''), livemode: false,
       client_reference_id: body.get('client_reference_id'), amount_total: Number(body.get('line_items[0][price_data][unit_amount]')),
-      currency: 'lkr', mode: 'payment', status: 'open', payment_status: 'unpaid',
+      currency: body.get('line_items[0][price_data][currency]'), mode: 'payment', status: 'open', payment_status: 'unpaid',
       expires_at: expiresAt, url: 'https://checkout.stripe.com/pay/test_session',
     });
   });
@@ -263,6 +273,39 @@ test('checkout deadlines and PayHere capture timing follow PostgreSQL across API
     const needsReconciliation = await deps.db.stripeAttempt.findUniqueOrThrow({ where: { orderId: stripeDeposit } });
     assert.ok(needsReconciliation.sessionId);
     assert.equal(needsReconciliation.checkoutUrl, null);
+
+    beforeStripeResponse = undefined;
+    const regionalBooking = await bookingAt(35 * 60_000);
+    const regionalOrder = await deps.db.paymentOrder.create({
+      data: { bookingId: regionalBooking.id, purpose: 'advance', amountMinor: 600_000 },
+    });
+    const regionalPath = paymentPath(regionalOrder.id);
+    const currencyPath = regionalPath + '/stripe-currency-options';
+    const sessionPath = regionalPath + '/sessions/stripe';
+    const unrelated = await authHeaders(await member('customer'), 'customer');
+    assert.equal((await request(currencyPath, undefined, unrelated)).status, 404);
+    assert.equal(ratesReads, 0);
+    const quote = await request(currencyPath);
+    assert.equal(quote.status, 200);
+    assert.equal(quote.cacheControl, 'private, no-store');
+    assert.deepEqual(quote.body.options, [
+      { currency: 'LKR', amountMinor: 600_000 },
+      { currency: 'SGD', amountMinor: 2_520 },
+      { currency: 'USD', amountMinor: 1_920 },
+    ]);
+    const staleQuote = await request(sessionPath, { currency: 'SGD', amountMinor: 2_521 });
+    assert.equal(staleQuote.status, 409);
+    assert.equal(staleQuote.body.code, 'STRIPE_CURRENCY_QUOTE_CHANGED');
+    assert.equal(await deps.db.stripeAttempt.count({ where: { orderId: regionalOrder.id } }), 0);
+    const regionalChoice = { currency: 'SGD', amountMinor: 2_520 };
+    const regional = await request(sessionPath, regionalChoice);
+    assert.equal(regional.status, 200, JSON.stringify(regional.body));
+    const locked = await request(currencyPath);
+    assert.deepEqual(locked.body, { options: [regionalChoice], rateUpdatedAt: quote.body.rateUpdatedAt });
+    assert.deepEqual(await request(sessionPath, {}), regional);
+    assert.equal((await request(sessionPath, { currency: 'USD', amountMinor: 1_920 })).status, 409);
+    assert.equal((await deps.db.paymentOrder.findUniqueOrThrow({ where: { id: regionalOrder.id } })).amountMinor, 600_000);
+    assert.equal(ratesReads, 1);
 
     const past = await bookingAt(-60_000);
     assert.deepEqual((await serverClock(-120_000, () => request(newOptionsPath(past.id)))).body.items, []);

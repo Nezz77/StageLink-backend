@@ -111,9 +111,12 @@ export function makeSmsContactsController(auth: AuthService) {
                     return false;
                 }
                 const payload = smsPayload.parse(unseal(auth.config.AUTH_MAIL_KEY, row.sealedPayload, payloadContext(row.id)));
-                await tx.smsContact.update({ where: { userId: actor.user.id }, data: { sealedNumber: sealSmsNumber(auth.config, actor.user.id, payload.number), last4: row.last4, verifiedAt: now, pendingId: null, bookingConsent: false, marketingConsent: false, consentAt: null, revision: { increment: 1 } } });
-                await tx.smsConsentEvent.create({ data: { userId: actor.user.id, revision: contact.revision + 1, action: 'verified', createdAt: now, last4: row.last4, targetDigest: row.targetDigest, bookingConsent: false, marketingConsent: false } });
+                const choices = { bookingConsent: false, marketingConsent: false };
+                const revision = contact.revision + 1;
+                await tx.smsContact.update({ where: { userId: actor.user.id }, data: { sealedNumber: sealSmsNumber(auth.config, actor.user.id, payload.number), last4: row.last4, verifiedAt: now, pendingId: null, ...choices, consentAt: null, revision } });
+                await tx.smsConsentEvent.create({ data: { userId: actor.user.id, revision, action: 'verified', createdAt: now, last4: row.last4, targetDigest: row.targetDigest, ...choices } });
                 await tx.smsVerification.update({ where: { id: row.id }, data: { confirmedAt: now, codeDigest: null, sealedPayload: null } });
+                if (contact.verifiedAt) await invalidateQueuedSms(tx, actor.user.id, choices, revision, 'CONTACT_CONSENT_CHANGED');
                 return true;
             });
             if (!ok)

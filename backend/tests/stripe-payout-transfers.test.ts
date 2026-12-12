@@ -15,8 +15,13 @@ const response = {
   reversed: false, amount_reversed: 0,
 };
 
-test('a payout capture requires the exact approved refunded total and matching payment intent', async () => {
-  const capture = { id: expected.id, sessionId: 'cs_test_fixture', amountMinor: 150000, expiresAt: new Date(1800000000000) };
+for (const currency of ['lkr', 'sgd'] as const) test(`payout evidence matches the ${currency} charge and approved refund`, async () => {
+  const capturedMinor = currency === 'lkr' ? 150000 : 630;
+  const approvedRefund = currency === 'lkr' ? 55000 : 231;
+  const capture = {
+    id: expected.id, sessionId: 'cs_test_fixture', amountMinor: 150000, expiresAt: new Date(1800000000000),
+    ...(currency === 'sgd' ? { chargeCurrency: 'SGD', chargeAmountMinor: capturedMinor } : {}),
+  };
   let refundedMinor = 0;
   let disputed = false;
   let unavailable = false;
@@ -24,30 +29,30 @@ test('a payout capture requires the exact approved refunded total and matching p
     if (unavailable) return new Response(null, { status: 503 });
     if (String(url).includes('/checkout/sessions/')) return Response.json({
       id: capture.sessionId, object: 'checkout.session', client_reference_id: capture.id,
-      livemode: false, mode: 'payment', amount_total: capture.amountMinor, currency: 'lkr',
+      livemode: false, mode: 'payment', amount_total: capturedMinor, currency,
       expires_at: capture.expiresAt.getTime() / 1000, status: 'complete', payment_status: 'paid', url: null,
       payment_intent: 'pi_deposit',
     });
     return Response.json({
-      id: 'pi_deposit', object: 'payment_intent', livemode: false, currency: 'lkr', status: 'succeeded', amount_received: 150000,
+      id: 'pi_deposit', object: 'payment_intent', livemode: false, currency, status: 'succeeded', amount_received: capturedMinor,
       latest_charge: {
-        object: 'charge', payment_intent: 'pi_deposit', livemode: false, currency: 'lkr', paid: true, captured: true,
-        disputed, amount_captured: 150000, amount_refunded: refundedMinor,
+        object: 'charge', payment_intent: 'pi_deposit', livemode: false, currency, paid: true, captured: true,
+        disputed, amount_captured: capturedMinor, amount_refunded: refundedMinor,
       },
     });
   };
   assert.equal(await verifyStripeTransferCapture('sk_test_fixture', capture, send), true);
-  refundedMinor = 55000;
+  refundedMinor = approvedRefund;
   assert.equal(await verifyStripeTransferCapture('sk_test_fixture', capture, send), false);
-  const deposit = { ...capture, refundMinor: 55000, refundPaymentIntentId: 'pi_deposit' };
+  const deposit = { ...capture, refundMinor: approvedRefund, refundPaymentIntentId: 'pi_deposit' };
   assert.equal(await verifyStripeTransferCapture('sk_test_fixture', deposit, send), true);
   assert.equal(await verifyStripeTransferCapture('sk_test_fixture', { ...deposit, refundPaymentIntentId: 'pi_other' }, send), false);
-  for (const amount of [0, 54999, 55001, 150000]) {
+  for (const amount of [0, approvedRefund - 1, approvedRefund + 1, capturedMinor]) {
     refundedMinor = amount;
     assert.equal(await verifyStripeTransferCapture('sk_test_fixture', deposit, send), false);
     assert.equal(await inspectStripeTransferCapture('sk_test_fixture', deposit, send), 'review_required');
   }
-  refundedMinor = 55000;
+  refundedMinor = approvedRefund;
   disputed = true;
   assert.equal(await inspectStripeTransferCapture('sk_test_fixture', deposit, send), 'review_required');
   assert.equal(await verifyStripeTransferCapture('sk_test_fixture', deposit, send), false);

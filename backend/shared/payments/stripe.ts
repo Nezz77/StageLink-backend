@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
+import { stripeCurrency, stripeProviderCurrency } from './stripe-currencies.js';
 
 const id = (prefix: string) => z.string().max(150).regex(new RegExp('^' + prefix + '[A-Za-z0-9_]+$'));
 const replayWindowMs = 23 * 60 * 60_000;
@@ -17,7 +18,7 @@ export const stripeSession = stripeSessionReference.extend({
   id: id('cs_test_'), livemode: z.literal(false), mode: z.literal('payment'),
   amount_total: z.number().int().positive(),
   payment_intent: id('pi_').nullable().optional(),
-  currency: z.literal('lkr'), expires_at: z.number().int().positive(),
+  currency: stripeProviderCurrency, expires_at: z.number().int().positive(),
   status: z.enum(['open', 'complete', 'expired']), payment_status: z.enum(['paid', 'unpaid', 'no_payment_required']),
   url: z.url().max(2048).refine(value => {
     const url = new URL(value);
@@ -43,25 +44,46 @@ export function validStripeSignature(raw: Buffer, header: string, secret: string
     timingSafeEqual(expected, Buffer.from(part.slice(3), 'hex')));
 }
 
-type StripeCheckout = { id: string; amountMinor: number; returnUrl: string; expiresAt: Date };
+type StripeCharge = { amountMinor: number; chargeCurrency?: string; chargeAmountMinor?: number | null };
+type StripeExpectation = StripeCharge & { id: string; expiresAt: Date };
+type StripeCheckout = StripeExpectation & { returnUrl: string };
+
+export function stripeCharge(attempt: StripeCharge) {
+  return {
+    currency: stripeCurrency.parse(attempt.chargeCurrency ?? 'LKR'),
+    amountMinor: attempt.chargeAmountMinor ?? attempt.amountMinor,
+  };
+}
+
+export function matchesStripeSession(session: z.infer<typeof stripeSession>, attempt: StripeExpectation) {
+  const charge = stripeCharge(attempt);
+  return session.client_reference_id === attempt.id && session.currency === charge.currency.toLowerCase() &&
+    session.amount_total === charge.amountMinor && session.expires_at === Math.floor(attempt.expiresAt.getTime() / 1000);
+}
 
 export async function createStripeCheckout(secret: string, attempt: StripeCheckout, send = fetch) {
   const expiresAt = Math.floor(attempt.expiresAt.getTime() / 1000);
+  const charge = stripeCharge(attempt);
   const body = new URLSearchParams({
     mode: 'payment', client_reference_id: attempt.id, success_url: attempt.returnUrl, cancel_url: attempt.returnUrl,
     expires_at: String(expiresAt), 'payment_method_types[0]': 'card', 'adaptive_pricing[enabled]': 'false',
-    'line_items[0][price_data][currency]': 'lkr',
-    'line_items[0][price_data][unit_amount]': String(attempt.amountMinor),
+    'line_items[0][price_data][currency]': charge.currency.toLowerCase(),
+    'line_items[0][price_data][unit_amount]': String(charge.amountMinor),
     'line_items[0][price_data][product_data][name]': 'StageLink booking payment',
     'line_items[0][quantity]': '1',
   });
   const response = await send('https://api.stripe.com/v1/checkout/sessions', {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8000), body,
-    headers: { Authorization: 'Bearer ' + secret, 'Idempotency-Key': 'stagelink-checkout-' + attempt.id },
+    headers: {
+      Authorization: 'Bearer ' + secret,
+      // Keep the Checkout request fields stable across account API upgrades and retries.
+      'Stripe-Version': '2025-09-30.clover',
+      'Idempotency-Key': 'stagelink-checkout-' + attempt.id,
+    },
   });
   if (!response.ok) throw new Error('Stripe Checkout request failed.');
   const session = stripeSession.parse(await response.json());
-  if (session.client_reference_id !== attempt.id || session.amount_total !== attempt.amountMinor || session.expires_at !== expiresAt) {
+  if (!matchesStripeSession(session, attempt)) {
     throw new Error('Stripe Checkout response differs from the payment order.');
   }
   return session;

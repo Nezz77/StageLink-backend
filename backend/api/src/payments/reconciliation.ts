@@ -8,7 +8,7 @@ import { PublicError } from '../auth/errors.js';
 import { lockBooking } from '../bookings/lifecycle.js';
 import { ProfileService } from '../profiles/service.js';
 import { assessPayment, makePayHereSandboxClient, observeStripe, providerStatus } from '../../../shared/payments/reconciliation.js';
-import { captureGateways, lockPaymentOrder, recordCapture, updatePaymentStatus } from './capture.js';
+import { capturePostingSelect, lockPaymentOrder, matchesCapturePosting, recordCapture, updatePaymentStatus } from './capture.js';
 import { parse, schema, uuid } from './orders.js';
 
 const gateway = z.enum(['stripe', 'payhere']);
@@ -28,13 +28,12 @@ const recoveryResult = z.object({
 });
 
 const journal = { select: {
-  postedAt: true, source: true, reference: true, purpose: true, currency: true,
-  entries: { select: { amountMinor: true, account: { select: { scope: true, kind: true } } } },
+  ...capturePostingSelect,
   stripeCaptureEvent: { select: { attemptId: true, eventType: true } },
   paymentRecovery: { select: { orderId: true, attemptId: true, gateway: true, outcome: true } },
 } } as const;
 const relations = {
-  stripeAttempt: { select: { id: true, sessionId: true, expiresAt: true, journalId: true, journal } },
+  stripeAttempt: { select: { id: true, sessionId: true, expiresAt: true, chargeCurrency: true, chargeAmountMinor: true, journalId: true, journal } },
   payhereAttempt: { select: {
     id: true, events: { where: { statusCode: '2' }, select: { journalId: true, reportedPaymentId: true, source: true, journal } },
   } },
@@ -63,14 +62,7 @@ function recordedCaptureEvidence(order: Order): z.infer<typeof captureEvidence> 
   const posting = stripe?.journal ?? callback?.journal;
   if (!gateway || !posting) return null;
 
-  const { clearingScope, journalSource } = captureGateways[gateway];
-  const amount = BigInt(order.amountMinor);
-  const clearingEntry = posting.entries.find(entry => entry.account.scope === clearingScope && entry.account.kind === 'clearing');
-  const bookedEntry = posting.entries.find(entry => entry.account.kind === 'available' &&
-    ['sandbox:booking:' + order.bookingId, 'sandbox:review:' + order.id].includes(entry.account.scope));
-  if (!posting.postedAt || posting.source !== journalSource || posting.reference !== reference || posting.currency !== order.currency ||
-    posting.purpose !== (order.purpose === 'deposit' ? 'deposit' : 'service') || posting.entries.length !== 2 ||
-    clearingEntry?.amountMinor !== -amount || bookedEntry?.amountMinor !== amount) return 'unverified';
+  if (!matchesCapturePosting(order, gateway, reference ?? null, posting, true)) return 'unverified';
 
   const recovery = posting.paymentRecovery;
   if (recovery) return recovery.outcome === 'captured' && recovery.orderId === order.id && recovery.gateway === gateway &&
@@ -87,6 +79,8 @@ function sameProviderReference(before: Order, current: Order) {
     before.amountMinor === current.amountMinor && before.purpose === current.purpose &&
     before.stripeAttempt?.id === current.stripeAttempt?.id &&
     before.stripeAttempt?.sessionId === current.stripeAttempt?.sessionId &&
+    before.stripeAttempt?.chargeCurrency === current.stripeAttempt?.chargeCurrency &&
+    before.stripeAttempt?.chargeAmountMinor === current.stripeAttempt?.chargeAmountMinor &&
     before.stripeAttempt?.expiresAt.getTime() === current.stripeAttempt?.expiresAt.getTime() &&
     before.payhereAttempt?.id === current.payhereAttempt?.id;
 }

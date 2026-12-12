@@ -10,6 +10,7 @@ import { PublicError } from '../auth/errors.js';
 import type { AuthService } from '../auth/service.js';
 import { lockBooking, maxMinor, paymentBlocked } from '../bookings/lifecycle.js';
 import { ProfileService } from '../profiles/service.js';
+import { bookedCaptureInclude, hasBookedCapture } from './capture.js';
 import { parse, schema, uuid } from './orders.js';
 import { approvedManualPayHereArbitration, approvedManualPayHereDeduction } from './payhere-payout-eligibility.js';
 import { approvedStripeArbitration, approvedStripeDeduction, assertPayoutProvider, payoutBlocked, payoutFund, payoutReservationAccount, payoutReservationSource, providerVerifiedForPayout } from './payout-eligibility.js';
@@ -149,19 +150,16 @@ async function payoutAmounts(tx: Prisma.TransactionClient, booking: Booking, res
     tx.bookingPayoutHold.findFirst({ where: { bookingId: booking.id }, orderBy: { revision: 'desc' } }),
     tx.paymentOrder.findMany({
       where: { bookingId: booking.id, ...serviceOrders },
-      include: {
-        payhereAttempt: { select: { events: { where: { statusCode: '2' }, select: { journalId: true } } } },
-        stripeAttempt: { select: { journalId: true } },
-      },
+      include: bookedCaptureInclude,
     }),
   ]);
   if (!report?.verifiedAt || hold?.held || await paymentBlocked(tx, booking.id)) notEligible();
   const destinationRevision = await resolveDestination();
-  if (orders.some(order => !(order.payhereAttempt?.events[0]?.journalId || order.stripeAttempt?.journalId))) notEligible();
+  if (orders.some(order => !hasBookedCapture(order))) notEligible();
   const advance = orders.find(order => order.purpose === 'advance');
   const balance = orders.find(order => order.purpose === 'balance');
-  if (advance?.status !== 'paid' || advance.amountMinor !== report.advanceMinor ||
-    (report.balanceMinor > 0 ? balance?.status !== 'paid' || balance.amountMinor !== report.balanceMinor : Boolean(balance))) notEligible();
+  if (advance?.amountMinor !== report.advanceMinor ||
+    (report.balanceMinor > 0 ? balance?.amountMinor !== report.balanceMinor : Boolean(balance))) notEligible();
   const grossMinor = report.advanceMinor + report.balanceMinor;
   return { destinationRevision, grossMinor, platformFeeMinor: report.platformFeeMinor, netMinor: grossMinor - report.platformFeeMinor };
 }

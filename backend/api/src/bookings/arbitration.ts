@@ -8,6 +8,7 @@ import type { ArbitrationDecision, ArbitrationMode, Booking, Prisma } from '../.
 import { hasJournalSqlState, openAccount, postedBalance, postJournal } from '../../../shared/payments/journal.js';
 import { PublicError } from '../auth/errors.js';
 import type { AuthService } from '../auth/service.js';
+import { bookedCaptureInclude, hasBookedCapture } from '../payments/capture.js';
 import { sandboxManualFeeState } from '../payments/manual-arbitration-fees.js';
 import { latestManualSandboxPayout, manualSandboxState, manualSandboxStatus } from '../payments/manual-sandbox-payouts.js';
 import { latestManualPayHereRefund, manualPayHereRefundState, manualPayHereRefundStatus } from '../payments/manual-payhere-refunds.js';
@@ -104,17 +105,13 @@ async function eligibleFunds(tx: Prisma.TransactionClient, bookingId: string) {
     tx.paymentOrder.findMany({
       where: { bookingId, purpose: { in: ['advance', 'balance'] }, status: { in: ['paid', 'review', 'pending'] } },
       orderBy: [{ purpose: 'asc' }, { id: 'asc' }],
-      include: {
-        payhereAttempt: { select: { events: { where: { statusCode: '2' }, select: { journalId: true } } } },
-        stripeAttempt: { select: { journalId: true } },
-      },
+      include: bookedCaptureInclude,
     }),
     tx.payoutOrder.findFirst({ where: { bookingId, damageClaimId: null, arbitrationId: null }, select: { id: true } }),
     tx.refundRequest.findUnique({ where: { bookingId }, select: { status: true } }),
   ]);
-  if (!account || payout || (refund && refund.status !== 'declined') || !orders.length || orders.some(order =>
-    order.status !== 'paid' || order.currency !== fund.currency ||
-    !(order.stripeAttempt?.journalId || order.payhereAttempt?.events[0]?.journalId))) return null;
+  if (!account || payout || (refund && refund.status !== 'declined') || !orders.length ||
+    orders.some(order => !hasBookedCapture(order))) return null;
   const total = orders.reduce((sum, order) => sum + order.amountMinor, 0);
   if (total > maxMinor || await postedBalance(tx, account.id) !== BigInt(total)) return null;
   return { accountId: account.id, total, orders };
