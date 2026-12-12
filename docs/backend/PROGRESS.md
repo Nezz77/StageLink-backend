@@ -1,6 +1,12 @@
 # StageLink backend checkpoint
 
-Updated 12 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+
+## 13 December hosted Stripe checkout link fix
+
+In the protected currency preview, a disposable customer signed in, opened a private booking and selected SGD. The API created a test Checkout Session for SGD 23.36, but the page rejected the `/g/pay/` URL Stripe returned. Frontend commit `c801451` accepts `/c/pay/` and `/g/pay/` under the exact HTTPS Stripe Checkout origin and still requires a test session ID. The regression failed before the fix and passed after it. All 259 frontend tests, type checking, the frontend build, and the GitHub and Vercel checks passed. [Frontend PR #61](https://github.com/Nezz77/StageLink/pull/61) · [Vercel deployment](https://vercel.com/nezz77/stagelink/9P1ns3hLqhXnaQoQzKDDUEhKzBdW)
+
+The combined Mac candidate created a fresh SGD 23.36 test session against an isolated database. Stripe returned `/g/pay/` again. Its retrieval API confirmed the charge and the protected Vercel origin with the exact order ID in both return URLs. Retrying reused the session. The API denied the provider role, the wrong origin and a changed quote. Browser access was unavailable for the retest, so the paid browser return and receipt remain unverified. The session was expired unpaid, and the temporary webhook and fixture stack were removed. [Stripe Checkout Session URL](https://docs.stripe.com/api/checkout/sessions/object#checkout_session_object-url)
 
 ## 12 December financial reporting and release checks
 
@@ -66,7 +72,7 @@ The currency selector branch had no Vercel backend settings. Its branch-specific
 
 A separate check sent customer requests directly to the Mac HTTPS API with the exact currency preview origin temporarily configured. Sign-in issued a `Secure`, `HttpOnly`, `SameSite=Strict` refresh cookie. The LKR 6,000 order offered LKR, SGD and USD. A changed SGD amount returned HTTP 409. The accepted quote opened an unpaid SGD 23.36 Stripe test checkout. Stripe's retrieval API confirmed the amount and the currency branch return origin. Reopening the quote returned the locked SGD amount. The session was expired unpaid, the disposable booking and accounts were removed, and the regular frontend origin was restored.
 
-The deployed selector, authenticated writes through the Vercel rewrite, and the checkout return in the protected browser still require verification. The Mac requires an exact configured web origin. The stable frontend branch is the current allowed origin. [Currency preview](https://stagelink-git-integration-stripe-checkout-currencies-nezz77.vercel.app) · [Vercel deployment](https://vercel.com/nezz77/stagelink/8P6Hy51fwksMjHuiFw8qLYUtdif1) · [Frontend PR #61](https://github.com/Nezz77/StageLink/pull/61).
+The follow-up rehearsal verified the deployed selector and authenticated checkout creation through the Vercel rewrite. The paid checkout return remains open. The Mac requires the exact configured web origin. The stable frontend branch is the current allowed origin. [Checkout follow-up](#13-december-hosted-stripe-checkout-link-fix) · [Currency preview](https://stagelink-git-integration-stripe-checkout-currencies-nezz77.vercel.app).
 
 ## 11 December stable Mac HTTPS relay
 
