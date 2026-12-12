@@ -3,6 +3,7 @@ import { issueDocument } from '../../../shared/booking-documents.js';
 import type { BookingDocumentIssuer } from '../../../shared/booking-document-issuer.js';
 import { notifyUsers } from '../../../shared/notifications.js';
 import { openAccount, postJournal } from '../../../shared/payments/journal.js';
+import { stripeCharge } from '../../../shared/payments/stripe.js';
 
 export const captureGateways = {
   stripe: { label: 'Stripe', clearingScope: 'gateway:stripe:test', journalSource: 'stripe.test.capture' },
@@ -55,6 +56,7 @@ export async function recordCapture(
   tx: Prisma.TransactionClient, order: Order, gateway: keyof typeof captureGateways,
   reference: string, disposition: 'paid' | 'review', at: Date,
   issuer?: BookingDocumentIssuer,
+  stripeAttempt?: { chargeCurrency: string; chargeAmountMinor: number | null },
 ) {
   const { label, clearingScope, journalSource } = captureGateways[gateway];
   const fund = { currency: order.currency, purpose: order.purpose === 'deposit' ? 'deposit' as const : 'service' as const };
@@ -66,10 +68,12 @@ export async function recordCapture(
     { accountId: clearing.id, amountMinor: -BigInt(order.amountMinor) },
     { accountId: destination.id, amountMinor: BigInt(order.amountMinor) },
   ]);
+  const stripeAmount = gateway === 'stripe' && stripeAttempt ? stripeCharge({ ...stripeAttempt, amountMinor: order.amountMinor }) : null;
   await issueDocument(tx, order.bookingId, journalId, {
     version: 1, kind: 'receipt', issuedAt: at.toISOString(), orderId: order.id,
     purpose: order.purpose, amountMinor: order.amountMinor, gateway: label,
     disposition: disposition === 'paid' ? 'captured' : 'review',
+    ...(stripeAmount && stripeAmount.currency !== 'LKR' ? { stripeAmount } : {}),
   }, issuer);
   return journalId;
 }

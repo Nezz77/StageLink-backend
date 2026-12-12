@@ -22,6 +22,12 @@ The first cutover hit a relative path error in the verification script. The prev
 
 The running preview worker used the configured key for a read-only Text.lk request. The provider returned HTTP 200 and `success`. The worker reported the demo sender and confirmed that verification, reminder and promotional SMS delivery were all disabled. The request sent zero messages. Handset delivery and external SMTP evidence remain open. Production financial reconciliation and release sign-off remain open. [Text.lk credential verification](SMS-Contact-Verification.md#provider-and-worker) · [Completion checklist](StageLink-Completion-Backlog.md)
 
+## 13 December Mac receipt currency deployment
+
+The Mac deployed the Stripe receipt build `d3d84f0`. It restored the active preview into a separate database, then applied `20261213120000_stripe_receipt_currency`. Row counts and row digests for every application table, plus sequence states, matched before and after the migration. A repeat found no pending migrations. The original database, its backup and the previous image were retained. The rollback image is `stagelink-backend:rollback-before-receipt-20261213_005632`.
+
+The API, worker and FastAPI returned HTTP 200 in the release check. The Mac HTTPS API returned build `a087ccbaeb6b7b1e3887ed333cbb630e9b45dfe5c227e5c2af4f1e3273fe9895`. A fresh backup of the running database restored with matching tables, sequences, constraints, indexes, triggers and routines. Both protected Vercel previews redirected anonymous readiness requests to sign-in, and the Mac administrator analytics route returned HTTP 401 without a StageLink session. The authenticated Vercel path and paid browser return still need verification. [Receipt release PR #155](https://github.com/Nezz77/StageLink-backend/pull/155)
+
 ## 12 December hosted Gemini verification
 
 The Mac HTTPS preview returned build fingerprint `acc570924a65c24ebbc14b854f4a95e901c1800f059d75a69f6ff4e45469aa26` on schema `20261210111500_event_brief_details`. The hosted administrator smoke generated a fictional artist biography with `gemini-3.1-flash-lite` and recorded successful usage on the first attempt. The test used the owner-confirmed Free tier. [Gemini pricing](https://aistudio.google.com/docs/pricing).

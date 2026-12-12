@@ -35,7 +35,8 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
   let feeChargeDisputed = false;
   const submissions: string[] = [];
   const damageRefundMinor = 120001;
-  const refundAmounts = new Map([['pi_service', 150001], ['pi_deposit', 150001], ['pi_damage', damageRefundMinor]]);
+  const usdChargeMinor = 425;
+  const refundAmounts = new Map([['pi_service', usdChargeMinor], ['pi_deposit', 150001], ['pi_damage', damageRefundMinor]]);
   let payHereAttemptId: string | undefined;
   let payHereSubmissions = 0;
   let payHereReads = 0;
@@ -109,7 +110,8 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       submissions.push(intent);
       const response = {
         id: 're_' + randomUUID().replaceAll('-', ''), status: intent === 'pi_service' ? 'pending' : 'succeeded',
-        object: 'refund', amount, currency: 'lkr', payment_intent: intent, metadata: { stagelink_refund_execution: executionId },
+        object: 'refund', amount, currency: intent === 'pi_service' ? 'usd' : 'lkr', payment_intent: intent,
+        metadata: { stagelink_refund_execution: executionId },
       };
       providerRefunds.set(intent, response);
       if (intent !== 'pi_service') return new Response(null, { status: 500 });
@@ -177,12 +179,15 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       const sessionId = 'cs_test_' + randomUUID().replaceAll('-', '');
       const expiresAt = new Date(Math.floor(Date.now() / 1000 + 2100) * 1000);
       const journalId = await recordCapture(tx, order, 'stripe', sessionId, 'paid', new Date());
+      const inUsd = intent === 'pi_service';
       const attempt = await tx.stripeAttempt.create({ data: {
         orderId: order.id, sessionId, journalId, createdAt: new Date(), expiresAt, returnUrl: 'https://stage.test',
+        ...(inUsd ? { chargeCurrency: 'USD', chargeAmountMinor: usdChargeMinor, currencyRateUpdatedAt: new Date() } : {}),
       } });
       checkoutSessions.set(sessionId, {
         id: sessionId, client_reference_id: attempt.id, object: 'checkout.session', livemode: false, mode: 'payment',
-        currency: 'lkr', amount_total: order.amountMinor, status: 'complete', payment_status: 'paid', url: null,
+        currency: inUsd ? 'usd' : 'lkr', amount_total: inUsd ? usdChargeMinor : order.amountMinor,
+        status: 'complete', payment_status: 'paid', url: null,
         expires_at: expiresAt.getTime() / 1000, payment_intent: intent,
       });
     }
@@ -339,6 +344,7 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       version: 2, kind: 'receipt', issuedAt: stripeRow.settlement!.postedAt!.toISOString(),
       orderId: advance.id, purpose: 'advance', amountMinor: 150001, gateway: 'Stripe',
       disposition: 'refunded', refundExecutionId: settled.id, journalId: stripeRow.settlementId, refundContext: 'cancellation',
+      stripeAmount: { currency: 'USD', amountMinor: usdChargeMinor },
     });
     for (const _ of [0, 1]) await processBookingDocuments(deps.db, store);
     const receiptPath = base + 'documents/' + stripeReceipt.id;

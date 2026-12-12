@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { inflateSync } from 'node:zlib';
 import { documentNumber, renderBookingDocument } from '../shared/booking-documents.js';
 
 test('server renders each sandbox booking document from its stable snapshot', () => {
@@ -24,6 +25,11 @@ test('server renders each sandbox booking document from its stable snapshot', ()
     { version: 3, issuedAt, ...allocation, kind: 'settlement', manualSettlement: {
       ...reference, revision: 2, state: 'reversed', originalJournalId: id,
     } },
+    { ...common, kind: 'receipt', purpose: 'advance', amountMinor: 600_000, gateway: 'Stripe', orderId: id, disposition: 'captured',
+      stripeAmount: { currency: 'SGD', amountMinor: 2336 } },
+    { version: 2, issuedAt, kind: 'receipt', purpose: 'deposit', amountMinor: 15_000, gateway: 'Stripe',
+      orderId: id, disposition: 'refunded', refundContext: 'deposit_claim', refundExecutionId: id, journalId: reference.journalId,
+      stripeAmount: { currency: 'USD', amountMinor: 425 } },
   ] as const;
   for (const snapshot of snapshots) {
     const record = { id, bookingId, kind: snapshot.kind, snapshot };
@@ -31,6 +37,18 @@ test('server renders each sandbox booking document from its stable snapshot', ()
     assert.match(pdf.toString('latin1'), /^%PDF-/);
     assert.match(pdf.toString('latin1'), /%%EOF$/);
     assert.deepEqual(renderBookingDocument(record), pdf);
+    if ('stripeAmount' in snapshot) {
+      const stream = '\nstream\n';
+      const offset = pdf.indexOf(stream);
+      assert.ok(offset >= 0);
+      const dataStart = offset + stream.length;
+      const dataEnd = pdf.indexOf('\nendstream', dataStart);
+      assert.ok(dataEnd > dataStart);
+      const content = inflateSync(pdf.subarray(dataStart, dataEnd)).toString('latin1');
+      const labels = snapshot.version === 1 ? ['Stripe charge amount', 'LKR 6000.00', 'SGD 23.36']
+        : ['Stripe refund amount', 'LKR 150.00', 'USD 4.25'];
+      for (const label of ['Ledger amount', ...labels]) assert.ok(content.includes('(' + label + ')'), label);
+    }
   }
   assert.equal(documentNumber('receipt', id), 'RCT-' + id.toUpperCase());
   assert.throws(() => renderBookingDocument({ id, bookingId, kind: 'receipt', snapshot: snapshots[0] }), /kind mismatch/);

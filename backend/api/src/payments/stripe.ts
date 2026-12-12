@@ -223,7 +223,7 @@ export function makeStripeController(auth: AuthService) {
             (order.purpose === 'balance' && !await paidAdvance(tx, order.bookingId));
           status = event.created * 1000 >= current.expiresAt.getTime() || order.status !== 'pending' || captureNeedsReview ? 'review' : 'paid';
           journalId = await recordCapture(tx, order, 'stripe', session.id, status, new Date(event.created * 1000),
-            auth.config.BOOKING_DOCUMENT_ISSUER);
+            auth.config.BOOKING_DOCUMENT_ISSUER, current);
           await tx.stripeEvent.update({ where: { id: event.id }, data: { captureJournalId: journalId } });
         } else if (!journalId && status === 'pending' && event.type === 'checkout.session.expired' && session.status === 'expired') {
           status = 'cancelled';
