@@ -8,6 +8,7 @@ export const embeddingProvider = (model: typeof embeddingModels[number]) => mode
 const networkUrl = (protocols: string[]) => z.string().url().refine(value =>
   { try { return protocols.includes(new URL(value).protocol); } catch { return false; } }, 'Unsupported protocol');
 const optionalSetting = <T extends z.ZodType>(type: T) => z.preprocess(value => value === '' ? undefined : value, type.optional());
+const smsDeliveryFlags = ['SMS_VERIFICATION_ENABLED', 'BOOKING_SMS_REMINDERS', 'PROMOTIONAL_SMS_DELIVERY'] as const;
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   AUTH_JWT_SECRET: z.string().regex(/^[0-9a-f]{64}$/),
@@ -88,12 +89,14 @@ const schema = z.object({
     } catch { return false; }
   }, 'Must be an HTTP origin without a trailing slash or path'),
 }).superRefine((config, ctx) => {
-  if(config.SMS_VERIFICATION_ENABLED==='true'&&(!config.TEXTLK_TOKEN||!config.TEXTLK_SENDER))ctx.addIssue({code:'custom',path:['SMS_VERIFICATION_ENABLED'],message:'Configure text.lk credentials and approved sender.'});
-  if (config.BOOKING_SMS_REMINDERS === 'true' && (!config.TEXTLK_TOKEN || !config.TEXTLK_SENDER)) {
-    ctx.addIssue({ code: 'custom', path: ['BOOKING_SMS_REMINDERS'], message: 'Configure text.lk credentials and approved sender.' });
+  for (const flag of smsDeliveryFlags) {
+    if (config[flag] === 'true' && (!config.TEXTLK_TOKEN || !config.TEXTLK_SENDER)) {
+      ctx.addIssue({ code: 'custom', path: [flag], message: 'Configure text.lk credentials and approved sender.' });
+    }
   }
-  if (config.PROMOTIONAL_SMS_DELIVERY === 'true' && (!config.TEXTLK_TOKEN || !config.TEXTLK_SENDER)) {
-    ctx.addIssue({ code: 'custom', path: ['PROMOTIONAL_SMS_DELIVERY'], message: 'Configure text.lk credentials and approved sender.' });
+  if (config.NODE_ENV === 'production' && config.TEXTLK_SENDER?.trim().toLowerCase() === 'textlkdemo' &&
+      smsDeliveryFlags.some(flag => config[flag] === 'true')) {
+    ctx.addIssue({ code: 'custom', path: ['TEXTLK_SENDER'], message: 'Use an approved production sender instead of the demo sender.' });
   }
   if (Boolean(config.STRIPE_TEST_SECRET_KEY) !== Boolean(config.STRIPE_TEST_WEBHOOK_SECRET)) {
     ctx.addIssue({ code: 'custom', path: ['STRIPE_TEST_SECRET_KEY'], message: 'Configure both Stripe test settings together.' });

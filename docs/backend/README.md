@@ -4,7 +4,7 @@ Submit backend changes on a separate branch and open a pull request into `main` 
 
 ## Verified build
 
-**118 of 127 backend build checklist items are complete (92.9%)** as of 12 December 2026. GitHub verified Node and Python on backend `main` at `488b358`. The Mac API and worker pass readiness, and the signed-in Vercel preview reported the same API build fingerprint. The protected browser test verified the rental request, chat, quotation, advance preparation, private invoice and account isolation. The remaining checks cover provider and production evidence. [Main checks](https://github.com/Nezz77/StageLink-backend/actions/runs/48817614270) · [Hosted verification](PROGRESS.md#11-december-stable-mac-https-relay) · [Completion checklist](StageLink-Completion-Backlog.md)
+**119 of 127 backend build checklist items are complete (93.7%)** as of 12 December 2026. GitHub verified Node and Python on backend `main` at `488b358`. The Mac API and worker pass readiness, and the signed-in Vercel preview reported the same API build fingerprint. The protected browser test verified the rental request, chat, quotation, advance preparation, private invoice and account isolation. Hosted Gemini generation and five paired ranking cases passed. Eight checks remain for other provider and production evidence. [Main checks](https://github.com/Nezz77/StageLink-backend/actions/runs/48817614270) · [Hosted verification](PROGRESS.md#11-december-stable-mac-https-relay) · [Gemini verification](PROGRESS.md#12-december-hosted-gemini-verification) · [Completion checklist](StageLink-Completion-Backlog.md)
 
 The 4 December local checks covered mail relay readiness, member email preferences, and administrator email and SMS campaigns. [Communication evidence](PROGRESS.md#4-december-communication-operations)
 
@@ -439,7 +439,7 @@ Set `AI_SEMANTIC_RECOMMENDATIONS=true` on the API to allow an opt-in request. A 
 
 The API applies the same budget, publication, provider approval and calendar checks as weighted recommendations before scoring up to 30 candidates. When at least two candidates have compatible embeddings for their current published revision, it blends the weighted catalog score (70%) with nonnegative cosine similarity (30%). Candidates without an embedding retain their weighted score. Insufficient coverage, provider failure and exhausted quotas return weighted results. Rankings remain based on the published weight revision recorded with each run. The semantic result records the embedding model and formats plus candidate scores and listing embedding attempts. The run stores neither the query vector nor another copy of the brief text.
 
-Semantic calls are limited to five per customer per 24 hours and `AI_SEMANTIC_DAILY_LIMIT` across customers (default 20). The feature defaults to off. The deterministic `semantic-ranking.test.ts` evaluation compares reciprocal ranks on three labeled synthetic briefs. Representative catalog evaluation and a live model smoke test remain part of staging verification.
+Semantic calls are limited to five per customer per 24 hours and `AI_SEMANTIC_DAILY_LIMIT` across customers (default 20). The feature defaults to off. The deterministic `semantic-ranking.test.ts` evaluation compares reciprocal ranks on three labeled synthetic briefs. The hosted Gemini smoke and paired evaluation passed across five briefs and 14 fictional artist listings. [Gemini verification](PROGRESS.md#12-december-hosted-gemini-verification).
 
 ### Weighted ranking evaluation
 
@@ -506,6 +506,8 @@ The check writes three synthetic messages to the fixture conversation. It opens 
 ## Booking disputes
 
 Booking participants can open a dispute at `POST /api/v1/bookings/:id/disputes` and attach private images uploaded with purpose `evidence`. Administrators review the case and eligible service balance under `/api/v1/admin/disputes`. A dismissal releases the dispute hold. A financial decision requires the reviewed balance and reserves the sandbox refund, fee and provider amounts atomically. `GET /api/v1/arbitrations/:id` reports execution as `awaiting_gateway`, `settled` or `review_required`, with the related `payoutId` when reserved.
+
+Review and decision require a posted capture for each service payment that matches the gateway reference, amount, currency and booking account. If a capture fails this check, the administrator must reconcile the payment before recording a decision.
 
 The arbitration read includes `refundItems` with the captured amount, approved refund amount and recorded `stripeRefundState` and `payHereRefundState` for each source payment. For a positive Stripe test allocation, a verified administrator with a recent sign-in sends `{}` to `POST /api/v1/admin/arbitrations/:id/items/:orderId/stripe-refund` with the standard origin and CSRF headers. Enable the existing `STRIPE_TEST_REFUND_EXECUTION` setting. The server submits the saved payment allocation and settles that amount from the customer reserve after Stripe confirms the exact refund.
 
