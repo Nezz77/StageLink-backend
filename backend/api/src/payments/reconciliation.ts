@@ -217,7 +217,7 @@ export function makePaymentReconciliationController(auth: AuthService) {
         let journalId: string | null = null;
         if (observed.status === 'captured') {
           journalId = await recordCapture(tx, current, provider, stripe?.sessionId ?? attemptId, 'review', observedAt,
-            config.BOOKING_DOCUMENT_ISSUER);
+            config.BOOKING_DOCUMENT_ISSUER, stripe ?? undefined);
           if (stripe) {
             await tx.stripeAttempt.update({ where: { id: attemptId }, data: { journalId, checkoutUrl: null } });
           } else {

@@ -164,6 +164,12 @@ for (const currency of ['LKR', 'SGD'] as const) test(`administrator reconciliati
     });
     assert.equal(posting.currency, 'LKR');
     assert.ok(posting.entries.some(entry => entry.amountMinor === BigInt(order.amountMinor)));
+    const receipt = await deps.db.bookingDocument.findFirstOrThrow({ where: { bookingId, sourceId: posting.id } });
+    const documentUrl = new URL('/api/v1/documents/' + receipt.id, base);
+    const document = await (await fetch(documentUrl, customer)).json();
+    assert.equal(document.currency, 'LKR');
+    assert.equal(document.snapshot.amountMinor, order.amountMinor);
+    assert.deepEqual(document.snapshot.stripeAmount, currency === 'LKR' ? undefined : { currency, amountMinor: expectedAmount });
     assert.doesNotMatch(JSON.stringify(paid), new RegExp([paidEvent, storedEvent.captureJournalId, 'private@example.test'].join('|')));
 
     // Existing captures can lack an event-to-journal link and still retain their accounting history.

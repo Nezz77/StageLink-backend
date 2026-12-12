@@ -18913,6 +18913,11 @@ export interface operations {
                                 gateway: "PayHere" | "Stripe";
                                 /** Format: uuid */
                                 orderId: string;
+                                stripeAmount?: {
+                                    /** @enum {string} */
+                                    currency: "LKR" | "SGD" | "USD";
+                                    amountMinor: number;
+                                };
                                 /** @enum {number} */
                                 version: 1;
                                 /** @enum {string} */
@@ -18935,6 +18940,11 @@ export interface operations {
                                 gateway: "PayHere" | "Stripe";
                                 /** Format: uuid */
                                 orderId: string;
+                                stripeAmount?: {
+                                    /** @enum {string} */
+                                    currency: "LKR" | "SGD" | "USD";
+                                    amountMinor: number;
+                                };
                                 /** @enum {number} */
                                 version: 2;
                                 /** @enum {string} */
@@ -19100,6 +19110,11 @@ export interface operations {
                             gateway: "PayHere" | "Stripe";
                             /** Format: uuid */
                             orderId: string;
+                            stripeAmount?: {
+                                /** @enum {string} */
+                                currency: "LKR" | "SGD" | "USD";
+                                amountMinor: number;
+                            };
                             /** @enum {number} */
                             version: 1;
                             /** @enum {string} */
@@ -19122,6 +19137,11 @@ export interface operations {
                             gateway: "PayHere" | "Stripe";
                             /** Format: uuid */
                             orderId: string;
+                            stripeAmount?: {
+                                /** @enum {string} */
+                                currency: "LKR" | "SGD" | "USD";
+                                amountMinor: number;
+                            };
                             /** @enum {number} */
                             version: 2;
                             /** @enum {string} */
@@ -19284,6 +19304,11 @@ export interface operations {
                             gateway: "PayHere" | "Stripe";
                             /** Format: uuid */
                             orderId: string;
+                            stripeAmount?: {
+                                /** @enum {string} */
+                                currency: "LKR" | "SGD" | "USD";
+                                amountMinor: number;
+                            };
                             /** @enum {number} */
                             version: 1;
                             /** @enum {string} */
@@ -19306,6 +19331,11 @@ export interface operations {
                             gateway: "PayHere" | "Stripe";
                             /** Format: uuid */
                             orderId: string;
+                            stripeAmount?: {
+                                /** @enum {string} */
+                                currency: "LKR" | "SGD" | "USD";
+                                amountMinor: number;
+                            };
                             /** @enum {number} */
                             version: 2;
                             /** @enum {string} */
