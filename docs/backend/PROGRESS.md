@@ -16,6 +16,14 @@ A separate check sent customer requests directly to the Mac HTTPS API with the e
 
 The deployed selector, authenticated writes through the Vercel rewrite, and the checkout return in the protected browser still require verification. The Mac requires an exact configured web origin. The stable frontend branch is the current allowed origin. [Currency preview](https://stagelink-git-integration-stripe-checkout-currencies-nezz77.vercel.app) · [Vercel deployment](https://vercel.com/nezz77/stagelink/8P6Hy51fwksMjHuiFw8qLYUtdif1) · [Frontend PR #61](https://github.com/Nezz77/StageLink/pull/61).
 
+## 12 December signed Stripe test capture and refund
+
+The Mac ran the currency checkout build `2800182` against a disposable PostgreSQL database and private object store. Stripe Checkout showed **SGD 23.36** in test mode for a StageLink advance of **LKR 6,000**. The test card completed the payment. Stripe sent a signed `checkout.session.completed` event over HTTPS, linked to the capture journal, and its retrieval API returned the same paid session, currency and amount. StageLink's administrator reconciliation marked the order as paid with consistent signed callback evidence. The isolated checkout redirected to localhost, so the protected Vercel return journey was outside this verification.
+
+The customer requested a refund and an independent administrator approved it through StageLink. Stripe confirmed exactly one successful SGD 23.36 refund against the original PaymentIntent. Repeating the execution returned the same refund. The administrator audit matched provider evidence, the original reserve, and the posted LKR settlement. The refund reserve returned to zero. Both the capture and refund receipts were downloadable as private PDFs by the customer. The other booking participant received HTTP 404 for those downloads.
+
+The temporary Stripe webhook, route, credentials, database and test storage were removed. The regular Mac preview passed readiness afterward. P11 still requires hosted audited recovery, PayHere payment and Connect checks. P12 still requires a PayHere sandbox refund and Stripe Connect transfer evidence for a supported LKR destination. [Stripe test mode](https://docs.stripe.com/testing).
+
 ## 11 December stable Mac HTTPS relay
 
 The owner approved Tailscale Funnel for the Mac preview device. The relay returned API readiness over HTTPS with fingerprint `acc570924a65c24ebbc14b854f4a95e901c1800f059d75a69f6ff4e45469aa26`, matching the running Mac API. The root returned HTTP 404. An anonymous request to `/api/v1/admin/analytics` returned HTTP 401 and `Cache-Control: private, no-store`.
