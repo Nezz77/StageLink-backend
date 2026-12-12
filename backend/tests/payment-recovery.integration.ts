@@ -38,7 +38,7 @@ test('confirmed sandbox recovery is audited, quarantined and idempotent against 
       assert.equal(init?.method, 'GET');
       assert.ok(session);
       stripeReads++;
-      return Promise.resolve(Response.json({ ...session, amount_total: amountMatches ? 150001 : 150000 }));
+      return Promise.resolve(Response.json({ ...session, amount_total: Number(session.amount_total) - (amountMatches ? 0 : 1) }));
     }
     if (url.hostname === 'sandbox.payhere.lk') {
       if (url.pathname.endsWith('/oauth/token')) {
@@ -95,16 +95,17 @@ test('confirmed sandbox recovery is audited, quarantined and idempotent against 
     async function order(purpose: 'advance' | 'deposit' | 'balance') {
       return deps.db.paymentOrder.create({ data: { bookingId: booking.id, purpose, amountMinor: 150001, status: 'pending' } });
     }
-    async function stripe(orderId: string, paid: boolean) {
+    async function stripe(orderId: string, paid: boolean, currency: 'LKR' | 'USD' = 'LKR') {
       const sessionId = 'cs_test_' + randomUUID().replaceAll('-', '');
       const createdAt = new Date(Date.now() - 3600_000);
       const expiresAt = new Date(Math.floor(Date.now() / 1000 - 60) * 1000);
       const attempt = await deps.db.stripeAttempt.create({ data: {
         orderId, sessionId, createdAt, expiresAt, returnUrl: 'https://staging.test',
+        ...(currency === 'USD' ? { chargeCurrency: currency, chargeAmountMinor: 421, currencyRateUpdatedAt: createdAt } : {}),
       } });
       const object = {
         id: sessionId, client_reference_id: attempt.id, object: 'checkout.session', livemode: false,
-        mode: 'payment', amount_total: 150001, currency: 'lkr', status: paid ? 'complete' : 'expired',
+        mode: 'payment', amount_total: attempt.chargeAmountMinor ?? 150001, currency: currency.toLowerCase(), status: paid ? 'complete' : 'expired',
         payment_status: paid ? 'paid' : 'unpaid', expires_at: expiresAt.getTime() / 1000, url: null,
       };
       stripeSessions.set(sessionId, object);
@@ -117,7 +118,7 @@ test('confirmed sandbox recovery is audited, quarantined and idempotent against 
     });
 
     const advance = await order('advance');
-    const checkout = await stripe(advance.id, true);
+    const checkout = await stripe(advance.id, true, 'USD');
     assert.equal((await recover(advance.id, capture, customer)).status, 403);
     assert.equal((await recover(advance.id, capture, { ...admin, headers: { ...admin.headers, 'X-CSRF-Token': 'bad' } })).status, 403);
     assert.equal((await recover(advance.id, capture)).status, 409);
@@ -203,6 +204,9 @@ test('confirmed sandbox recovery is audited, quarantined and idempotent against 
       assert.equal(document.snapshot.kind, 'receipt');
       assert.equal(document.snapshot.disposition, 'review');
       assert.deepEqual(document.snapshot.issuer, issuer);
+      assert.equal(document.snapshot.amountMinor, 150001);
+      assert.deepEqual(document.snapshot.stripeAmount,
+        document.snapshot.gateway === 'Stripe' ? { currency: 'USD', amountMinor: 421 } : undefined);
       assert.equal((await fetch(base + 'documents/' + document.id, artist)).status, 404);
     }
 

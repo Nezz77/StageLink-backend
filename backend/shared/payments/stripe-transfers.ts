@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { observeStripe } from './reconciliation.js';
 import { stripeAccountId } from './stripe-capabilities.js';
-import { canSubmitStripeAttempt } from './stripe.js';
+import { canSubmitStripeAttempt, stripeCharge } from './stripe.js';
+import { stripeProviderCurrency } from './stripe-currencies.js';
 
 const stripe = 'https://api.stripe.com/v1/';
 const transferId = z.string().max(150).regex(/^tr_[A-Za-z0-9_]+$/);
@@ -16,10 +17,10 @@ const transfer = stripeTransferReference.extend({
 }).refine(value => value.amount_reversed <= value.amount && value.reversed === (value.amount_reversed === value.amount));
 const page = z.object({ object: z.literal('list'), has_more: z.boolean(), data: z.array(z.unknown()).max(2) });
 const paymentIntent = z.object({
-  object: z.literal('payment_intent'), id: z.string(), livemode: z.literal(false), currency: z.literal('lkr'),
+  object: z.literal('payment_intent'), id: z.string(), livemode: z.literal(false), currency: stripeProviderCurrency,
   amount_received: z.number().int().positive(), status: z.literal('succeeded'),
   latest_charge: z.object({
-    object: z.literal('charge'), payment_intent: z.string(), livemode: z.literal(false), currency: z.literal('lkr'),
+    object: z.literal('charge'), payment_intent: z.string(), livemode: z.literal(false), currency: stripeProviderCurrency,
     paid: z.literal(true), captured: z.literal(true), disputed: z.boolean(),
     amount_captured: z.number().int().positive(), amount_refunded: z.number().int().nonnegative(),
   }),
@@ -62,8 +63,10 @@ export async function inspectStripeTransferCapture(key: string, attempt: Capture
     const id = observed.paymentIntentId;
     const raw = await get(key, 'payment_intents/' + encodeURIComponent(id) + '?expand%5B%5D=latest_charge', send);
     const data = paymentIntent.parse(raw);
+    const charge = stripeCharge(attempt);
     if (data.id !== id || data.latest_charge.payment_intent !== id ||
-      data.amount_received !== attempt.amountMinor || data.latest_charge.amount_captured !== attempt.amountMinor) return 'unavailable' as const;
+      data.currency !== charge.currency.toLowerCase() || data.latest_charge.currency !== data.currency ||
+      data.amount_received !== charge.amountMinor || data.latest_charge.amount_captured !== charge.amountMinor) return 'unavailable' as const;
     return data.latest_charge.disputed || data.latest_charge.amount_refunded !== (attempt.refundMinor ?? 0)
       ? 'review_required' as const : 'verified' as const;
   } catch { return 'unavailable' as const; }

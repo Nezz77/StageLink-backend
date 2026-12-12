@@ -35,7 +35,8 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
   let feeChargeDisputed = false;
   const submissions: string[] = [];
   const damageRefundMinor = 120001;
-  const refundAmounts = new Map([['pi_service', 150001], ['pi_deposit', 150001], ['pi_damage', damageRefundMinor]]);
+  const usdChargeMinor = 425;
+  const refundAmounts = new Map([['pi_service', usdChargeMinor], ['pi_deposit', 150001], ['pi_damage', damageRefundMinor]]);
   let payHereAttemptId: string | undefined;
   let payHereSubmissions = 0;
   let payHereReads = 0;
@@ -109,7 +110,8 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       submissions.push(intent);
       const response = {
         id: 're_' + randomUUID().replaceAll('-', ''), status: intent === 'pi_service' ? 'pending' : 'succeeded',
-        object: 'refund', amount, currency: 'lkr', payment_intent: intent, metadata: { stagelink_refund_execution: executionId },
+        object: 'refund', amount, currency: intent === 'pi_service' ? 'usd' : 'lkr', payment_intent: intent,
+        metadata: { stagelink_refund_execution: executionId },
       };
       providerRefunds.set(intent, response);
       if (intent !== 'pi_service') return new Response(null, { status: 500 });
@@ -177,12 +179,15 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       const sessionId = 'cs_test_' + randomUUID().replaceAll('-', '');
       const expiresAt = new Date(Math.floor(Date.now() / 1000 + 2100) * 1000);
       const journalId = await recordCapture(tx, order, 'stripe', sessionId, 'paid', new Date());
+      const inUsd = intent === 'pi_service';
       const attempt = await tx.stripeAttempt.create({ data: {
         orderId: order.id, sessionId, journalId, createdAt: new Date(), expiresAt, returnUrl: 'https://stage.test',
+        ...(inUsd ? { chargeCurrency: 'USD', chargeAmountMinor: usdChargeMinor, currencyRateUpdatedAt: new Date() } : {}),
       } });
       checkoutSessions.set(sessionId, {
         id: sessionId, client_reference_id: attempt.id, object: 'checkout.session', livemode: false, mode: 'payment',
-        currency: 'lkr', amount_total: order.amountMinor, status: 'complete', payment_status: 'paid', url: null,
+        currency: inUsd ? 'usd' : 'lkr', amount_total: inUsd ? usdChargeMinor : order.amountMinor,
+        status: 'complete', payment_status: 'paid', url: null,
         expires_at: expiresAt.getTime() / 1000, payment_intent: intent,
       });
     }
@@ -195,6 +200,21 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       await tx.payHereEvent.create({ data: { attemptId: attempt.id, statusCode: '2', reportedPaymentId: capturedPaymentId, journalId } });
       payHereAttemptId = attempt.id;
       activePayHerePaymentId = capturedPaymentId;
+    }
+
+    async function swapPayHereCaptures(leftOrderId: string, rightOrderId: string) {
+      await deps.db.$transaction(async tx => {
+        const capture = (orderId: string) => tx.payHereEvent.findFirstOrThrow({ where: { statusCode: '2', attempt: { orderId } } });
+        const left = await capture(leftOrderId);
+        const right = await capture(rightOrderId);
+        assert.ok(left.journalId && right.journalId);
+        const link = (attemptId: string, journalId: string | null) => tx.payHereEvent.update({
+          where: { attemptId_statusCode: { attemptId, statusCode: '2' } }, data: { journalId },
+        });
+        await link(left.attemptId, null);
+        await link(right.attemptId, left.journalId);
+        await link(left.attemptId, right.journalId);
+      });
     }
 
     async function reserve(
@@ -324,6 +344,7 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       version: 2, kind: 'receipt', issuedAt: stripeRow.settlement!.postedAt!.toISOString(),
       orderId: advance.id, purpose: 'advance', amountMinor: 150001, gateway: 'Stripe',
       disposition: 'refunded', refundExecutionId: settled.id, journalId: stripeRow.settlementId, refundContext: 'cancellation',
+      stripeAmount: { currency: 'USD', amountMinor: usdChargeMinor },
     });
     for (const _ of [0, 1]) await processBookingDocuments(deps.db, store);
     const receiptPath = base + 'documents/' + stripeReceipt.id;
@@ -413,14 +434,25 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       });
     }
     const claimPath = (claimId: string) => base + 'admin/damage-claims/' + claimId;
-    async function resolveDamageClaim(claimId: string) {
+    async function resolveDamageClaim(claimId: string, mismatchedDepositId?: string) {
       const acceptedClaim = await fetch(base + 'damage-claims/' + claimId + '/respond', {
         method: 'POST', headers: customer.headers, body: JSON.stringify({ response: 'accepted' }),
       });
       assert.equal(acceptedClaim.status, 200);
-      const resolved = await fetch(claimPath(claimId) + '/resolve', {
+      const resolve = () => fetch(claimPath(claimId) + '/resolve', {
         method: 'POST', headers: admin.headers, body: JSON.stringify({ approveDeduction: true, reason: 'Approve the reviewed deposit allocation.' }),
       });
+      if (mismatchedDepositId) {
+        const row = await deps.db.damageClaim.findUniqueOrThrow({ where: { id: claimId } });
+        assert.ok(row.depositOrderId);
+        await swapPayHereCaptures(row.depositOrderId, mismatchedDepositId);
+        const rejected = await resolve();
+        assert.equal(rejected.status, 409);
+        assert.equal((await rejected.json()).code, 'DEPOSIT_NOT_ELIGIBLE');
+        assert.equal((await deps.db.damageClaim.findUniqueOrThrow({ where: { id: claimId } })).reservationId, null);
+        await swapPayHereCaptures(row.depositOrderId, mismatchedDepositId);
+      }
+      const resolved = await resolve();
       assert.equal(resolved.status, 200);
       return resolved.json();
     }
@@ -478,7 +510,8 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.equal((await (await executePayHereClaim(full.id)).json()).code, 'PAYHERE_REFUND_NOT_ELIGIBLE');
     assert.equal(payHereReads, beforeDeposit);
     assert.equal(payHereSubmissions, 1);
-    assert.equal((await resolveDamageClaim(full.id)).refundMinor, 150001);
+    assert.ok(partial.depositOrderId);
+    assert.equal((await resolveDamageClaim(full.id, partial.depositOrderId)).refundMinor, 150001);
     const fullReserve = await reserveAccount(full.id, 'customer');
     payHereStatus = 'RECEIVED';
     payHereMethod = 'FRIMI';
@@ -887,14 +920,40 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     const cancelledBooking = await deps.db.booking.create({ data: {
       customerId: customer.id, providerId: artist.id, requestKey: randomUUID(), requestDigest: '0'.repeat(64),
       targetKind: 'gig', targetId: randomUUID(), targetVersion: 1, startsAt, holdExpiresAt: startsAt,
-      endsAt: new Date(startsAt.getTime() + 3600_000), snapshot: {},
+      endsAt: new Date(startsAt.getTime() + 3600_000), agreedAt: new Date(), snapshot: {},
     } });
     bookingIds.push(cancelledBooking.id);
-    const cancelledRefund = await deps.db.refundRequest.create({ data: {
-      bookingId: cancelledBooking.id, status: 'approved', createdAt: new Date(), decidedAt: new Date(), decidedBy: admin.id,
-      reason: 'Recover a cancelled booking refund.', decisionReason: 'Approved complete cancellation refund.',
+    const cancelledPayment = await deps.db.$transaction(async tx => {
+      const order = await tx.paymentOrder.create({ data: {
+        bookingId: cancelledBooking.id, purpose: 'advance', amountMinor: 150001, status: 'paid',
+      } });
+      await payHereCapture(tx, order, String(nextPayHerePaymentId++));
+      return order;
+    });
+    const requestCancellation = () => fetch(base + 'bookings/' + cancelledBooking.id + '/refund-requests', {
+      method: 'POST', headers: customer.headers, body: JSON.stringify({ reason: 'Recover a cancelled booking refund.' }),
+    });
+    await swapPayHereCaptures(cancelledPayment.id, balance.id);
+    const rejectedRequest = await requestCancellation();
+    assert.equal(rejectedRequest.status, 409);
+    assert.equal((await rejectedRequest.json()).code, 'REFUND_NOT_ELIGIBLE');
+    await swapPayHereCaptures(cancelledPayment.id, balance.id);
+    const requested = await requestCancellation();
+    assert.equal(requested.status, 200);
+    const cancelledRefund = await requested.json();
+    const approveCancellation = () => fetch(base + 'admin/refund-requests/' + cancelledRefund.id + '/decisions', {
+      method: 'POST', headers: admin.headers, body: JSON.stringify({ decision: 'approved', reason: 'Approved complete cancellation refund.' }),
+    });
+    await swapPayHereCaptures(cancelledPayment.id, balance.id);
+    const rejectedApproval = await approveCancellation();
+    assert.equal(rejectedApproval.status, 409);
+    assert.equal((await rejectedApproval.json()).code, 'REFUND_NOT_ELIGIBLE');
+    assert.equal((await deps.db.refundRequest.findUniqueOrThrow({ where: { id: cancelledRefund.id } })).status, 'requested');
+    await swapPayHereCaptures(cancelledPayment.id, balance.id);
+    assert.equal((await approveCancellation()).status, 200);
+    const cancelledReserve = await deps.db.financialAccount.findFirstOrThrow({ where: {
+      scope: 'sandbox:refund:' + cancelledRefund.id + ':' + cancelledPayment.id, purpose: 'service', kind: 'reserved',
     } });
-    const cancelledPayment = await reserve('advance', 'payhere', cancelledBooking, cancelledRefund, String(nextPayHerePaymentId++));
     await selectPayHerePayment(cancelledPayment.id);
     const cancelledPath = base + 'admin/refund-requests/' + cancelledRefund.id + '/items/' + cancelledPayment.id + '/payhere-execution';
     const lostCancellation = await (await fetch(cancelledPath, { method: 'POST', headers: otherRecoveryAdmin.headers, body: '{}' })).json();
@@ -903,7 +962,7 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.equal((await recoverPayHere(lostCancellation.id, {
       ...recoveryCommand, requestKey: randomUUID(), expectedUpdatedAt: lostCancellation.updatedAt,
     }, otherRecoveryAdmin)).status, 200);
-    assert.equal(await postedBalance(deps.db, cancelledPayment.accountId), 0n);
+    assert.equal(await postedBalance(deps.db, cancelledReserve.id), 0n);
 
     // A delayed submission response must preserve a recovery that settled while it was in flight.
     const racingAward = await arbitration(150001, 'payhere');
