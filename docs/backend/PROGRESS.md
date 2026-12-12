@@ -2,6 +2,14 @@
 
 Updated 12 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 12 December combined backend release candidate
+
+The release branch combines the regional Stripe checkout, reservation capture validation, SMS queue safeguards and the 12 December verification records. The exact image built from the branch passed 119 unit tests and 55 PostgreSQL integration tests. Regenerating the API contracts produced no diff. Before the deployment, a restore of the active preview database matched table contents, sequences, constraints, indexes, triggers and routines.
+
+The first cutover hit a relative path error in the verification script. The previous API and worker were restored, and the Mac HTTPS endpoint returned the previous fingerprint. With the path corrected, the new API, worker and FastAPI each returned HTTP 200 to the release check. The Mac HTTPS endpoint and the signed-in Vercel browser reported build `5521c06a0cdca506b5bd8be3d8329d8b68115c47ceb4730275ddd272a5f4aebd` and schema `20261212120000_stripe_checkout_currencies`. The SMS preferences route displayed its StageLink sign-in form. The existing database schema and preview environment were reused. The previous image is available on the Mac as `stagelink-backend:rollback-before-dec12-integrated-20261212-172425`. [Protected preview readiness](https://stagelink-git-frontend-nezz77.vercel.app/api/v1/health/ready)
+
+Text.lk previously accepted the configured preview key on a read-only request. The combined preview uses the same demo sender with verification, reminder and promotional SMS delivery disabled. Handset delivery and external SMTP evidence remain open. The release check establishes preview readiness. Production financial reconciliation and release sign-off remain open. [Text.lk credential verification](SMS-Contact-Verification.md#provider-and-worker) · [Completion checklist](StageLink-Completion-Backlog.md)
+
 ## 12 December hosted Gemini verification
 
 The Mac HTTPS preview returned build fingerprint `acc570924a65c24ebbc14b854f4a95e901c1800f059d75a69f6ff4e45469aa26` on schema `20261210111500_event_brief_details`. The hosted administrator smoke generated a fictional artist biography with `gemini-3.1-flash-lite` and recorded successful usage on the first attempt. The test used the owner-confirmed Free tier. [Gemini pricing](https://aistudio.google.com/docs/pricing).
