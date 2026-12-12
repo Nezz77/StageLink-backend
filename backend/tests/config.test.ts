@@ -35,6 +35,21 @@ test('Stripe requires paired test-mode configuration', () => {
   assert.throws(() => readConfig({ ...valid, STRIPE_TEST_SECRET_KEY: 'sk_test_fixture' }));
 });
 
+test('production SMS delivery rejects the Text.lk demo sender for every send flag', () => {
+  const production = { ...valid, NODE_ENV: 'production', MEDIA_DRIVER: 'aws', WEB_ORIGIN: 'https://stage.example' };
+  const demo = { TEXTLK_TOKEN: 'fixture-token', TEXTLK_SENDER: 'TextLKDemo' };
+  assert.equal(readConfig({ ...production, ...demo }).TEXTLK_SENDER, 'TextLKDemo');
+
+  for (const flag of ['SMS_VERIFICATION_ENABLED', 'BOOKING_SMS_REMINDERS', 'PROMOTIONAL_SMS_DELIVERY'] as const) {
+    const enabled = { ...demo, [flag]: 'true' };
+    assert.throws(() => readConfig({ ...production, ...enabled }), /^Error: Invalid configuration: TEXTLK_SENDER$/);
+    assert.throws(() => readConfig({ ...production, ...enabled, TEXTLK_SENDER: 'textlkdemo ' }), /TEXTLK_SENDER/);
+    assert.throws(() => readConfig({ ...production, ...enabled, TEXTLK_TOKEN: '' }), new RegExp(flag));
+    assert.equal(readConfig({ ...production, ...enabled, TEXTLK_SENDER: 'StageLink' })[flag], 'true');
+    assert.equal(readConfig({ ...valid, ...enabled })[flag], 'true');
+  }
+});
+
 test('booking document issuer requires an explicit registered name and address', () => {
   const issuer = { legalName: 'Example Stage Services', registeredAddress: 'Example Road, Colombo',
     registrationNumber: 'REG-FIXTURE', taxRegistration: 'TAX-FIXTURE' };

@@ -24,13 +24,14 @@ export async function auditSmsConsent(tx: Prisma.TransactionClient, config: Conf
     await tx.smsConsentEvent.create({ data: { userId: contact.userId, revision, action, last4: contact.last4, targetDigest, bookingConsent: choices.bookingConsent, marketingConsent: choices.marketingConsent, createdAt: clock!.now } });
     return { revision, now: clock!.now };
 }
-export async function invalidateQueuedSms(tx: Prisma.TransactionClient, userId: string, choices: Choices, revision: number) {
+export async function invalidateQueuedSms(tx: Prisma.TransactionClient, userId: string, choices: Choices, revision: number,
+    cancelCode: 'RECIPIENT_OPTED_OUT' | 'CONTACT_CONSENT_CHANGED' = 'RECIPIENT_OPTED_OUT') {
     if (!choices.bookingConsent) {
-        await tx.bookingSmsReminder.updateMany({ where: { recipientId: userId, status: 'queued' }, data: { status: 'cancelled', lastCode: 'RECIPIENT_OPTED_OUT' } });
+        await tx.bookingSmsReminder.updateMany({ where: { recipientId: userId, status: 'queued' }, data: { status: 'cancelled', lastCode: cancelCode } });
     }
     // Campaign audiences pin the contact revision, including when only booking consent changes.
     await tx.smsCampaignRecipient.updateMany({
         where: { userId, status: 'queued', ...(choices.marketingConsent ? { contactRevision: { not: revision } } : {}) },
-        data: { status: 'skipped', lastCode: choices.marketingConsent ? 'CONTACT_CONSENT_CHANGED' : 'RECIPIENT_OPTED_OUT' },
+        data: { status: 'skipped', lastCode: choices.marketingConsent ? 'CONTACT_CONSENT_CHANGED' : cancelCode },
     });
 }

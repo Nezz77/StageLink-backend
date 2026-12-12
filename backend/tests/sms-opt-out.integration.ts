@@ -54,9 +54,9 @@ test('SMS opt-out works during maintenance, cancels queued sends and records com
         await deps.db.smsCampaignRecipient.create({ data: { campaignId: c.id, userId: a.id, contactRevision: current.revision } });
         return { reminder, campaignId: c.id };
     }
-    async function pending(a: Actor, status: 'queued' | 'accepted') {
+    async function pending(a: Actor, status: 'queued' | 'accepted', targetNumber = number) {
         const id = randomUUID();
-        await deps.db.smsVerification.create({ data: { id, userId: a.id, targetDigest, last4: '4567', expiresAt: new Date(Date.now() + 600000), status, codeDigest: '1'.repeat(64), sealedPayload: seal(config.AUTH_MAIL_KEY, { number, message: 'Your StageLink contact verification code is 123456.' }, payloadContext(id)), ...(status === 'accepted' ? { providerId: 'prior-' + id, sendingAt: new Date() } : {}) } });
+        await deps.db.smsVerification.create({ data: { id, userId: a.id, targetDigest: smsDigest(config, targetNumber), last4: targetNumber.slice(-4), expiresAt: new Date(Date.now() + 600000), status, codeDigest: smsDigest(config, id + ':123456'), sealedPayload: seal(config.AUTH_MAIL_KEY, { number: targetNumber, message: 'Your StageLink contact verification code is 123456.' }, payloadContext(id)), ...(status === 'accepted' ? { providerId: 'prior-' + id, sendingAt: new Date() } : {}) } });
         await deps.db.smsContact.update({ where: { userId: a.id }, data: { pendingId: id } });
         return id;
     }
@@ -177,6 +177,31 @@ test('SMS opt-out works during maintenance, cancels queued sends and records com
         }
         assert.equal(sends, 1);
         assert.equal((await deps.db.bookingSmsReminder.findUniqueOrThrow({ where: { id: inFlightJobs.reminder.id } })).status, 'accepted');
+
+        const replacing = await actor();
+        await contact(replacing);
+        const previous = await queued(replacing, b);
+        const earlier = await deps.db.bookingSmsReminder.create({ data: {
+            bookingId: previous.reminder.bookingId, recipientId: replacing.id,
+            startsAt: previous.reminder.startsAt, dueAt: new Date(previous.reminder.startsAt.getTime() - 24 * 3600000), offsetHours: 24,
+            status: 'accepted', providerId: 'replacement-history-' + randomUUID(), sendingAt: new Date(), targetDigest,
+        } });
+        const replacement = await pending(replacing, 'accepted', '94771234568');
+        const verified = await call(replacing, 'me/sms-contact/confirm', { challengeId: replacement, code: '123456' });
+        assert.equal(verified.status, 200);
+        assert.equal(verified.data.last4, '4568');
+        assert.equal(verified.data.bookingConsent, false);
+        assert.equal(verified.data.marketingConsent, false);
+        assert.equal((await call(replacing, 'me/sms-contact/consent', {
+            revision: verified.data.revision, bookingConsent: true, marketingConsent: true,
+        }, 'PUT')).status, 200);
+        const cancelled = await deps.db.bookingSmsReminder.findUniqueOrThrow({ where: { id: previous.reminder.id } });
+        assert.equal(cancelled.status, 'cancelled');
+        assert.equal(cancelled.lastCode, 'CONTACT_CONSENT_CHANGED');
+        const skipped = await deps.db.smsCampaignRecipient.findUniqueOrThrow({ where: { campaignId_userId: { campaignId: previous.campaignId, userId: replacing.id } } });
+        assert.equal(skipped.status, 'skipped');
+        assert.equal(skipped.lastCode, 'CONTACT_CONSENT_CHANGED');
+        assert.deepEqual(await deps.db.bookingSmsReminder.findUniqueOrThrow({ where: { id: earlier.id } }), earlier);
         assert.equal(external, 0);
     }
     finally {
