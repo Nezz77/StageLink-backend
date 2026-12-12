@@ -428,6 +428,16 @@ async function checkPayoutReconciliation(
         method: 'POST', headers: admin.headers,
         body: JSON.stringify({ bookingId, destinationRevision: 1, expectedGrossMinor, expectedPlatformFeeMinor: 5000 }),
       });
+      const capture = await deps.db.stripeAttempt.findFirstOrThrow({ where: { order: { bookingId, purpose: 'advance' } } });
+      await deps.db.stripeAttempt.update({ where: { id: capture.id }, data: { sessionId: 'cs_test_' + randomUUID().replaceAll('-', '') } });
+      const invalidCapture = await (await fetch(preparation, admin)).json();
+      assert.equal(invalidCapture.blockedBy, 'payment_review');
+      assert.equal(invalidCapture.offer, null);
+      const refused = await reserve(100000);
+      assert.equal(refused.status, 409);
+      assert.equal((await refused.json()).code, 'PAYOUT_NOT_ELIGIBLE');
+      assert.equal(await deps.db.payoutOrder.count({ where: { bookingId } }), 0);
+      await deps.db.stripeAttempt.update({ where: { id: capture.id }, data: { sessionId: capture.sessionId } });
       assert.equal((await (await reserve(99999)).json()).code, 'PAYOUT_AMOUNTS_CHANGED');
       assert.equal(await deps.db.payoutOrder.count({ where: { bookingId } }), 0);
       const response = await reserve(100000);
