@@ -6,6 +6,7 @@ import type { Booking, DamageClaim, Prisma } from '../../../generated/prisma/cli
 import { hasJournalSqlState, openAccount, postJournal } from '../../../shared/payments/journal.js';
 import { PublicError } from '../auth/errors.js';
 import type { AuthService } from '../auth/service.js';
+import { bookedCaptureInclude, hasBookedCapture } from '../payments/capture.js';
 import { latestManualPayHereRefund, manualPayHereRefundState, manualPayHereRefundStatus } from '../payments/manual-payhere-refunds.js';
 import { parse, schema, uuid } from '../payments/orders.js';
 import { ProfileService } from '../profiles/service.js';
@@ -64,13 +65,9 @@ async function collectedDeposit(tx: Prisma.TransactionClient, bookingId: string,
   if (!depositMinor) return null;
   const order = await tx.paymentOrder.findUnique({
     where: { bookingId_purpose: { bookingId, purpose: 'deposit' } },
-    include: {
-      payhereAttempt: { select: { events: { where: { statusCode: '2' }, select: { journalId: true } } } },
-      stripeAttempt: { select: { journalId: true } },
-    },
+    include: bookedCaptureInclude,
   });
-  if (!order || order.currency !== 'LKR' || order.amountMinor !== depositMinor || order.status !== 'paid' ||
-    !(order.payhereAttempt?.events[0]?.journalId || order.stripeAttempt?.journalId)) unavailable();
+  if (!order || order.amountMinor !== depositMinor || !hasBookedCapture(order)) unavailable();
   return order;
 }
 
