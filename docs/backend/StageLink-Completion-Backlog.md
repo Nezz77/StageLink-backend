@@ -1,10 +1,10 @@
 # StageLink completion backlog
 
-Updated 11 December 2026. Scope comes from the final proposal, sections 4, 5 and 7, and the [interim report](https://chatgpt.com/library?file_id=libfile_52b19e94cb7c8191abf03766b2de8ca8&account_id=personal), sections 5.11, 6.4–6.8 and 7.6.
+Updated 12 December 2026. Scope comes from the final proposal, sections 4, 5 and 7, and the [interim report](https://chatgpt.com/library?file_id=libfile_52b19e94cb7c8191abf03766b2de8ca8&account_id=personal), sections 5.11, 6.4–6.8 and 7.6.
 
 ## Completed backend work
 
-**118 of 127 backend build checklist items are complete (92.9%).** The count uses the checkboxes in [Backend build order](#backend-build-order), excluding four frontend-only entries. Each item counts once. Hosted and release gates retain their own acceptance criteria.
+**119 of 127 backend build checklist items are complete (93.7%).** The count uses the checkboxes in [Backend build order](#backend-build-order), excluding four frontend-only entries. Each item counts once. Hosted and release gates retain their own acceptance criteria.
 
 The Mac preview runs `d872fef`, the same source as the checked backend release at `abef638`. It includes calendar filtering, equipment terminology matching, rental ranking evaluation, complete-package ordering and optional customer AI consent support. The API and worker passed readiness on the existing preview database. The private gateway verified the rental shortlist and saved recommendation replay. [Mac evidence](PROGRESS.md#rental-coverage-release) · [GitHub and Vercel status](PROGRESS.md#11-december-release-branch-and-protected-preview).
 
@@ -27,11 +27,11 @@ The Mac-hosted API and worker pass readiness. An earlier protected Vercel previe
 | --- | --- | --- |
 | 1 | Hosted payment verification, P11–P16 | Verify PayHere and Stripe test callbacks, retrieval and audited recovery with merchant accounts. Confirm Stripe LKR and Connect eligibility. Verify sandbox refunds, transfers, rental deductions and arbitration settlements with the supported routes. |
 | 2 | Remaining payment implementation, P12–P16 | Establish exact provider evidence for partial PayHere refunds, then implement supported reconciliation. Complete PayHere deduction, provider payout and fee settlement and manual bank payouts. Issue production documents and report live financial totals after confirming live settlements. |
-| 3 | AI and private evidence, P15–P16 | Smoke test hosted models, evaluate ranking against representative listings and event briefs, and verify private PDF access on staging storage. |
+| 3 | Hosted arbitration, P16 | Verify dispute awards and settlement evidence against the decision and ledger. |
 | 4 | Hosted communication, P17 | Verify SMTP and SMS delivery. Verify member SMS enrollment, replacement, consent, opt-out and delivery history on the hosted frontend. Update the corresponding Figma flows. |
 | 5 | Frontend and release, all phases | Connect account settings, marketplace bookings, support, payments and staff operations to the API. Update their Figma flows. Run staging end-to-end, access control, accessibility, load, backup restore and rollback checks. |
 
-## Evidence required for the nine open backend checks
+## Evidence required for open backend checks
 
 | Check | Evidence required |
 | --- | --- |
@@ -40,14 +40,13 @@ The Mac-hosted API and worker pass readiness. An earlier protected Vercel previe
 | P12 manual bank payout | An authorized bank payout route, independently reviewed execution evidence, and a matched settlement entry for the original reservation. |
 | P13 production document issuance | A production booking with an authorized invoice or receipt, generated from its confirmed financial record. Verify its content and authenticated download on the production configuration. |
 | P14 rental deductions | Hosted refund and deduction evidence for a rental claim, including the Stripe payout and the supported PayHere partial refund and deduction routes. Match each amount to its provider result and ledger entry. The [payout statement check](README.md#verify-payout-statements-on-staging) compares the PayHere deduction, reviewed payout and private PDF. |
-| P15 live models and ranking | A successful hosted model smoke result and an evaluation report for representative listings and event briefs, with recorded judgments, model version and ranking results. Local evidence includes the [weighted rental baseline](PROGRESS.md#weighted-rental-ranking-baseline) and [verified staging capture checks](PROGRESS.md#staging-ranking-capture-verification). |
 | P16 private evidence and arbitration | Hosted private PDF access has passed. Still needed are hosted arbitration execution, reconciled partial PayHere refunds, and PayHere payout and fee evidence matched to the dispute decision and ledger. Use the [payout statement check](README.md#verify-payout-statements-on-staging) for provider awards and the [fee audit](README.md#reconcile-payhere-provider-allocations-in-sandbox) for fee-only decisions. |
 | P17 SMTP and SMS | Confirmed delivery to a controlled inbox and handset, along with hosted member enrollment, replacement, consent, opt-out and history checks. Verify administrator reminder and campaign outcomes against provider delivery status. |
 | P18 production release | Live financial totals that reconcile with the supported settlement workflows, plus signed-off security, accessibility, backup restore and rollback checks for the release candidate. The current Mac build passed the active database restore, private data rollback and isolated production gateway rehearsal. [Booking rehearsal](PROGRESS.md#two-account-rental-booking-through-local-https) · [Mac backup and rollback](PROGRESS.md#active-mac-backup-and-rollback-check) · [Gateway rehearsal](PROGRESS.md#hosted-gateway-security-and-outage-rehearsal). |
 
 ### Provider requirements checked against the Mac candidate
 
-- The running Mac recommendation candidate uses a private Mailpit inbox. Stripe test, PayHere checkout and retrieval, and Text.lk were unconfigured. FastAPI reported only its health capability, with semantic recommendations disabled. The preview had no paid orders or posted journals to reconcile. [Read-only candidate audit](PROGRESS.md#provider-and-settlement-evidence-on-the-mac).
+- The earlier Mac candidate used a private Mailpit inbox. Stripe test, PayHere checkout and retrieval, and Text.lk were unconfigured during that audit. The preview then had no paid orders or posted journals to reconcile. [Read-only candidate audit](PROGRESS.md#provider-and-settlement-evidence-on-the-mac).
 - PayHere Sandbox simulates card payments. Checkout requires its own sandbox merchant configuration, and retrieved payment and refund evidence must belong to the same sandbox merchant. [PayHere Sandbox](https://support.payhere.lk/sandbox-and-testing).
 - PayHere's Refund API documents a partial amount, while its refund guide describes a manual bank transfer for partial refunds. P14 and P16 still require evidence of the supported route and an independent match of the exact amount, reservation and settlement. [PayHere Refund API](https://support.payhere.lk/api-%26-mobile-sdk/refund-api) · [PayHere refund guide](https://support.payhere.lk/refund-process).
 - Confirm merchant and connected-account eligibility for the StageLink Stripe test flow. The supported Stripe country and region list omits Sri Lanka. Card presentment in LKR and a viable connected-account transfer route require their own provider evidence. [Stripe availability](https://stripe.com/global).
@@ -140,7 +139,7 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] P15 Offline paired ranking evaluator with graded relevance, fallback counts and snapshot compatibility checks.
 - [x] P15 Staging command to capture and score paired runs using the same briefs, explicit semantic opt-in and replay-safe request keys.
 - [x] P15 Staging smoke command for hosted model readiness, a synthetic prompt preview and recorded usage.
-- [ ] P15 Live model smoke test and ranking evaluation against a representative catalog and event briefs. The HTTPS weighted baseline and an isolated paired rehearsal with simulated Gemini responses each compared five briefs against 14 fictional listings. The connected customer workflow passed local browser checks using weighted artist recommendations. [Ranking evidence](PROGRESS.md#5-december-https-ranking-baseline) · [Customer event briefs](PROGRESS.md#10-december-customer-event-briefs-and-recommendations).
+- [x] P15 Hosted Gemini smoke and paired ranking evaluation. The Mac preview generated a biography and recorded model usage. Five paired comparisons evaluated 14 pre-graded fictional listings with live embeddings, no fallbacks or exclusions, and equal ranking metrics. [Gemini verification](PROGRESS.md#12-december-hosted-gemini-verification).
 - [x] P15 Manufacturer reference bundle with original and mkII Yamaha DXS and DXR references, QSC K.2 speakers, administrator preview, digest-based approval and safeguards for duplicate, conflicting and retired entries. [Bundle guide](Equipment-Reference-Bundle.md).
 - [x] P15 Read-only equipment reference coverage report for published rental listings and versioned manufacturer/model reviews.
 - [x] P15 Approve the bundled references on staging and expand coverage against the rental catalog. The Mac preview approved all 23 existing references and added two manufacturer sources to cover all eight published staging samples. [Staging coverage evidence](Equipment-Reference-Bundle.md#1-december-staging-coverage).
@@ -233,6 +232,6 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] GitHub CI passed for Stripe test fee settlement without a provider payment through `6085ea4`. See [run 44683400682](https://github.com/Nezz77/StageLink-backend/actions/runs/44683400682).
 - [x] GitHub CI passed for full PayHere sandbox customer arbitration refunds at `f8114f6`. See [run 44685259243](https://github.com/Nezz77/StageLink-backend/actions/runs/44685259243).
 - [ ] Reconcile the [team frontend](https://github.com/Nezz77/StageLink) with the current backend contracts. Update the corresponding StageLink Figma screens and flows during each UI task.
-- [ ] Verify hosted model calls, signed sandbox payment callbacks, gateway reconciliation and two-account booking flows in staging. The current Mac image and protected Vercel preview passed the customer and renter flow, including quotation acceptance, advance preparation and the private invoice. Hosted model calls and gateway evidence remain pending. [Protected booking verification](PROGRESS.md#11-december-stable-mac-https-relay).
+- [ ] Verify signed sandbox payment callbacks and gateway reconciliation in staging. The current Mac image and protected Vercel preview passed the customer and renter flow, including quotation acceptance, advance preparation and the private invoice. Hosted Gemini verification also passed. [Gemini verification](PROGRESS.md#12-december-hosted-gemini-verification). [Protected booking verification](PROGRESS.md#11-december-stable-mac-https-relay).
 
 See [backend-backlog.json](backend-backlog.json) for ticket acceptance criteria and [PROGRESS.md](PROGRESS.md) for implementation details.

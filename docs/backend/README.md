@@ -4,7 +4,7 @@ Submit backend changes on a separate branch and open a pull request into `main` 
 
 ## Verified build
 
-**118 of 127 backend build checklist items are complete (92.9%)** as of 12 December 2026. GitHub verified Node and Python on backend `main` at `488b358`. The Mac API and worker pass readiness, and the signed-in Vercel preview reported the same API build fingerprint. The protected browser test verified the rental request, chat, quotation, advance preparation, private invoice and account isolation. The remaining checks cover provider and production evidence. [Main checks](https://github.com/Nezz77/StageLink-backend/actions/runs/48817614270) · [Hosted verification](PROGRESS.md#11-december-stable-mac-https-relay) · [Completion checklist](StageLink-Completion-Backlog.md)
+**119 of 127 backend build checklist items are complete (93.7%)** as of 12 December 2026. GitHub verified Node and Python on backend `main` at `488b358`. The Mac API and worker pass readiness, and the signed-in Vercel preview reported the same API build fingerprint. The protected browser test verified the rental request, chat, quotation, advance preparation, private invoice and account isolation. Hosted Gemini generation and five paired ranking cases passed. Eight checks remain for other provider and production evidence. [Main checks](https://github.com/Nezz77/StageLink-backend/actions/runs/48817614270) · [Hosted verification](PROGRESS.md#11-december-stable-mac-https-relay) · [Gemini verification](PROGRESS.md#12-december-hosted-gemini-verification) · [Completion checklist](StageLink-Completion-Backlog.md)
 
 The 4 December local checks covered mail relay readiness, member email preferences, and administrator email and SMS campaigns. [Communication evidence](PROGRESS.md#4-december-communication-operations)
 
@@ -443,7 +443,7 @@ Set `AI_SEMANTIC_RECOMMENDATIONS=true` on the API to allow an opt-in request. A 
 
 The API applies the same budget, publication, provider approval and calendar checks as weighted recommendations before scoring up to 30 candidates. When at least two candidates have compatible embeddings for their current published revision, it blends the weighted catalog score (70%) with nonnegative cosine similarity (30%). Candidates without an embedding retain their weighted score. Insufficient coverage, provider failure and exhausted quotas return weighted results. Rankings remain based on the published weight revision recorded with each run. The semantic result records the embedding model and formats plus candidate scores and listing embedding attempts. The run stores neither the query vector nor another copy of the brief text.
 
-Semantic calls are limited to five per customer per 24 hours and `AI_SEMANTIC_DAILY_LIMIT` across customers (default 20). The feature defaults to off. The deterministic `semantic-ranking.test.ts` evaluation compares reciprocal ranks on three labeled synthetic briefs. Representative catalog evaluation and a live model smoke test remain part of staging verification.
+Semantic calls are limited to five per customer per 24 hours and `AI_SEMANTIC_DAILY_LIMIT` across customers (default 20). The feature defaults to off. The deterministic `semantic-ranking.test.ts` evaluation compares reciprocal ranks on three labeled synthetic briefs. The hosted Gemini smoke and paired evaluation passed across five briefs and 14 fictional artist listings. [Gemini verification](PROGRESS.md#12-december-hosted-gemini-verification).
 
 ### Weighted ranking evaluation
 

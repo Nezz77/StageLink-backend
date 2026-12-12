@@ -1,6 +1,20 @@
 # StageLink backend checkpoint
 
-Updated 11 December 2026 against `main` and the pull requests below. The [completion backlog](StageLink-Completion-Backlog.md) tracks **118 of 127 backend checklist items complete (92.9%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+Updated 12 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+
+## 12 December hosted Gemini verification
+
+The Mac HTTPS preview returned build fingerprint `acc570924a65c24ebbc14b854f4a95e901c1800f059d75a69f6ff4e45469aa26` on schema `20261210111500_event_brief_details`. The hosted administrator smoke generated a fictional artist biography with `gemini-3.1-flash-lite` and recorded successful usage on the first attempt. The test used the owner-confirmed Free tier. [Gemini pricing](https://aistudio.google.com/docs/pricing).
+
+The paired capture used the existing [14 fictional artist listings and five pre-judged briefs](../../backend/tests/representative-ranking.integration.ts). The preview recorded 14 listing embeddings and five brief embeddings using `gemini-embedding-2` with 256 dimensions. All ten saved runs were reread. The five paired comparisons used matching weights revision 1, brief revision 1 and a semantic weight of 30%. No cases fell back or were excluded.
+
+| Rank-three metric | Weighted ranking | Semantic reranking |
+| --- | ---: | ---: |
+| Mean reciprocal rank | 1.000 | 1.000 |
+| Mean graded nDCG | 0.914 | 0.914 |
+| Mean judged recall | 1.000 | 1.000 |
+
+All five cases had equal nDCG across the two methods. This sample showed no ranking lift. Cleanup verified zero fixture accounts, sessions, profiles, briefs, saved recommendation runs, listings and embeddings. The HTTPS catalog also returned zero listings after cleanup. [Completion checklist](StageLink-Completion-Backlog.md).
 
 ## 12 December hosted communications rehearsal
 
@@ -70,7 +84,7 @@ The public tunnel still requires owner sign-in. Verification through the protect
 
 A read-only audit of the running `868c60c` candidate confirmed that Stripe test checkout, PayHere sandbox checkout and retrieval, and Text.lk were unconfigured. Email was routed to the private Mailpit inbox. FastAPI reported ready with only its health capability, and semantic recommendations were disabled.
 
-The preview database contained zero paid orders, posted journals, Stripe bank payout settlements, successful PayHere gateway refunds, confirmed manual PayHere refunds, and recorded manual sandbox payouts. This check covered the preview database. Production reconciliation and external provider delivery still require their own evidence. [Open checklist items](StageLink-Completion-Backlog.md#evidence-required-for-the-nine-open-backend-checks).
+The preview database contained zero paid orders, posted journals, Stripe bank payout settlements, successful PayHere gateway refunds, confirmed manual PayHere refunds, and recorded manual sandbox payouts. This check covered the preview database. Production reconciliation and external provider delivery still require their own evidence. [Open checklist items](StageLink-Completion-Backlog.md#evidence-required-for-open-backend-checks).
 
 ### Same-origin browser release check
 
@@ -194,9 +208,9 @@ The current protected preview redirects anonymous visitors to Vercel sign-in. Th
 
 ## 5 December HTTPS ranking baseline
 
-The current Mac release evaluated the fixed set of 14 fictional listings and five judged briefs through its HTTPS gateway. All five scored, with reciprocal rank 1.000, graded nDCG@3 0.914 and judged recall 1.000. The disposable accounts, listings, briefs and runs were removed. P15 still needs a successful live provider smoke and a paired semantic evaluation. [Evidence requirement](StageLink-Completion-Backlog.md#evidence-required-for-the-nine-open-backend-checks).
+The current Mac release evaluated the fixed set of 14 fictional listings and five judged briefs through its HTTPS gateway. All five scored, with reciprocal rank 1.000, graded nDCG@3 0.914 and judged recall 1.000. The disposable accounts, listings, briefs and runs were removed. The [12 December verification](#12-december-hosted-gemini-verification) subsequently completed the hosted model smoke and paired ranking.
 
-An isolated rehearsal used the release's NestJS and FastAPI images with simulated Gemini responses. It passed model readiness, biography generation, usage recording and all five paired comparisons across 14 fictional listings. The Google model metadata checks passed for both configured models. Live generation and embedding evidence remain pending confirmation of the Google project’s Free tier.
+An isolated rehearsal used the release's NestJS and FastAPI images with simulated Gemini responses. It passed model readiness, biography generation, usage recording and all five paired comparisons across 14 fictional listings. The Google model metadata checks passed for both configured models. Live generation and embedding followed after the owner confirmed the Google project’s Free tier. [Gemini verification](#12-december-hosted-gemini-verification).
 
 ## 5 December protected Vercel preview
 
@@ -259,7 +273,7 @@ The protected Vercel preview was redeployed after updating its Mac HTTPS upstrea
 - The newest protected frontend at `25cd3fc` uses the Mac backend. On Vercel, the member saved email consent and the administrator checked the local relay, drafted a campaign, reviewed one eligible recipient, and cancelled it. The disposable accounts and campaign were removed. Anonymous requests redirected to Vercel sign-in. The public demo homepage returned 200. [Active preview](https://stagelink-git-integration-connected-email-campaigns-nezz77.vercel.app) · [Vercel deployment](https://vercel.com/nezz77/stagelink/FLDNZV3cT9Wv71LAESVTQBmNwfrG)
 - The running Mac worker delivered a disposable registration's verification message to its local Mailpit inbox. The message contained the active protected preview link. Through the Mac gateway, the code worked once, a repeat received `TOKEN_INVALID`, and sign-in returned a verified account with a secure session cookie. The disposable account and exact inbox message were removed.
 - The temporary HTTPS address later stopped resolving. The Mac API remained ready. The browser evidence above records the earlier successful deployment; connecting a fixed HTTPS address is pending.
-- The P17 hosted check still needs delivery evidence from a controlled inbox and handset, plus member SMS enrollment and history in the connected Vercel preview. [Completion criteria](StageLink-Completion-Backlog.md#evidence-required-for-the-nine-open-backend-checks).
+- The P17 hosted check still needs delivery evidence from a controlled inbox and handset, plus member SMS enrollment and history in the connected Vercel preview. [Completion criteria](StageLink-Completion-Backlog.md#evidence-required-for-open-backend-checks).
 
 ### 6 December booking and campaign email delivery
 
@@ -279,7 +293,7 @@ The Mac preview upgraded from `3fd54bf` to `56bb54c` using the repository Docker
 - Administrator arbitration reads the eligible held amount, saved fee limit, and approved payout destination revision. The API rejected a stale fee, recorded exact split and refund amounts, and returned the existing decision on repeat submission. Focused PostgreSQL tests and the shared client verified the reservation and pending execution status. The local browser verified case selection, private evidence preview and closure. [Backend #100](https://github.com/Nezz77/StageLink-backend/pull/100) · [Backend checks](https://github.com/Nezz77/StageLink-backend/actions/runs/47153009480) · [Frontend #39](https://github.com/Nezz77/StageLink/pull/39).
 - Customers and providers use the booking drawer to open cases and see decisions. The local API verified shared case history, private evidence access and outsider denial. The browser verified evidence attachment and preview, case submission, and the recorded split awaiting execution. The disposable records and evidence store were removed. Design, wireframe and prototype links are in the member pull request. [Frontend #40](https://github.com/Nezz77/StageLink/pull/40).
 - Administrator System now shows real readiness, reminders, maintenance, announcements, cache refresh and audit history. The local browser verified read-only mode, the global banner, announcement publication and withdrawal, and scoped cache refresh. API tests confirmed stale revision protection and recipient-scoped session revocation. [Frontend #41](https://github.com/Nezz77/StageLink/pull/41) · [GitHub checks](https://github.com/Nezz77/StageLink/actions/runs/47171047205).
-- The weighted evaluation used 14 fictional listings and five labeled Sri Lankan event briefs. All five were scored. Mean reciprocal rank@3 and judged recall@3 were 1.000, and mean nDCG@3 was 0.914. The jazz gala and baila wedding favored cheaper solo acts over the preferred ensembles. Hosted model verification and a paired semantic evaluation remain open. [Backend #101](https://github.com/Nezz77/StageLink-backend/pull/101).
+- The weighted evaluation used 14 fictional listings and five labeled Sri Lankan event briefs. All five were scored. Mean reciprocal rank@3 and judged recall@3 were 1.000, and mean nDCG@3 was 0.914. The jazz gala and baila wedding favored cheaper solo acts over the preferred ensembles. The hosted paired evaluation followed on 12 December. [Gemini verification](#12-december-hosted-gemini-verification) · [Backend #101](https://github.com/Nezz77/StageLink-backend/pull/101).
 - The signed-in Vercel preview reached the API rewrite and returned a DNS error for the expired tunnel address. A replacement free HTTPS tunnel returned a ready response from the Mac. This was resolved in the 4 December protected preview redeploy.
 
 ## 3 December artist and provider integrations
@@ -288,7 +302,7 @@ The Mac preview upgraded from `3fd54bf` to `56bb54c` using the repository Docker
 - Provider calendar and weekly-hours screens use the signed-in account. Browser checks confirmed all-day and timed blocks, reload persistence, removal, rejection over an accepted booking, permitted adjacent time, and owner isolation. An edit to a time field alone can be saved. Unit tests cover Colombo and clock changes. [Frontend PR #35](https://github.com/Nezz77/StageLink/pull/35) · [GitHub checks](https://github.com/Nezz77/StageLink/actions/runs/47044178817).
 - Artist portfolios use stored uploads, draft editing, moderation and approved customer media. The shared upload client passed against the local API and media worker after the browser file picker timed out. Browser checks confirmed the private admin preview, customer playback and the 30-second seek limit, a reel returned for changes, resubmission, approval, and the customer player prompt. Third-party video playback and hosted uploads remain to be verified. [Frontend PR #36](https://github.com/Nezz77/StageLink/pull/36) · [GitHub checks](https://github.com/Nezz77/StageLink/actions/runs/47050732190).
 - The latest frontend stack passed 223 local tests, TypeScript, the production build, and GitHub CI and Vercel deployment checks. Each pull request includes editable Figma designs, wireframes, and linked prototypes.
-- The Mac readiness route returned 200 with migration `20261129020000_event_brief_matching_radius`. The protected preview initially redirected anonymous requests to sign-in. The authenticated booking and invoice checks passed after redeploy. The 127-item backend checklist remains at **118 complete (92.9%)**. [Evidence requirements](StageLink-Completion-Backlog.md#evidence-required-for-the-nine-open-backend-checks).
+- The Mac readiness route returned 200 with migration `20261129020000_event_brief_matching_radius`. The protected preview initially redirected anonymous requests to sign-in. The authenticated booking and invoice checks passed after redeploy. At that checkpoint, 118 of the 127 backend checks were complete. [Evidence requirements](StageLink-Completion-Backlog.md#evidence-required-for-open-backend-checks).
 
 ## 3 December payment desk integrations
 
