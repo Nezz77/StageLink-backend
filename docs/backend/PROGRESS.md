@@ -8,6 +8,14 @@ The Mac API and worker passed readiness on schema `20261212120000_stripe_checkou
 
 A disposable customer used the HTTPS relay to retrieve LKR, SGD and USD choices and start an SGD Stripe test checkout. Stripe's retrieval API returned the exact saved amount in SGD. The order's booking amount remained LKR 6,000, and the quote endpoint returned the locked SGD choice on retry. Stripe expired the session unpaid, sent a signed notification, and StageLink recorded the event and moved the order to Cancelled. The disposable order, booking, accounts and related test records were removed. Stripe also accepted a separate USD test session, which was expired unpaid. P11 still requires a successful signed payment capture, audited hosted recovery, PayHere and Connect evidence. [Backend PR #142](https://github.com/Nezz77/StageLink-backend/pull/142) · [Frontend PR #61](https://github.com/Nezz77/StageLink/pull/61).
 
+## 12 December signed Stripe test capture and refund
+
+The Mac ran the currency checkout build `2800182` against a disposable PostgreSQL database and private object store. Stripe Checkout showed **SGD 23.36** in test mode for a StageLink advance of **LKR 6,000**. The test card completed the payment. Stripe sent a signed `checkout.session.completed` event over HTTPS, linked to the capture journal, and its retrieval API returned the same paid session, currency and amount. StageLink's administrator reconciliation marked the order as paid with consistent signed callback evidence. The isolated checkout redirected to localhost, so the protected Vercel return journey was outside this verification.
+
+The customer requested a refund and an independent administrator approved it through StageLink. Stripe confirmed exactly one successful SGD 23.36 refund against the original PaymentIntent. Repeating the execution returned the same refund. The administrator audit matched provider evidence, the original reserve, and the posted LKR settlement. The refund reserve returned to zero. Both the capture and refund receipts were downloadable as private PDFs by the customer. The other booking participant received HTTP 404 for those downloads.
+
+The temporary Stripe webhook, route, credentials, database and test storage were removed. The regular Mac preview passed readiness afterward. P11 still requires hosted audited recovery, PayHere payment and Connect checks. P12 still requires a PayHere sandbox refund and Stripe Connect transfer evidence for a supported LKR destination. [Stripe test mode](https://docs.stripe.com/testing).
+
 ## 11 December stable Mac HTTPS relay
 
 The owner approved Tailscale Funnel for the Mac preview device. The relay returned API readiness over HTTPS with fingerprint `acc570924a65c24ebbc14b854f4a95e901c1800f059d75a69f6ff4e45469aa26`, matching the running Mac API. The root returned HTTP 404. An anonymous request to `/api/v1/admin/analytics` returned HTTP 401 and `Cache-Control: private, no-store`.
