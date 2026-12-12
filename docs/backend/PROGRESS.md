@@ -2,6 +2,12 @@
 
 Updated 11 December 2026 against `main` and the pull requests below. The [completion backlog](StageLink-Completion-Backlog.md) tracks **118 of 127 backend checklist items complete (92.9%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 12 December hosted communications rehearsal
+
+The isolated candidate reached through the public Mac HTTPS relay verified authenticated STARTTLS against a private test inbox. The administrator connection check sent no mail. The running worker delivered one booking reminder and one promotional email to the opted-in inbox. The accepted records in the administrator API matched the test deliveries. The SMS adapter received simulated Text.lk responses. Three read-only smoke checks verified delivery history for contact verification, a booking reminder and a one-recipient campaign. Confirming a replacement number cancelled a queued reminder and skipped a queued campaign recipient while preserving submitted history. The candidate fingerprint was `01793176c24f9c1c980bb14aea3fb1275f10d96fcda53220d170ef0f74270366`. The test contacted no SMS provider, and the temporary route and services were removed.
+
+The signed-in protected Vercel SMS settings page used the normal Mac candidate with fingerprint `140c64f0bd188545d0dc07ebd8db020e8327fd891cae5910c4ac2b2ca9f298f5`. A disposable member saw a masked number and two seeded delivery entries, stopped promotional texts while keeping booking texts enabled, and reloaded to confirm that preference. Removing the verified number turned both preferences off and preserved the two entries. A second account saw an empty history. The backend persisted the consent and removal records, and the test accounts and data were removed. Enrollment and replacement passed through the isolated API with simulated delivery. Protected browser enrollment and replacement, external inbox and handset delivery, and administrator verification against real provider delivery remain open. [Protected SMS preferences](https://stagelink-git-frontend-nezz77.vercel.app/account/sms-preferences)
+
 ## 11 December stable Mac HTTPS relay
 
 The owner approved Tailscale Funnel for the Mac preview device. The relay returned API readiness over HTTPS with fingerprint `acc570924a65c24ebbc14b854f4a95e901c1800f059d75a69f6ff4e45469aa26`, matching the running Mac API. The root returned HTTP 404. An anonymous request to `/api/v1/admin/analytics` returned HTTP 401 and `Cache-Control: private, no-store`.
