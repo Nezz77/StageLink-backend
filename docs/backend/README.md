@@ -339,7 +339,7 @@ Administrators can read the current revision using `GET /api/v1/admin/payouts/:i
 
 List documents at `GET /api/v1/bookings/:id/documents`, preview a snapshot at `GET /api/v1/documents/:id`, and download the worker-rendered PDF at `GET /api/v1/documents/:id/download`. The worker claims each render for 60 seconds using PostgreSQL time. Another worker can recover an expired claim, and only the worker holding the current claim can publish its PDF. The worker needs access to the private object store. A failed render can be queued again with `POST /api/v1/documents/:id/render-retry`.
 
-Booking participants can see the invoice. The customer can see capture and refund receipts. The provider can see their payout reservation, bank settlement and settlement reversal statements. Authorized administrators can access each type.
+Booking participants can see the invoice. The customer can see capture and refund receipts. The provider can see their payout reservation, bank settlement and settlement reversal statements. Administrators need an active administrator session and a verified email to list, open, download or retry rendering any of these documents.
 
 Use `BOOKING_DOCUMENT_ISSUER` to rehearse the registered issuer on new invoices and capture receipts. Set a single JSON object with `legalName` and `registeredAddress`. Supply `registrationNumber` and `taxRegistration` only when the issuer has approved those values. Use the registered Latin-script versions for the PDF font. The API saves these fields with each document. A later configuration change applies to future documents, while retries render the original snapshot. Older records remain readable.
 

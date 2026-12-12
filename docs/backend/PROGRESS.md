@@ -28,6 +28,12 @@ The Mac deployed the Stripe receipt build `d3d84f0`. It restored the active prev
 
 The API, worker and FastAPI returned HTTP 200 in the release check. The Mac HTTPS API returned build `a087ccbaeb6b7b1e3887ed333cbb630e9b45dfe5c227e5c2af4f1e3273fe9895`. A fresh backup of the running database restored with matching tables, sequences, constraints, indexes, triggers and routines. Both protected Vercel previews redirected anonymous readiness requests to sign-in, and the Mac administrator analytics route returned HTTP 401 without a StageLink session. The authenticated Vercel path and paid browser return still need verification. [Receipt release PR #155](https://github.com/Nezz77/StageLink-backend/pull/155)
 
+### 13 December financial document administrator access
+
+The booking document list, detail, PDF download and render retry now apply the same verified-email requirement as payment administration when a session acts as an administrator. The integration suite verified that an active verified administrator received the same private invoice bytes as the customer. The same administrator session received HTTP 403 on all four routes after the test removed email verification. Both booking participants retained invoice access.
+
+The change passed 119 unit tests and 13 targeted PostgreSQL integration tests across the rental, refund and payout suites. Regenerating the API contracts produced no diff. The disposable database was removed. Production document issuance still requires an authorized issuer and a confirmed live financial record. [Booking document access](README.md#booking-documents).
+
 ## 12 December hosted Gemini verification
 
 The Mac HTTPS preview returned build fingerprint `acc570924a65c24ebbc14b854f4a95e901c1800f059d75a69f6ff4e45469aa26` on schema `20261210111500_event_brief_details`. The hosted administrator smoke generated a fictional artist biography with `gemini-3.1-flash-lite` and recorded successful usage on the first attempt. The test used the owner-confirmed Free tier. [Gemini pricing](https://aistudio.google.com/docs/pricing).
