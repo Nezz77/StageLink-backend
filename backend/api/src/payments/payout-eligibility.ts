@@ -83,7 +83,10 @@ export function stripePayoutCapture(order: Prisma.PaymentOrderGetPayload<{ inclu
   if (order.status !== 'paid' || order.currency !== 'LKR' || order.amountMinor !== amountMinor ||
     order.payhereAttempt || !attempt?.sessionId || !attempt.journal?.postedAt ||
     attempt.journal.reference !== attempt.sessionId || attempt.journal.source !== 'stripe.test.capture') return null;
-  return { id: attempt.id, sessionId: attempt.sessionId, amountMinor, expiresAt: attempt.expiresAt };
+  return {
+    id: attempt.id, sessionId: attempt.sessionId, amountMinor, expiresAt: attempt.expiresAt,
+    chargeCurrency: attempt.chargeCurrency, chargeAmountMinor: attempt.chargeAmountMinor,
+  };
 }
 
 export async function approvedStripeDeduction(tx: Prisma.TransactionClient, claimId: string, bookingId: string) {
@@ -105,7 +108,7 @@ export async function approvedStripeDeduction(tx: Prisma.TransactionClient, clai
     refund.settlement.source !== 'stripe.test.refund.settle' || refund.settlement.reference !== refund.providerRefundId)) return null;
   return {
     reservationId: claim.reservationId, amountMinor: claim.deductionMinor,
-    capture: { ...capture, refundMinor: claim.refundMinor, refundPaymentIntentId: refund?.paymentIntentId },
+    capture: { ...capture, refundMinor: refund?.providerAmountMinor ?? claim.refundMinor, refundPaymentIntentId: refund?.paymentIntentId },
   };
 }
 
@@ -132,7 +135,7 @@ export async function approvedStripeArbitration(tx: Prisma.TransactionClient, ar
     if (source.refundMinor > 0 && (refund?.status !== 'succeeded' || refund.amountMinor !== source.refundMinor ||
       !refund.settlement?.postedAt || refund.settlement.source !== 'stripe.test.refund.settle' ||
       refund.settlement.reference !== refund.providerRefundId)) return null;
-    captures.push({ ...capture, refundMinor: source.refundMinor, refundPaymentIntentId: refund?.paymentIntentId });
+    captures.push({ ...capture, refundMinor: refund?.providerAmountMinor ?? source.refundMinor, refundPaymentIntentId: refund?.paymentIntentId });
   }
   return { decision, captures };
 }

@@ -32,6 +32,7 @@ export function scheduleBookingSmsReminders(db: PrismaClient) {
       )
     ORDER BY b.starts_at, b.id, u.id, offsets.hours
     LIMIT 250
+    FOR SHARE OF u, c SKIP LOCKED
     ON CONFLICT (booking_id, recipient_id, starts_at, offset_hours) DO NOTHING`;
 }
 

@@ -2,11 +2,12 @@ import { Body, Controller, Get, HttpCode, Param, Post, Query, Req } from '@nestj
 import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { z } from 'zod';
-import type { Prisma, RefundRequest } from '../../../generated/prisma/client.js';
+import type { PaymentOrder, Prisma, RefundRequest } from '../../../generated/prisma/client.js';
 import { databaseNow } from '../../../shared/database-clock.js';
 import { hasJournalSqlState, openAccount, postJournal } from '../../../shared/payments/journal.js';
 import { PublicError } from '../auth/errors.js';
 import type { AuthService } from '../auth/service.js';
+import { bookedCaptureInclude, hasBookedCapture } from '../payments/capture.js';
 import { parse, schema, uuid } from '../payments/orders.js';
 import { ProfileService } from '../profiles/service.js';
 import { lockBooking } from './lifecycle.js';
@@ -53,24 +54,15 @@ function unavailable(): never {
   throw new PublicError(409, 'REFUND_NOT_ELIGIBLE', 'The booking payments need reconciliation before a refund can be approved.');
 }
 
-const orderSelection = {
-  id: true, bookingId: true, amountMinor: true, currency: true, purpose: true, status: true,
-  payhereAttempt: { select: { events: { where: { statusCode: '2' }, select: { journalId: true } } } },
-  stripeAttempt: { select: { journalId: true } },
-} satisfies Prisma.PaymentOrderSelect;
-
-type RefundOrder = Prisma.PaymentOrderGetPayload<{ select: typeof orderSelection }>;
-
 async function capturedOrders(tx: Prisma.TransactionClient, bookingId: string) {
   const orders = await tx.paymentOrder.findMany({
-    where: { bookingId, status: { in: ['paid', 'review'] } }, select: orderSelection, orderBy: { id: 'asc' },
+    where: { bookingId, status: { in: ['paid', 'review'] } }, include: bookedCaptureInclude, orderBy: { id: 'asc' },
   });
-  if (!orders.length || orders.some(order => order.status !== 'paid' ||
-    !(order.payhereAttempt?.events[0]?.journalId || order.stripeAttempt?.journalId))) unavailable();
+  if (!orders.length || orders.some(order => !hasBookedCapture(order))) unavailable();
   return orders;
 }
 
-async function reserveRefund(tx: Prisma.TransactionClient, refund: RefundRequest, order: RefundOrder) {
+async function reserveRefund(tx: Prisma.TransactionClient, refund: RefundRequest, order: PaymentOrder) {
   const purpose = order.purpose === 'deposit' ? 'deposit' : 'service';
   const fund = { currency: order.currency, purpose } as const;
   const available = await openAccount(tx, { ...fund, scope: 'sandbox:booking:' + refund.bookingId, kind: 'available' });

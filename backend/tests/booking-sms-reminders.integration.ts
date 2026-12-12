@@ -133,6 +133,29 @@ test('booking SMS reminders honor current consent and share a durable SMS submis
     assert.equal((await deps.db.bookingSmsReminder.findFirstOrThrow({ where: { bookingId: optedOut.id } })).status, 'cancelled');
     assert.equal((await deps.db.bookingSmsReminder.findUniqueOrThrow({ where: { id: scheduled[1]!.id } })).status, 'cancelled');
 
+    await deps.db.smsContact.update({ where: { userId: customer.id }, data: { bookingConsent: true } });
+    const consentChanging = await booking(30);
+    let contactLocked!: () => void;
+    let continueChange!: () => void;
+    const locked = new Promise<void>(resolve => { contactLocked = resolve; });
+    const unlocked = new Promise<void>(resolve => { continueChange = resolve; });
+    const change = deps.db.$transaction(async tx => {
+      await tx.$queryRaw`SELECT user_id FROM sms_contacts WHERE user_id = ${customer.id}::uuid FOR UPDATE`;
+      contactLocked();
+      await unlocked;
+      await tx.smsContact.update({ where: { userId: customer.id }, data: { bookingConsent: false } });
+    });
+    try {
+      await Promise.race([locked, change]);
+      await scheduleBookingSmsReminders(deps.db);
+      assert.equal(await deps.db.bookingSmsReminder.count({ where: { bookingId: consentChanging.id } }), 0);
+    } finally {
+      continueChange();
+      await change;
+    }
+    await scheduleBookingSmsReminders(deps.db);
+    assert.equal(await deps.db.bookingSmsReminder.count({ where: { bookingId: consentChanging.id } }), 0);
+
     assert.equal((await fetch(base)).status, 401);
     const visible = await fetch(base, customer);
     const { items } = await visible.json();

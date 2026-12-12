@@ -33,7 +33,7 @@ const journal = { select: {
   paymentRecovery: { select: { orderId: true, attemptId: true, gateway: true, outcome: true } },
 } } as const;
 const relations = {
-  stripeAttempt: { select: { id: true, sessionId: true, expiresAt: true, journalId: true, journal } },
+  stripeAttempt: { select: { id: true, sessionId: true, expiresAt: true, chargeCurrency: true, chargeAmountMinor: true, journalId: true, journal } },
   payhereAttempt: { select: {
     id: true, events: { where: { statusCode: '2' }, select: { journalId: true, reportedPaymentId: true, source: true, journal } },
   } },
@@ -79,6 +79,8 @@ function sameProviderReference(before: Order, current: Order) {
     before.amountMinor === current.amountMinor && before.purpose === current.purpose &&
     before.stripeAttempt?.id === current.stripeAttempt?.id &&
     before.stripeAttempt?.sessionId === current.stripeAttempt?.sessionId &&
+    before.stripeAttempt?.chargeCurrency === current.stripeAttempt?.chargeCurrency &&
+    before.stripeAttempt?.chargeAmountMinor === current.stripeAttempt?.chargeAmountMinor &&
     before.stripeAttempt?.expiresAt.getTime() === current.stripeAttempt?.expiresAt.getTime() &&
     before.payhereAttempt?.id === current.payhereAttempt?.id;
 }
@@ -215,7 +217,7 @@ export function makePaymentReconciliationController(auth: AuthService) {
         let journalId: string | null = null;
         if (observed.status === 'captured') {
           journalId = await recordCapture(tx, current, provider, stripe?.sessionId ?? attemptId, 'review', observedAt,
-            config.BOOKING_DOCUMENT_ISSUER);
+            config.BOOKING_DOCUMENT_ISSUER, stripe ?? undefined);
           if (stripe) {
             await tx.stripeAttempt.update({ where: { id: attemptId }, data: { journalId, checkoutUrl: null } });
           } else {

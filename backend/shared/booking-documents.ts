@@ -5,6 +5,7 @@ import type { BookingDocument, BookingDocumentKind, Prisma } from '../generated/
 import type { MediaStore } from './media-store.js';
 import type { Resources } from './resources.js';
 import { bookingDocumentIssuer, type BookingDocumentIssuer } from './booking-document-issuer.js';
+import { stripeCurrencyOption } from './payments/stripe-currencies.js';
 
 const minor = z.number().int().nonnegative().max(2_147_483_647);
 const time = z.iso.datetime();
@@ -18,6 +19,7 @@ const receiptFields = {
   kind: z.literal('receipt'), issuedAt: time,
   purpose: z.enum(['advance', 'balance', 'deposit']), amountMinor: minor,
   gateway: z.enum(['PayHere', 'Stripe']), orderId: z.string().uuid(),
+  stripeAmount: stripeCurrencyOption.optional(),
 };
 const receipt = z.discriminatedUnion('version', [
   z.object({ ...receiptFields, version: z.literal(1), disposition: z.enum(['captured', 'review']), issuer: bookingDocumentIssuer.optional() }),
@@ -112,9 +114,15 @@ export function renderBookingDocument(record: Pick<BookingDocument, 'id' | 'kind
         ['Refundable deposit', amount(snapshot.depositMinor)], ['Starts (UTC)', snapshot.startsAt],
         ['Ends (UTC)', snapshot.endsAt], ['Agreement SHA-256', snapshot.agreementDigest]);
       break;
-    case 'receipt':
-      rows.push(['Payment', snapshot.purpose], [snapshot.version === 2 ? 'Refunded amount' : 'Captured amount', amount(snapshot.amountMinor)],
-        ['Gateway', snapshot.gateway], ['Payment order', snapshot.orderId]);
+    case 'receipt': {
+      const refunded = snapshot.version === 2;
+      const amountLabel = refunded ? 'Refunded amount' : 'Captured amount';
+      rows.push(['Payment', snapshot.purpose], [snapshot.stripeAmount ? 'Ledger amount' : amountLabel, amount(snapshot.amountMinor)]);
+      if (snapshot.stripeAmount) {
+        const { currency, amountMinor } = snapshot.stripeAmount;
+        rows.push([refunded ? 'Stripe refund amount' : 'Stripe charge amount', `${currency} ${(amountMinor / 100).toFixed(2)}`]);
+      }
+      rows.push(['Gateway', snapshot.gateway], ['Payment order', snapshot.orderId]);
       if (snapshot.version === 2) {
         if (snapshot.refundMethod === 'manual_bank') rows.push(['Refund method', 'Manual bank refund (sandbox)']);
         rows.push(['Refund context', refundContexts[snapshot.refundContext]], ['Refund execution', snapshot.refundExecutionId],
@@ -123,6 +131,7 @@ export function renderBookingDocument(record: Pick<BookingDocument, 'id' | 'kind
         rows.push(['Capture disposition', snapshot.disposition === 'review' ? 'Reconciliation required' : 'Captured in sandbox']);
       }
       break;
+    }
     case 'settlement':
       if (snapshot.damageClaimId) rows.push(['Damage claim', snapshot.damageClaimId]);
       if (snapshot.arbitrationId) rows.push(['Arbitration decision', snapshot.arbitrationId]);
