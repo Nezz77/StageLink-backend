@@ -8,6 +8,7 @@ import type { ArbitrationDecision, ArbitrationMode, Booking, Prisma } from '../.
 import { hasJournalSqlState, openAccount, postedBalance, postJournal } from '../../../shared/payments/journal.js';
 import { PublicError } from '../auth/errors.js';
 import type { AuthService } from '../auth/service.js';
+import { capturePostingSelect, matchesCapturePosting } from '../payments/capture.js';
 import { sandboxManualFeeState } from '../payments/manual-arbitration-fees.js';
 import { latestManualSandboxPayout, manualSandboxState, manualSandboxStatus } from '../payments/manual-sandbox-payouts.js';
 import { latestManualPayHereRefund, manualPayHereRefundState, manualPayHereRefundStatus } from '../payments/manual-payhere-refunds.js';
@@ -105,16 +106,21 @@ async function eligibleFunds(tx: Prisma.TransactionClient, bookingId: string) {
       where: { bookingId, purpose: { in: ['advance', 'balance'] }, status: { in: ['paid', 'review', 'pending'] } },
       orderBy: [{ purpose: 'asc' }, { id: 'asc' }],
       include: {
-        payhereAttempt: { select: { events: { where: { statusCode: '2' }, select: { journalId: true } } } },
-        stripeAttempt: { select: { journalId: true } },
+        payhereAttempt: { select: { id: true, events: { where: { statusCode: '2' }, select: { journal: { select: capturePostingSelect } } } } },
+        stripeAttempt: { select: { sessionId: true, journal: { select: capturePostingSelect } } },
       },
     }),
     tx.payoutOrder.findFirst({ where: { bookingId, damageClaimId: null, arbitrationId: null }, select: { id: true } }),
     tx.refundRequest.findUnique({ where: { bookingId }, select: { status: true } }),
   ]);
-  if (!account || payout || (refund && refund.status !== 'declined') || !orders.length || orders.some(order =>
-    order.status !== 'paid' || order.currency !== fund.currency ||
-    !(order.stripeAttempt?.journalId || order.payhereAttempt?.events[0]?.journalId))) return null;
+  if (!account || payout || (refund && refund.status !== 'declined') || !orders.length) return null;
+  for (const order of orders) {
+    const { stripeAttempt, payhereAttempt } = order;
+    if (order.status !== 'paid' || order.currency !== fund.currency || (stripeAttempt && payhereAttempt)) return null;
+    const matched = stripeAttempt ? matchesCapturePosting(order, 'stripe', stripeAttempt.sessionId, stripeAttempt.journal) :
+      payhereAttempt && matchesCapturePosting(order, 'payhere', payhereAttempt.id, payhereAttempt.events[0]?.journal);
+    if (!matched) return null;
+  }
   const total = orders.reduce((sum, order) => sum + order.amountMinor, 0);
   if (total > maxMinor || await postedBalance(tx, account.id) !== BigInt(total)) return null;
   return { accountId: account.id, total, orders };
