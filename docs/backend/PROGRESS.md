@@ -106,6 +106,14 @@ The PostgreSQL restore drill detected the database used by the running `d872fef`
 
 In a separate test, `d872fef` saved a fictional event brief and rental recommendation and generated a booking invoice and normalized verification PDFs. The retained `868c60c` rollback image passed API and worker readiness on the restored database and private object volume. It preserved the saved recommendation, request replay, access controls and five original PDF digests. Starting `d872fef` again on the same restored data passed readiness and the same checks. All test containers, volumes and archives were removed. Production storage and live settlement reconciliation remain open.
 
+### 12 December currency release backup and rollback
+
+The active Mac preview database for `2800182` passed the snapshot restore drill. The restored copy matched table contents, sequences, constraints, indexes, triggers and routines. The drill removed its scratch database and archive. The active API kept its database and continued to report schema `20261212120000_stripe_checkout_currencies` and build fingerprint `140c64f0bd188545d0dc07ebd8db020e8327fd891cae5910c4ac2b2ca9f298f5` over HTTPS.
+
+In a separate rehearsal, the retained pre-currency release issued a fictional booking invoice and two private verification PDFs, then saved a customer event brief and rental recommendation. A clean stack restored the database and object volume and applied the currency migration. The updated API and worker reached readiness. Five file digests, original sessions, private download permissions, and the saved recommendation matched the baseline. The prior API and worker returned HTTP 503 on the newer database schema. Restoring their original database snapshot returned both services to readiness and reproduced the same checks. The isolated services, volumes and archives were removed.
+
+The regular Mac HTTPS gateway returned HTTP 401 with private cache headers for signed-out administrator requests and HTTP 403 for a login from an untrusted origin. The protected Vercel preview still redirected an anonymous request to sign-in. This rehearsal covered Mac preview backup, restore and rollback. P18 still requires production settlement and release evidence. [Regional checkout build](https://github.com/Nezz77/StageLink-backend/pull/142).
+
 ### Hosted gateway security and outage rehearsal
 
 An isolated stack ran the exact `d872fef` backend image in production mode using the hosted Compose overlay and its pinned Caddy image. Caddy used an internal test certificate that the test client explicitly trusted. PostgreSQL, Redis, the API, the worker and Caddy had no host ports. The gateway reported the expected build fingerprint and schema. The production API documentation paths returned HTTP 404.
