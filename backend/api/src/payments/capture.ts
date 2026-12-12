@@ -35,6 +35,18 @@ export function matchesCapturePosting(
       (account.scope === bookingScope || (allowReviewAccount && account.scope === reviewScope)));
 }
 
+export const bookedCaptureInclude = {
+  payhereAttempt: { select: { id: true, events: { where: { statusCode: '2' }, select: { journal: { select: capturePostingSelect } } } } },
+  stripeAttempt: { select: { sessionId: true, journal: { select: capturePostingSelect } } },
+} satisfies Prisma.PaymentOrderInclude;
+
+export function hasBookedCapture(order: Prisma.PaymentOrderGetPayload<{ include: typeof bookedCaptureInclude }>) {
+  const { stripeAttempt, payhereAttempt } = order;
+  if (order.status !== 'paid' || order.currency !== 'LKR' || (stripeAttempt && payhereAttempt)) return false;
+  if (stripeAttempt) return matchesCapturePosting(order, 'stripe', stripeAttempt.sessionId, stripeAttempt.journal);
+  return payhereAttempt !== null && matchesCapturePosting(order, 'payhere', payhereAttempt.id, payhereAttempt.events[0]?.journal);
+}
+
 export async function lockPaymentOrder(tx: Prisma.TransactionClient, id: string) {
   await tx.$queryRaw`SELECT id FROM payment_orders WHERE id=${id}::uuid FOR UPDATE`;
 }
