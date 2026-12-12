@@ -2,6 +2,12 @@
 
 Updated 12 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 12 December financial reporting and release checks
+
+The combined build `5521c06a0cdca506b5bd8be3d8329d8b68115c47ceb4730275ddd272a5f4aebd` ran in an isolated Mac stack behind a private HTTPS gateway. A fictional arbitration began with a posted LKR 6,000 Stripe test capture and produced one reservation journal despite concurrent submissions. The journal moved LKR 5,875 to the customer reserve and LKR 125 to the fee reserve. Administrator and provider reports matched the journal on the relevant UTC days and across the full period. Each report showed zero settled refunds, payouts and fee revenue while the award awaited the gateway. A second provider saw neither the booking nor its financial activity. Anonymous and customer requests were rejected by the administrator route. The live report preserved booking counts and returned unavailable financial totals at both day and period level. All disposable services and the isolated network were removed. The rehearsal made no provider calls.
+
+A read-only audit of the running Mac preview found zero paid orders, posted journals, confirmed refunds, posted bank or manual settlements, and booking documents. Stripe test checkout is configured. PayHere checkout and retrieval are unconfigured. Live execution, manual bank payouts and production documents are disabled, and email still routes to Mailpit. The protected Vercel browser matched the Mac build and received HTTP 401 from administrator analytics without a StageLink session. On the SMS settings sign-in form, keyboard focus reached the back link, email, password and sign-in button in order. These checks verify preview isolation and sandbox reporting. Production reconciliation and full release sign-off remain open. [Protected preview readiness](https://stagelink-git-frontend-nezz77.vercel.app/api/v1/health/ready)
+
 ## 12 December combined backend release candidate
 
 The release branch combines the regional Stripe checkout, reservation capture validation, SMS queue safeguards and the 12 December verification records. The exact image built from the branch passed 119 unit tests and 55 PostgreSQL integration tests. Regenerating the API contracts produced no diff. Before the deployment, a restore of the active preview database matched table contents, sequences, constraints, indexes, triggers and routines.
@@ -44,7 +50,7 @@ The Mac ran the currency checkout build `2800182` against a disposable PostgreSQ
 
 The customer requested a refund and an independent administrator approved it through StageLink. Stripe confirmed exactly one successful SGD 23.36 refund against the original PaymentIntent. Repeating the execution returned the same refund. The administrator audit matched provider evidence, the original reserve, and the posted LKR settlement. The refund reserve returned to zero. Both the capture and refund receipts were downloadable as private PDFs by the customer. The other booking participant received HTTP 404 for those downloads.
 
-The temporary Stripe webhook, route, credentials, database and test storage were removed. The regular Mac preview passed readiness afterward. P11 still requires hosted audited recovery, PayHere payment and Connect checks. P12 still requires a PayHere sandbox refund and Stripe Connect transfer evidence for a supported LKR destination. [Stripe test mode](https://docs.stripe.com/testing).
+The temporary Stripe webhook, route, credentials, database and test storage were removed. The regular Mac preview passed readiness afterward. The follow-up rehearsal below verified hosted audited recovery. P11 still requires the PayHere payment and Connect checks. P12 still requires a PayHere sandbox refund and Stripe Connect transfer evidence for a supported LKR destination. [Stripe test mode](https://docs.stripe.com/testing).
 
 ## 12 December audited Stripe recovery and LKR eligibility
 
