@@ -2,6 +2,12 @@
 
 Updated 11 December 2026 against `main` and the pull requests below. The [completion backlog](StageLink-Completion-Backlog.md) tracks **118 of 127 backend checklist items complete (92.9%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 12 December Stripe regional checkout on the Mac
+
+The Mac API and worker passed readiness on schema `20261212120000_stripe_checkout_currencies` and API fingerprint `140c64f0bd188545d0dc07ebd8db020e8327fd891cae5910c4ac2b2ca9f298f5`. The database upgrade was rehearsed on a copy, and the preview retained the source database and prior images. The source and upgraded database had matching account, booking, payment order, Stripe attempt, Stripe event and booking document row counts at cutover. The isolated backend suite passed 118 unit tests, 55 integration tests, and a PostgreSQL restore comparison.
+
+A disposable customer used the HTTPS relay to retrieve LKR, SGD and USD choices and start an SGD Stripe test checkout. Stripe's retrieval API returned the exact saved amount in SGD. The order's booking amount remained LKR 6,000, and the quote endpoint returned the locked SGD choice on retry. Stripe expired the session unpaid, sent a signed notification, and StageLink recorded the event and moved the order to Cancelled. The disposable order, booking, accounts and related test records were removed. Stripe also accepted a separate USD test session, which was expired unpaid. P11 still requires a successful signed payment capture, audited hosted recovery, PayHere and Connect evidence. [Backend PR #142](https://github.com/Nezz77/StageLink-backend/pull/142) · [Frontend PR #61](https://github.com/Nezz77/StageLink/pull/61).
+
 ## 11 December stable Mac HTTPS relay
 
 The owner approved Tailscale Funnel for the Mac preview device. The relay returned API readiness over HTTPS with fingerprint `acc570924a65c24ebbc14b854f4a95e901c1800f059d75a69f6ff4e45469aa26`, matching the running Mac API. The root returned HTTP 404. An anonymous request to `/api/v1/admin/analytics` returned HTTP 401 and `Cache-Control: private, no-store`.
