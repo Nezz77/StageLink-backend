@@ -205,6 +205,9 @@ The relay override uses implicit TLS on port 465 by default. If the provider spe
 
 First run the [administrator communication check](README.md#communication-readiness) to verify TLS and authentication without sending a message. Then use the existing [SMTP smoke command](README.md#booking-reminders) for one controlled inbox and confirm receipt. Recreate the API and worker without the override to return to Mailpit.
 
+## Configure Text.lk on the preview
+
+Keep `SMS_VERIFICATION_ENABLED`, `BOOKING_SMS_REMINDERS` and `PROMOTIONAL_SMS_DELIVERY` off for a preview that only checks Text.lk credentials. When any of these flags is on in production, configure an approved sender. Production startup rejects the `TextLKDemo` sender with delivery enabled. The demo is available for development testing. [Text.lk demo and sender rules](https://text.lk/faq/)
 
 ## Verify the Mac-hosted preview
 
