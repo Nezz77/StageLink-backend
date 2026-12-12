@@ -8,6 +8,7 @@ const refundOrderInclude = {
   manualPayHereRefunds: { select: { id: true }, take: 1 },
   stripeAttempt: { select: {
     id: true, sessionId: true, expiresAt: true, journalId: true,
+    chargeCurrency: true, chargeAmountMinor: true,
     journal: { select: { source: true, reference: true, postedAt: true } },
   } },
   payhereAttempt: { select: { id: true, events: {

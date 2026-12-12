@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { PaymentOrderStatus } from '../../generated/prisma/client.js';
-import { stripeSession } from './stripe.js';
+import { matchesStripeSession, stripeSession } from './stripe.js';
 
 export const providerStatus = z.enum([
   'not_started', 'unavailable', 'not_found', 'pending', 'expired', 'captured',
@@ -36,7 +36,10 @@ export function assessPayment(
   }
 }
 
-type StripeExpectation = { id: string; sessionId: string | null; amountMinor: number; expiresAt: Date };
+type StripeExpectation = {
+  id: string; sessionId: string | null; amountMinor: number; expiresAt: Date;
+  chargeCurrency?: string; chargeAmountMinor?: number | null;
+};
 
 export async function observeStripe(secret: string | undefined, attempt: StripeExpectation, send = fetch): Promise<Observation> {
   if (!secret || !attempt.sessionId) return { status: 'unavailable' };
@@ -49,8 +52,7 @@ export async function observeStripe(secret: string | undefined, attempt: StripeE
     if (response.status === 404) return { status: 'not_found' };
     if (!response.ok) return { status: 'unavailable' };
     const { success, data } = stripeSession.safeParse(await response.json());
-    if (!success || data.id !== attempt.sessionId || data.client_reference_id !== attempt.id ||
-      data.amount_total !== attempt.amountMinor || data.expires_at !== Math.floor(attempt.expiresAt.getTime() / 1000)) {
+    if (!success || data.id !== attempt.sessionId || !matchesStripeSession(data, attempt)) {
       return { status: 'mismatch' };
     }
     if (data.status === 'complete' && data.payment_status === 'paid') {

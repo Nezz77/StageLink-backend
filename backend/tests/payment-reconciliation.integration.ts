@@ -6,15 +6,15 @@ import { createApp } from '../api/src/app.js';
 import { readConfig } from '../shared/config.js';
 import { resources } from '../shared/resources.js';
 
-const config = readConfig({
-  ...process.env, STRIPE_TEST_SECRET_KEY: 'sk_test_reconciliation', STRIPE_TEST_WEBHOOK_SECRET: 'whsec_reconciliation',
-  AUTH_RATE_PREFIX: 'payment-reconciliation-test-' + randomUUID(),
-});
-if (config.NODE_ENV !== 'test' || !new URL(config.DATABASE_URL).pathname.endsWith('_test')) {
+if (process.env.NODE_ENV !== 'test' || !new URL(process.env.DATABASE_URL ?? 'postgresql://localhost/').pathname.endsWith('_test')) {
   throw new Error('Payment reconciliation requires an isolated *_test database.');
 }
 
-test('administrator reconciliation matches saved signed Stripe captures to fresh sandbox evidence', async t => {
+for (const currency of ['LKR', 'SGD'] as const) test(`administrator reconciliation matches signed ${currency} captures and LKR accounting`, async t => {
+  const config = readConfig({
+    ...process.env, STRIPE_TEST_SECRET_KEY: 'sk_test_reconciliation', STRIPE_TEST_WEBHOOK_SECRET: 'whsec_reconciliation',
+    AUTH_RATE_PREFIX: 'payment-reconciliation-test-' + randomUUID(),
+  });
   const originalFetch = globalThis.fetch;
   let matches = true;
   let gatewayReads = 0;
@@ -24,11 +24,13 @@ test('administrator reconciliation matches saved signed Stripe captures to fresh
   let bookingId: string | undefined;
   let orderId: string | undefined;
   let stripePayload: object = {};
+  const sessionId = 'cs_test_reconciliation_' + randomUUID().replaceAll('-', '');
+  const expectedAmount = currency === 'LKR' ? 150_000 : 630;
   t.mock.method(globalThis, 'fetch', (input: string | URL | Request, init?: RequestInit) => {
-    if (typeof input === 'string' && input === 'https://api.stripe.com/v1/checkout/sessions/cs_test_reconciliation') {
+    if (typeof input === 'string' && input === 'https://api.stripe.com/v1/checkout/sessions/' + sessionId) {
       gatewayReads++;
       assert.equal(init?.method, 'GET');
-      return Promise.resolve(Response.json({ ...stripePayload, amount_total: matches ? 150000 : 100 }));
+      return Promise.resolve(Response.json({ ...stripePayload, amount_total: matches ? expectedAmount : 100 }));
     }
     if (typeof input === 'string' && input.startsWith('https://api.stripe.com/v1/')) {
       capabilitiesReads++;
@@ -107,11 +109,12 @@ test('administrator reconciliation matches saved signed Stripe captures to fresh
     await deps.db.paymentOrder.update({ where: { id: order.id }, data: { status: 'pending' } });
     const expiresAt = new Date(Math.floor(Date.now() / 1000 + 2100) * 1000);
     const attempt = await deps.db.stripeAttempt.create({ data: {
-      orderId, createdAt: new Date(), expiresAt, sessionId: 'cs_test_reconciliation', returnUrl: 'https://stage.test',
+      orderId, createdAt: new Date(), expiresAt, sessionId, returnUrl: 'https://stage.test',
+      ...(currency !== 'LKR' ? { chargeCurrency: currency, chargeAmountMinor: expectedAmount, currencyRateUpdatedAt: new Date() } : {}),
     } });
     stripePayload = {
       id: attempt.sessionId, client_reference_id: attempt.id, object: 'checkout.session', livemode: false,
-      mode: 'payment', currency: 'lkr', status: 'complete', payment_status: 'paid',
+      mode: 'payment', currency: currency.toLowerCase(), status: 'complete', payment_status: 'paid',
       expires_at: expiresAt.getTime() / 1000, url: null, customer_details: { email: 'private@example.test' },
     };
     const observed = await fetch(endpoint, admin);
@@ -130,10 +133,10 @@ test('administrator reconciliation matches saved signed Stripe captures to fresh
     assert.equal((await deps.db.stripeAttempt.findUniqueOrThrow({ where: { id: attempt.id } })).journalId, null);
     assert.equal(await deps.db.stripeEvent.count({ where: { attemptId: attempt.id } }), 0);
 
-    const signedNotice = (id: string, paymentStatus: 'paid' | 'unpaid', valid = true) => {
+    const signedNotice = (id: string, paymentStatus: 'paid' | 'unpaid', valid = true, amount = expectedAmount) => {
       const now = Math.floor(Date.now() / 1000);
       const body = JSON.stringify({ id, object: 'event', type: 'checkout.session.completed', created: now, livemode: false,
-        data: { object: { ...stripePayload, amount_total: order.amountMinor, payment_status: paymentStatus } } });
+        data: { object: { ...stripePayload, amount_total: amount, payment_status: paymentStatus } } });
       const signature = valid ? createHmac('sha256', config.STRIPE_TEST_WEBHOOK_SECRET!).update(now + '.' + body).digest('hex') : '0'.repeat(64);
       return fetch(new URL('/api/v1/payments/webhooks/stripe', base), {
         method: 'POST', body, headers: { 'Content-Type': 'application/json', 'Stripe-Signature': `t=${now},v1=${signature}` },
@@ -142,6 +145,7 @@ test('administrator reconciliation matches saved signed Stripe captures to fresh
     const unpaidEvent = 'evt_' + randomUUID().replaceAll('-', '');
     const paidEvent = 'evt_' + randomUUID().replaceAll('-', '');
     assert.equal((await signedNotice(paidEvent, 'paid', false)).status, 401);
+    assert.equal((await signedNotice(paidEvent, 'paid', true, expectedAmount + 1)).status, 409);
     assert.equal((await signedNotice(unpaidEvent, 'unpaid')).status, 200);
     assert.equal((await deps.db.stripeEvent.findUniqueOrThrow({ where: { id: unpaidEvent } })).captureJournalId, null);
     assert.equal((await signedNotice(paidEvent, 'paid')).status, 200);
@@ -155,6 +159,11 @@ test('administrator reconciliation matches saved signed Stripe captures to fresh
     const storedAttempt = await deps.db.stripeAttempt.findUniqueOrThrow({ where: { id: attempt.id } });
     assert.ok(storedEvent.captureJournalId);
     assert.equal(storedEvent.captureJournalId, storedAttempt.journalId);
+    const posting = await deps.db.journalTransaction.findUniqueOrThrow({
+      where: { id: storedEvent.captureJournalId }, include: { entries: true },
+    });
+    assert.equal(posting.currency, 'LKR');
+    assert.ok(posting.entries.some(entry => entry.amountMinor === BigInt(order.amountMinor)));
     assert.doesNotMatch(JSON.stringify(paid), new RegExp([paidEvent, storedEvent.captureJournalId, 'private@example.test'].join('|')));
 
     // Existing captures can lack an event-to-journal link and still retain their accounting history.

@@ -3877,6 +3877,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/payment-orders/{id}/stripe-currency-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["StripeController_getCurrencyOptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/payment-orders/{id}/sessions/stripe": {
         parameters: {
             query?: never;
@@ -23016,6 +23032,35 @@ export interface operations {
             };
         };
     };
+    StripeController_getCurrencyOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        options: {
+                            /** @enum {string} */
+                            currency: "LKR" | "SGD" | "USD";
+                            amountMinor: number;
+                        }[];
+                        /** Format: date-time */
+                        rateUpdatedAt: string | null;
+                    };
+                };
+            };
+        };
+    };
     StripeController_createSession: {
         parameters: {
             query?: never;
@@ -23027,7 +23072,11 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": Record<string, never>;
+                "application/json": {
+                    /** @enum {string} */
+                    currency: "LKR" | "SGD" | "USD";
+                    amountMinor: number;
+                } | Record<string, never>;
             };
         };
         responses: {

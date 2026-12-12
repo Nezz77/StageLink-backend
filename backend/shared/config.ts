@@ -66,6 +66,7 @@ const schema = z.object({
   AI_PREVIEW_DAILY_LIMIT: z.coerce.number().int().min(1).max(200).default(20),
   WORKER_HEALTH_PORT: z.coerce.number().int().min(1).max(65535).default(4001),
   STRIPE_TEST_PAYOUT_TRANSFERS: z.enum(['true', 'false']).default('false'),
+  STRIPE_TEST_FOREIGN_CURRENCIES: z.enum(['true', 'false']).default('false'),
   MANUAL_SANDBOX_PAYOUT_RECONCILIATION: z.enum(['true', 'false']).default('false'),
   STRIPE_TEST_REFUND_EXECUTION: z.enum(['true', 'false']).default('false'),
   STRIPE_TEST_SECRET_KEY: optionalSetting(z.string().regex(/^sk_test_[A-Za-z0-9_]{1,250}$/)),
@@ -97,6 +98,9 @@ const schema = z.object({
   }
   if (Boolean(config.STRIPE_TEST_SECRET_KEY) !== Boolean(config.STRIPE_TEST_WEBHOOK_SECRET)) {
     ctx.addIssue({ code: 'custom', path: ['STRIPE_TEST_SECRET_KEY'], message: 'Configure both Stripe test settings together.' });
+  }
+  if (config.STRIPE_TEST_FOREIGN_CURRENCIES === 'true' && !config.STRIPE_TEST_SECRET_KEY) {
+    ctx.addIssue({ code: 'custom', path: ['STRIPE_TEST_FOREIGN_CURRENCIES'], message: 'Configure Stripe test credentials for foreign-currency checkout.' });
   }
   if (Boolean(config.PAYHERE_SANDBOX_RETRIEVAL_APP_ID) !== Boolean(config.PAYHERE_SANDBOX_RETRIEVAL_APP_SECRET)) {
     ctx.addIssue({ code: 'custom', path: ['PAYHERE_SANDBOX_RETRIEVAL_APP_ID'], message: 'Configure both PayHere retrieval settings together.' });

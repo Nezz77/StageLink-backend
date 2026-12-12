@@ -68,3 +68,17 @@ test('Stripe refund settlement requires the exact provider ID, amount, currency,
   ]) assert.equal(await retrieve(patch), null);
   assert.deepEqual(await retrieve({}), refund);
 });
+
+test('a refund in the selected charge currency validates the frozen provider amount', async () => {
+  const chargeShare = { ...execution, providerCurrency: 'SGD', providerAmountMinor: 630 };
+  const confirmed = { ...refund, currency: 'sgd', amount: 630 };
+  assert.deepEqual(await processStripeRefund('sk_test_fixture', chargeShare, true, true, readClock, async (_url, init) => {
+    assert.equal((init?.body as URLSearchParams).get('amount'), '630');
+    return Response.json(confirmed);
+  }), confirmed);
+  const stored = { ...chargeShare, providerRefundId: confirmed.id };
+  assert.equal(await processStripeRefund('sk_test_fixture', stored, false, false, readClock,
+    async () => Response.json({ ...confirmed, currency: 'usd' })), null);
+  assert.equal(await processStripeRefund('sk_test_fixture', stored, false, false, readClock,
+    async () => Response.json({ ...confirmed, amount: execution.amountMinor })), null);
+});
