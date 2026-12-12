@@ -16,6 +16,14 @@ The customer requested a refund and an independent administrator approved it thr
 
 The temporary Stripe webhook, route, credentials, database and test storage were removed. The regular Mac preview passed readiness afterward. P11 still requires hosted audited recovery, PayHere payment and Connect checks. P12 still requires a PayHere sandbox refund and Stripe Connect transfer evidence for a supported LKR destination. [Stripe test mode](https://docs.stripe.com/testing).
 
+## 12 December audited Stripe recovery and LKR eligibility
+
+Stripe Checkout captured **LKR 6,000** in test mode on the Singapore account. The isolated callback route deliberately returned HTTP 503, so StageLink still showed the order as pending while Stripe's retrieval API showed the exact order, currency and amount as paid. A verified administrator recovered the payment over the Mac HTTPS relay. StageLink denied the same action to the customer and to the administrator without a CSRF token. The same request key returned the original recovery, and a different reason with the same key returned HTTP 409.
+
+The recovery history recorded the administrator, original order state, provider observation and LKR journal. StageLink held the recovered amount in its review balance and issued a receipt with review status. After the route was restored, Stripe resent the original signed event. StageLink recorded the event, retained the `audited_recovery` classification, and kept one capture journal. The original charge was refunded directly in Stripe test mode as fixture cleanup. The separate [StageLink refund check](#12-december-signed-stripe-test-capture-and-refund) covers the customer request, approval, refund settlement and receipt workflow.
+
+Stripe's Singapore country specification included LKR for card charges. The account returned no positive LKR available balance and no connected accounts. The Singapore specification did not list LKR as a bank settlement currency. Stripe's account API returned `charges_enabled: false`. The successful sandbox capture verifies test-mode presentment in LKR. Live charging and LKR bank settlement remain unverified. The temporary webhook endpoint, routes and isolated services were removed, and the regular Mac preview passed readiness. [Stripe currency support](https://docs.stripe.com/currencies) · [Stripe webhook delivery and retries](https://docs.stripe.com/webhooks).
+
 ## 11 December stable Mac HTTPS relay
 
 The owner approved Tailscale Funnel for the Mac preview device. The relay returned API readiness over HTTPS with fingerprint `acc570924a65c24ebbc14b854f4a95e901c1800f059d75a69f6ff4e45469aa26`, matching the running Mac API. The root returned HTTP 404. An anonymous request to `/api/v1/admin/analytics` returned HTTP 401 and `Cache-Control: private, no-store`.
