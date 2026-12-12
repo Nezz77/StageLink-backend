@@ -276,16 +276,36 @@ async function checkPayoutReconciliation(
       const disputeId = (await dispute.json()).id;
       const reviewPath = base + 'admin/disputes/' + disputeId;
       assert.equal((await fetch(reviewPath, { headers: provider.headers })).status, 403);
+      const decisionInput = {
+        mode: awardRefundMinor ? 'split' : 'provider', expectedHeldMinor: 100000 + awardRefundMinor, refundMinor: awardRefundMinor, destinationRevision: 1,
+        evidenceReviewed: true, reason: 'Reviewed the evidence and approved the allocation.',
+      };
+      const [advance, balance] = capturedOrders;
+      assert.ok(advance && balance);
+      const capture = await deps.db.stripeAttempt.findUniqueOrThrow({ where: { orderId: advance.id } });
+      // A shifted amount leaves the booking balance unchanged but no longer matches each capture.
+      await deps.db.$transaction([
+        deps.db.paymentOrder.update({ where: { id: advance.id }, data: { amountMinor: advance.amountMinor + 1 } }),
+        deps.db.paymentOrder.update({ where: { id: balance.id }, data: { amountMinor: balance.amountMinor - 1 } }),
+      ]);
+      assert.equal((await (await fetch(reviewPath, { headers: admin.headers })).json()).eligibleHeldMinor, null);
+      await deps.db.$transaction([
+        deps.db.paymentOrder.update({ where: { id: advance.id }, data: { amountMinor: advance.amountMinor } }),
+        deps.db.paymentOrder.update({ where: { id: balance.id }, data: { amountMinor: balance.amountMinor } }),
+      ]);
+      await deps.db.stripeAttempt.update({ where: { id: capture.id }, data: { sessionId: 'cs_test_' + randomUUID().replaceAll('-', '') } });
+      const wrongCapture = await post(reviewPath + '/decisions', decisionInput);
+      assert.equal(wrongCapture.status, 409);
+      assert.equal((await wrongCapture.json()).code, 'ARBITRATION_FUNDS_UNAVAILABLE');
+      assert.equal(await deps.db.arbitrationDecision.count({ where: { disputeId } }), 0);
+      await deps.db.stripeAttempt.update({ where: { id: capture.id }, data: { sessionId: capture.sessionId } });
+
       const review = await fetch(reviewPath, { headers: admin.headers });
       assert.equal(review.status, 200, await review.clone().text());
       const { eligibleHeldMinor, feeLimitMinor, destinationRevision } = await review.json();
       assert.deepEqual({ eligibleHeldMinor, feeLimitMinor, destinationRevision }, {
         eligibleHeldMinor: 100000 + awardRefundMinor, feeLimitMinor: 5000, destinationRevision: 1,
       });
-      const decisionInput = {
-        mode: awardRefundMinor ? 'split' : 'provider', expectedHeldMinor: 100000 + awardRefundMinor, refundMinor: awardRefundMinor, destinationRevision: 1,
-        evidenceReviewed: true, reason: 'Reviewed the evidence and approved the allocation.',
-      };
       const staleFee = await post(reviewPath + '/decisions', { ...decisionInput, expectedFeeMinor: 4999 });
       assert.equal(staleFee.status, 409);
       assert.equal((await staleFee.json()).code, 'ARBITRATION_ALLOCATION_CHANGED');
@@ -307,7 +327,6 @@ async function checkPayoutReconciliation(
       assert.equal((await post(awardPath + '/payout', { destinationRevision: 1 }, provider)).status, 403);
       if (awardRefundMinor) {
         assert.equal((await reserveAward()).status, 409);
-        const advance = capturedOrders.find(order => order.purpose === 'advance')!;
         assert.equal((await (await post(awardPath + '/items/' + advance.id + '/stripe-refund')).json()).state, 'succeeded');
       }
       const holdPath = base + 'admin/bookings/' + bookingId + '/holds';
@@ -409,6 +428,16 @@ async function checkPayoutReconciliation(
         method: 'POST', headers: admin.headers,
         body: JSON.stringify({ bookingId, destinationRevision: 1, expectedGrossMinor, expectedPlatformFeeMinor: 5000 }),
       });
+      const capture = await deps.db.stripeAttempt.findFirstOrThrow({ where: { order: { bookingId, purpose: 'advance' } } });
+      await deps.db.stripeAttempt.update({ where: { id: capture.id }, data: { sessionId: 'cs_test_' + randomUUID().replaceAll('-', '') } });
+      const invalidCapture = await (await fetch(preparation, admin)).json();
+      assert.equal(invalidCapture.blockedBy, 'payment_review');
+      assert.equal(invalidCapture.offer, null);
+      const refused = await reserve(100000);
+      assert.equal(refused.status, 409);
+      assert.equal((await refused.json()).code, 'PAYOUT_NOT_ELIGIBLE');
+      assert.equal(await deps.db.payoutOrder.count({ where: { bookingId } }), 0);
+      await deps.db.stripeAttempt.update({ where: { id: capture.id }, data: { sessionId: capture.sessionId } });
       assert.equal((await (await reserve(99999)).json()).code, 'PAYOUT_AMOUNTS_CHANGED');
       assert.equal(await deps.db.payoutOrder.count({ where: { bookingId } }), 0);
       const response = await reserve(100000);

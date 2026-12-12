@@ -211,7 +211,7 @@ After the completion report, the customer can open a balance payment order for t
 
 ## Cancellations and refund review
 
-The customer can cancel an unpaid upcoming booking using `POST /api/v1/bookings/:id/cancellations` or request a refund review for captured funds using `POST /api/v1/bookings/:id/refund-requests`. Both take a reason and use PostgreSQL time to check that the booking has yet to start. Administrators review pending requests at `GET /api/v1/admin/refund-requests` and submit a decision and reason to `POST /api/v1/admin/refund-requests/:id/decisions`. Approval reserves sandbox funds by payment and remains pending gateway execution. A gateway-confirmed refund is required to close a paid booking through this flow.
+The customer can cancel an unpaid upcoming booking using `POST /api/v1/bookings/:id/cancellations` or request a refund review for captured funds using `POST /api/v1/bookings/:id/refund-requests`. Both take a reason and use PostgreSQL time to check that the booking has yet to start. Administrators review pending requests at `GET /api/v1/admin/refund-requests` and submit a decision and reason to `POST /api/v1/admin/refund-requests/:id/decisions`. The request and approval check each payment against its posted capture for the same gateway reference, amount, currency and booking account. Approval reserves sandbox funds by payment and remains pending gateway execution. A gateway-confirmed refund is required to close a paid booking through this flow.
 
 ## Stripe test refund execution
 
@@ -257,7 +257,7 @@ Record the returned sandbox refund number and run without flags to observe the p
 
 Providers can read `GET /api/v1/me/earnings`. Administrators can read `GET /api/v1/admin/payments` and submit `{expectedRevision, held, reason}` to `POST /api/v1/admin/bookings/:id/holds`. Use hold revision `0` for a booking without a prior hold.
 
-Verified administrators can read `GET /api/v1/admin/bookings/:id/payout-preparation` for the current hold, reservation, or eligible sandbox amounts. The response includes the approved destination revision and any eligibility blocker. A request for a booking the administrator participates in is denied. The route checks the available sandbox balance and uses private, uncached responses.
+Verified administrators can read `GET /api/v1/admin/bookings/:id/payout-preparation` for the current hold, reservation, or eligible sandbox amounts. The response includes the approved destination revision and any eligibility blocker. A request for a booking the administrator participates in is denied. Both payout preparation and reservation check each service capture against its payment. An unmatched capture requires reconciliation. The preparation route also checks the available sandbox balance and uses private, uncached responses.
 
 `POST /api/v1/admin/payouts` takes `{bookingId, destinationRevision}` and reserves the sandbox service funds once. It requires administrator-verified completion, paid service orders and the current approved destination. Send `expectedGrossMinor` and `expectedPlatformFeeMinor` together to bind the reservation to the amounts reviewed in the UI. The server rechecks them under the booking lock and returns `PAYOUT_AMOUNTS_CHANGED` if either differs. `GET /api/v1/payouts/:id` is scoped to the provider and administrators. A reservation status of `review_required` signals a hold, destination change or payment review. `stripeTransferStatus` reports the status of a connected-account transfer separately from reservation eligibility.
 
@@ -373,7 +373,7 @@ The renter opens return inspection at `POST /api/v1/inspections/:id/return`. Boo
 
 ## Deposit claims
 
-The renter submits a proposal at `POST /api/v1/damage-claims` after the customer acknowledges the return. The customer responds at `POST /api/v1/damage-claims/:id/respond`. Administrators review the response and record a decision at `POST /api/v1/admin/damage-claims/:id/resolve`. Positive deductions require evidence and are capped at the collected deposit. The `reserved` state represents an internal sandbox allocation pending gateway execution.
+The renter submits a proposal at `POST /api/v1/damage-claims` after the customer acknowledges the return. The customer responds at `POST /api/v1/damage-claims/:id/respond`. Administrators review the response and record a decision at `POST /api/v1/admin/damage-claims/:id/resolve`. Positive deductions require evidence and are capped at the collected deposit. Proposal and resolution both require the collected deposit to match its posted capture for that booking. The `reserved` state represents an internal sandbox allocation pending gateway execution.
 
 For a resolved claim backed by a Stripe test deposit, an administrator can send `{destinationRevision}` to `POST /api/v1/admin/damage-claims/:id/payout`. StageLink requires verified renter identity, a current approved payout destination, clear payout controls, and a confirmed Stripe test refund for any customer share. The deduction gets its own payout and sandbox statement. The net equals the approved deduction and the platform fee is zero.
 
@@ -510,6 +510,8 @@ The check writes three synthetic messages to the fixture conversation. It opens 
 ## Booking disputes
 
 Booking participants can open a dispute at `POST /api/v1/bookings/:id/disputes` and attach private images uploaded with purpose `evidence`. Administrators review the case and eligible service balance under `/api/v1/admin/disputes`. A dismissal releases the dispute hold. A financial decision requires the reviewed balance and reserves the sandbox refund, fee and provider amounts atomically. `GET /api/v1/arbitrations/:id` reports execution as `awaiting_gateway`, `settled` or `review_required`, with the related `payoutId` when reserved.
+
+Review and decision require a posted capture for each service payment that matches the gateway reference, amount, currency and booking account. If a capture fails this check, the administrator must reconcile the payment before recording a decision.
 
 The arbitration read includes `refundItems` with the captured amount, approved refund amount and recorded `stripeRefundState` and `payHereRefundState` for each source payment. For a positive Stripe test allocation, a verified administrator with a recent sign-in sends `{}` to `POST /api/v1/admin/arbitrations/:id/items/:orderId/stripe-refund` with the standard origin and CSRF headers. Enable the existing `STRIPE_TEST_REFUND_EXECUTION` setting. The server submits the saved payment allocation and settles that amount from the customer reserve after Stripe confirms the exact refund.
 
