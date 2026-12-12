@@ -57,7 +57,12 @@ export async function createStripeCheckout(secret: string, attempt: StripeChecko
   });
   const response = await send('https://api.stripe.com/v1/checkout/sessions', {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8000), body,
-    headers: { Authorization: 'Bearer ' + secret, 'Idempotency-Key': 'stagelink-checkout-' + attempt.id },
+    headers: {
+      Authorization: 'Bearer ' + secret,
+      // Keep the Checkout request fields stable across account API upgrades and retries.
+      'Stripe-Version': '2025-09-30.clover',
+      'Idempotency-Key': 'stagelink-checkout-' + attempt.id,
+    },
   });
   if (!response.ok) throw new Error('Stripe Checkout request failed.');
   const session = stripeSession.parse(await response.json());
