@@ -11,6 +11,7 @@ type AiCapability = z.infer<typeof aiCapability>;
 const settings = z.object({
   STAGELINK_RELEASE_API_ORIGIN: serviceOrigin,
   STAGELINK_RELEASE_WORKER_ORIGIN: serviceOrigin,
+  STAGELINK_RELEASE_INGRESS_ORIGIN: serviceOrigin.refine(origin => origin.startsWith('https://')).optional(),
   STAGELINK_RELEASE_AI_ORIGIN: serviceOrigin.optional(),
   STAGELINK_RELEASE_AI_CAPABILITIES: z.string()
     .transform(raw => [...new Set(raw.split(',').map(value => value.trim()))])
@@ -36,26 +37,57 @@ export function releaseReadinessConfig(env: NodeJS.ProcessEnv) {
   return {
     apiOrigin: result.data.STAGELINK_RELEASE_API_ORIGIN,
     workerOrigin: result.data.STAGELINK_RELEASE_WORKER_ORIGIN,
+    ingressOrigin: result.data.STAGELINK_RELEASE_INGRESS_ORIGIN,
     aiOrigin: result.data.STAGELINK_RELEASE_AI_ORIGIN,
     requiredAiCapabilities: result.data.STAGELINK_RELEASE_AI_CAPABILITIES ?? [],
   };
 }
 
-type Service = 'api' | 'worker' | 'ai';
+type Service = 'api' | 'worker' | 'ai' | 'ingress';
 type Check = { service: Service } & (
   { passed: true; httpStatus: 200 } |
   { passed: false; reason: 'request_failed' | 'not_ready' | 'invalid_health_response' | 'schema_mismatch' | 'build_mismatch'; httpStatus?: number } |
   { passed: false; reason: 'missing_ai_capabilities'; httpStatus: 200; missingCapabilities: AiCapability[] }
 );
+type AccessCheck = { service: 'ingress-admin' } & (
+  { passed: true; httpStatus: 401 } |
+  { passed: false; reason: 'request_failed' | 'unexpected_admin_response' | 'unsafe_cache_policy'; httpStatus?: number }
+);
+
+function request(send: typeof fetch, origin: string, path: string) {
+  return send(new URL(path, origin), {
+    method: 'GET', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(8000),
+    headers: { Accept: 'application/json' },
+  });
+}
+
+async function checkIngressAccess(origin: string, send: typeof fetch): Promise<AccessCheck> {
+  const service = 'ingress-admin';
+  let response: Response;
+  try {
+    response = await request(send, origin, '/api/v1/admin/analytics');
+  } catch { return { service, passed: false, reason: 'request_failed' }; }
+  const httpStatus = response.status;
+  if (httpStatus !== 401) {
+    await response.body?.cancel().catch(() => undefined);
+    return { service, passed: false, reason: 'unexpected_admin_response', httpStatus };
+  }
+  const cache = (response.headers.get('Cache-Control') ?? '').toLowerCase().split(',').map(value => value.trim());
+  if (!cache.includes('private') || !cache.includes('no-store') || cache.includes('public')) {
+    await response.body?.cancel().catch(() => undefined);
+    return { service, passed: false, reason: 'unsafe_cache_policy', httpStatus };
+  }
+  const body: unknown = await response.json().catch(() => null);
+  const denied = z.object({ statusCode: z.literal(401), code: z.literal('UNAUTHORIZED') }).safeParse(body);
+  if (!denied.success) return { service, passed: false, reason: 'unexpected_admin_response', httpStatus };
+  return { service, passed: true, httpStatus };
+}
 
 export async function checkReleaseReadiness(config: ReturnType<typeof releaseReadinessConfig>, send = fetch) {
   async function check(service: Service, path: string, origin: string): Promise<Check> {
     let response: Response;
     try {
-      response = await send(new URL(path, origin), {
-        method: 'GET', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(8000),
-        headers: { Accept: 'application/json' },
-      });
+      response = await request(send, origin, path);
     } catch { return { service, passed: false, reason: 'request_failed' }; }
     if (response.status !== 200) {
       await response.body?.cancel().catch(() => undefined);
@@ -75,11 +107,14 @@ export async function checkReleaseReadiness(config: ReturnType<typeof releaseRea
       return { service, passed: true, httpStatus: 200 };
     } catch { return { service, passed: false, httpStatus: 200, reason: 'invalid_health_response' }; }
   }
-  const pending = [
+  const pending: Promise<Check | AccessCheck>[] = [
     check('api', '/api/v1/health/ready', config.apiOrigin),
     check('worker', '/health/ready', config.workerOrigin),
   ];
   if (config.aiOrigin) pending.push(check('ai', '/health/ready', config.aiOrigin));
+  if (config.ingressOrigin) {
+    pending.push(check('ingress', '/api/v1/health/ready', config.ingressOrigin), checkIngressAccess(config.ingressOrigin, send));
+  }
   const checks = await Promise.all(pending);
   return { passed: checks.every(row => row.passed), expectedSchemaVersion: MIGRATION, expectedBuildFingerprint: BUILD_FINGERPRINT, checks };
 }
