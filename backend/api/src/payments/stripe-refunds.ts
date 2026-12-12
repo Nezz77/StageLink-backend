@@ -6,6 +6,8 @@ import { z } from 'zod';
 import type { StripeRefundExecution } from '../../../generated/prisma/client.js';
 import { databaseNow } from '../../../shared/database-clock.js';
 import { observeStripe } from '../../../shared/payments/reconciliation.js';
+import { stripeCharge } from '../../../shared/payments/stripe.js';
+import { stripeRefundShare } from '../../../shared/payments/stripe-currencies.js';
 import { processStripeRefund } from '../../../shared/payments/stripe-refunds.js';
 import { PublicError } from '../auth/errors.js';
 import type { AuthService } from '../auth/service.js';
@@ -113,12 +115,24 @@ export function makeStripeRefundExecutionController(auth: AuthService) {
       if (!prior && !allowSubmit) throw notEligible();
       const now = await databaseNow(tx);
       const lease = { leaseId: randomUUID(), leaseUntil: new Date(now.getTime() + 30_000), updatedAt: now };
+      const charge = stripeCharge({ amountMinor: current.order.amountMinor, ...current.order.stripeAttempt });
+      let providerAmountMinor: number | null = null;
+      if (!prior && charge.currency !== 'LKR') {
+        // Allocate the charge currency cumulatively under the order lock so rounding cannot over-refund the charge.
+        const attempts = await tx.stripeRefundExecution.groupBy({
+          by: ['status'], where: { orderId, status: { not: 'failed' } }, _sum: { amountMinor: true },
+        });
+        if (attempts.some(execution => execution.status !== 'succeeded')) throw notEligible();
+        const refundedMinor = attempts[0]?._sum.amountMinor ?? 0;
+        providerAmountMinor = stripeRefundShare(current.order.amountMinor, charge.amountMinor, refundedMinor, current.amountMinor);
+        if (!providerAmountMinor) throw notEligible();
+      }
       const row = prior
         ? await tx.stripeRefundExecution.update({ where: { id: prior.id }, data: lease })
         : await tx.stripeRefundExecution.create({ data: {
           requestId: current.requestId, damageClaimId: current.damageClaimId, arbitrationId: current.arbitrationId, orderId,
           actorId: currentAdmin.user.id, paymentIntentId: intentId!,
-          amountMinor: current.amountMinor, createdAt: now, ...lease,
+          amountMinor: current.amountMinor, providerCurrency: charge.currency, providerAmountMinor, createdAt: now, ...lease,
         } });
       return { row, leaseId: lease.leaseId, reserved, allowSubmit, firstAttempt: !prior };
     });

@@ -966,6 +966,9 @@ model PayHereEvent {
 model StripeAttempt {
   id String @id @default(uuid()) @db.Uuid
   orderId String @unique @map("order_id") @db.Uuid
+  chargeCurrency String @default("LKR") @map("charge_currency") @db.VarChar(3)
+  chargeAmountMinor Int? @map("charge_amount_minor")
+  currencyRateUpdatedAt DateTime? @map("currency_rate_updated_at") @db.Timestamptz(3)
   sessionId String? @unique @map("session_id") @db.VarChar(150)
   checkoutUrl String? @map("checkout_url") @db.VarChar(2048)
   returnUrl String @map("return_url") @db.VarChar(2048)
@@ -1093,6 +1096,8 @@ model StripeRefundExecution {
   paymentIntentId String @map("payment_intent_id") @db.VarChar(150)
   providerRefundId String? @unique @map("provider_refund_id") @db.VarChar(150)
   amountMinor Int @map("amount_minor")
+  providerCurrency String @default("LKR") @map("provider_currency") @db.VarChar(3)
+  providerAmountMinor Int? @map("provider_amount_minor")
   status StripeRefundState @default(uncertain)
   leaseId String? @map("lease_id") @db.Uuid
   leaseUntil DateTime? @map("lease_until") @db.Timestamptz(3)
@@ -1106,6 +1111,7 @@ model StripeRefundExecution {
   settlement JournalTransaction? @relation(fields: [settlementId], references: [id], onDelete: Restrict)
   @@unique([requestId, orderId])
   @@unique([arbitrationId, orderId])
+  @@index([orderId, status])
   @@map("stripe_refund_executions")
 }
 

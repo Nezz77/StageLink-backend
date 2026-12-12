@@ -1,19 +1,24 @@
-import { Body, Controller, HttpCode, Param, Post, Req, type RawBodyRequest } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Req, type RawBodyRequest } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOkResponse, ApiParam, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { z } from 'zod';
 import type { Config } from '../../../shared/config.js';
 import { databaseNow } from '../../../shared/database-clock.js';
-import { createStripeCheckout, stripeEvent, stripeSession, stripeSessionReference, validStripeSignature } from '../../../shared/payments/stripe.js';
+import {
+  createStripeCheckout, matchesStripeSession, stripeCharge, stripeEvent, stripeSession, stripeSessionReference, validStripeSignature,
+} from '../../../shared/payments/stripe.js';
+import { makeStripeCurrencyRates, stripeCurrencyOption, stripeCurrencyOptions } from '../../../shared/payments/stripe-currencies.js';
 import { checkoutExpiry, lockBooking, paidAdvance, paymentBlocked } from '../bookings/lifecycle.js';
 import { PublicError } from '../auth/errors.js';
 import type { AuthService } from '../auth/service.js';
+import { ProfileService } from '../profiles/service.js';
 import { lockPaymentOrder, recordCapture, updatePaymentStatus } from './capture.js';
 import { stripeCheckoutDeadline, stripeCheckoutLifetimeMs } from './checkout-timing.js';
 import { parse, paymentAccess, readOrder, schema, uuid } from './orders.js';
 import { reconcileStripeTransferEvent } from './stripe-transfer-events.js';
 
-const empty = z.object({}).strict();
+const checkoutRequest = z.union([stripeCurrencyOption.strict(), z.object({}).strict()]);
+const currencyOptions = z.object({ options: z.array(stripeCurrencyOption), rateUpdatedAt: z.iso.datetime().nullable() });
 const checkout = z.object({ url: z.url(), expiresAt: z.iso.datetime() });
 const acknowledged = z.object({ received: z.literal(true) });
 const eventTypes = new Set([
@@ -31,23 +36,74 @@ function checkoutUnavailable(): never {
   throw new PublicError(409, 'CHECKOUT_NOT_ELIGIBLE', 'This order is unavailable for Stripe checkout.');
 }
 
+function currencyQuoteChanged(): never {
+  throw new PublicError(409, 'STRIPE_CURRENCY_QUOTE_CHANGED', 'Refresh the checkout currencies and confirm the updated amount.');
+}
+
 export function makeStripeController(auth: AuthService) {
   const db = auth.deps.db;
   const access = paymentAccess(auth);
+  const profiles = new ProfileService(auth);
+  const loadRates = makeStripeCurrencyRates();
+  const foreignEnabled = auth.config.STRIPE_TEST_FOREIGN_CURRENCIES === 'true';
+
+  async function currencyOrder(req: Request, id: string) {
+    const actor = await access.identity(req);
+    profiles.verified(actor);
+    if (!actor.user.roles.includes('customer')) throw new PublicError(403, 'ROLE_FORBIDDEN', 'A customer membership is required.');
+    settings(auth.config);
+    const order = await db.paymentOrder.findFirst({
+      where: { id, booking: { customerId: actor.user.id } },
+      include: {
+        booking: { select: { id: true, agreedAt: true, startsAt: true } },
+        stripeAttempt: true, payhereAttempt: { select: { id: true } },
+      },
+    });
+    if (!order) throw new PublicError(404, 'PAYMENT_ORDER_NOT_FOUND', 'This payment order is unavailable.');
+    return order;
+  }
 
   @ApiTags('Stripe test checkout')
   @Controller()
   class StripeController {
+    @Get('payment-orders/:id/stripe-currency-options')
+    @Header('Cache-Control', 'private, no-store')
+    @ApiBearerAuth()
+    @ApiParam({ name: 'id', format: 'uuid' })
+    @ApiOkResponse({ schema: schema(currencyOptions) })
+    async getCurrencyOptions(@Req() req: Request, @Param('id') id: string) {
+      const order = await currencyOrder(req, parse(uuid, id));
+      if (order.payhereAttempt || !['open', 'pending'].includes(order.status)) checkoutUnavailable();
+      const now = await databaseNow(db);
+      const deadline = await checkoutExpiry(db, order.booking, order.purpose, now, stripeCheckoutLifetimeMs);
+      if (!deadline) checkoutUnavailable();
+      if (order.stripeAttempt) {
+        if (order.stripeAttempt.expiresAt <= now) checkoutUnavailable();
+        return {
+          options: [stripeCharge({ amountMinor: order.amountMinor, ...order.stripeAttempt })],
+          rateUpdatedAt: order.stripeAttempt.currencyRateUpdatedAt?.toISOString() ?? null,
+        };
+      }
+      if (!stripeCheckoutDeadline(deadline, now)) checkoutUnavailable();
+      return stripeCurrencyOptions(order.amountMinor, foreignEnabled ? await loadRates() : null);
+    }
+
     @Post('payment-orders/:id/sessions/stripe')
     @HttpCode(200)
     @ApiBearerAuth()
     @ApiParam({ name: 'id', format: 'uuid' })
-    @ApiBody({ schema: schema(empty) })
+    @ApiBody({ schema: schema(checkoutRequest) })
     @ApiOkResponse({ schema: schema(checkout) })
     async createSession(@Req() req: Request, @Param('id') id: string, @Body() body: unknown) {
       const orderId = parse(uuid, id);
-      parse(empty, body);
+      const input = parse(checkoutRequest, body);
+      const selection = 'currency' in input ? input : null;
       const config = settings(auth.config);
+      let rates: Awaited<ReturnType<typeof loadRates>> = null;
+      if (selection && selection.currency !== 'LKR') {
+        const order = await currencyOrder(req, orderId);
+        if (!order.stripeAttempt && foreignEnabled && !order.payhereAttempt && order.status === 'open') rates = await loadRates();
+      }
       const { attempt, amountMinor, bookingId } = await access.write(req, async (tx, actor) => {
         const { booking } = await readOrder(tx, orderId, actor.user.id);
         if (booking.customerId !== actor.user.id) {
@@ -67,15 +123,25 @@ export function makeStripeController(auth: AuthService) {
         if (!deadline || !['open', 'pending'].includes(order.status)) checkoutUnavailable();
         if (order.stripeAttempt) {
           if (order.stripeAttempt.expiresAt <= now) checkoutUnavailable();
+          const charge = stripeCharge({ amountMinor: order.amountMinor, ...order.stripeAttempt });
+          if (selection && (selection.currency !== charge.currency || selection.amountMinor !== charge.amountMinor)) currencyQuoteChanged();
           return { attempt: order.stripeAttempt, amountMinor: order.amountMinor, bookingId: booking.id };
         }
 
         const expiresAt = stripeCheckoutDeadline(deadline, now);
         if (!expiresAt) checkoutUnavailable();
+        const quote = stripeCurrencyOptions(order.amountMinor, rates);
+        const charge = quote.options.find(option => option.currency === (selection?.currency ?? 'LKR'));
+        if (!charge || (selection && charge.amountMinor !== selection.amountMinor)) currencyQuoteChanged();
         const redirect = new URL(auth.config.WEB_ORIGIN);
         redirect.searchParams.set('paymentOrder', orderId);
         const attempt = await tx.stripeAttempt.create({
-          data: { orderId, createdAt: now, expiresAt, returnUrl: redirect.href },
+          data: {
+            orderId, createdAt: now, expiresAt, returnUrl: redirect.href,
+            ...(charge.currency !== 'LKR' && rates ? {
+              chargeCurrency: charge.currency, chargeAmountMinor: charge.amountMinor, currencyRateUpdatedAt: rates.updatedAt,
+            } : {}),
+          },
         });
         await tx.paymentOrder.update({ where: { id: orderId }, data: { status: 'pending' } });
         return { attempt, amountMinor: order.amountMinor, bookingId: booking.id };
@@ -141,8 +207,7 @@ export function makeStripeController(auth: AuthService) {
         const current = await tx.stripeAttempt.findUniqueOrThrow({ where: { id: attempt.id }, include: { order: true } });
         const { order } = current;
         if ((current.sessionId && current.sessionId !== session.id) ||
-          order.amountMinor !== session.amount_total || order.currency !== 'LKR' ||
-          Math.floor(current.expiresAt.getTime() / 1000) !== session.expires_at) {
+          order.currency !== 'LKR' || !matchesStripeSession(session, { amountMinor: order.amountMinor, ...current })) {
           throw new PublicError(409, 'STRIPE_SESSION_MISMATCH', 'The provider session differs from this payment order.');
         }
         const seen = await tx.stripeEvent.createMany({

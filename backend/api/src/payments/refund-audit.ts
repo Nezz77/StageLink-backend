@@ -64,7 +64,8 @@ async function localEvidence(tx: Prisma.TransactionClient, gateway: Gateway, exe
     source,
     checks: { approvedRefund, originalReservation: reserveAccount !== null, settlementPosted },
     stripe: stripe && { id: stripe.id, providerRefundId: stripe.providerRefundId, paymentIntentId: stripe.paymentIntentId,
-      amountMinor: stripe.amountMinor, createdAt: stripe.createdAt, leaseUntil: stripe.leaseUntil },
+      amountMinor: stripe.amountMinor, providerCurrency: stripe.providerCurrency, providerAmountMinor: stripe.providerAmountMinor,
+      createdAt: stripe.createdAt, leaseUntil: stripe.leaseUntil },
     payhere: payHereCapture && { id: payHereCapture.attemptId, paymentId: payHereCapture.paymentId, amountMinor: payHereCapture.order.amountMinor },
   };
 }
