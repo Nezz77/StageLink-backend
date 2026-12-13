@@ -2,6 +2,12 @@
 
 Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 13 December manual payout ledger audit
+
+The administrator can audit a specific manual sandbox payout revision. The read-only check matches the original reserve, independent review, settlement debits and credits, and the private statement snapshot. For a reversal it verifies that the same accounts and amounts were offset and that a separate statement references the original journal.
+
+The isolated Mac candidate passed 132 unit tests and twelve focused payout and refund integration tests. Pending reviews, unrelated actors and a statement with a mismatched amount failed their checks. Production banking still requires an authorized payout route and independent bank evidence. [Manual payout audit](README.md#verify-payout-statements-on-staging).
+
 ## 13 December email delivery evidence matching
 
 The communications verifier can match the original inbox Message-IDs for a booking reminder and a one-recipient campaign to their accepted administrator records. The isolated test used the real SMTP worker functions, a private Mailpit inbox and the administrator APIs. Both messages matched, and substituted Message-IDs were rejected. The verifier returns check results without exposing inbox headers or credentials.

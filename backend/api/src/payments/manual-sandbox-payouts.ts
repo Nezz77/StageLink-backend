@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import type { ManualSandboxPayout, ManualSandboxPayoutReversal, PayoutOrder, Prisma } from '../../../generated/prisma/client.js';
+import type { Booking, ManualSandboxPayout, ManualSandboxPayoutReversal, PayoutOrder, Prisma } from '../../../generated/prisma/client.js';
+import { documentSnapshot } from '../../../shared/booking-documents.js';
 import { databaseNow } from '../../../shared/database-clock.js';
 import { openAccount, postedBalance, postJournal } from '../../../shared/payments/journal.js';
 import { PublicError } from '../auth/errors.js';
@@ -36,11 +37,23 @@ export const manualSandboxView = z.object({
   reviewedBy: uuid.nullable(), reviewReason: z.string().nullable(), reviewedAt: z.iso.datetime().nullable(),
   journalId: uuid.nullable(), reversal: reversalView.nullable(),
 });
+export const manualSandboxAudit = z.object({
+  payoutId: uuid, bookingId: uuid, settlementId: uuid, journalId: uuid.nullable(), amountMinor: positive,
+  environment: z.literal('sandbox'), currency: z.literal('LKR'), state: manualSandboxStatus, passed: z.boolean(),
+  checks: z.object({
+    originalReservation: z.boolean(), independentReview: z.boolean(), settlementPosted: z.boolean(),
+    settlementStatement: z.boolean(), reversalPosted: z.boolean().nullable(), reversalStatement: z.boolean().nullable(),
+  }),
+});
 export const manualEvidenceInclude = { reversal: true } satisfies Prisma.ManualSandboxPayoutInclude;
 export const latestManualSandboxPayout = {
   orderBy: { revision: 'desc' }, take: 1,
 } satisfies Prisma.PayoutOrder$manualSandboxPayoutsArgs;
 type ManualEvidence = ManualSandboxPayout & { reversal: ManualSandboxPayoutReversal | null };
+const journalInclude = {
+  entries: { include: { account: { select: { scope: true, kind: true } } } },
+} satisfies Prisma.JournalTransactionInclude;
+type Posting = Prisma.JournalTransactionGetPayload<{ include: typeof journalInclude }>;
 
 export function manualSandboxState(
   row: Pick<ManualSandboxPayout, 'journalId' | 'reviewedAt'> & { reversal: { id: string } | null },
@@ -134,6 +147,69 @@ export function matchesManualReversal(
   return reversal.requestKey === input.requestKey.toLowerCase() && reversal.actorId === actorId && reversal.reason === input.reason;
 }
 
+function matchesSettlement(
+  payout: PayoutOrder, record: ManualEvidence, original: Posting | null, reserve: string | null,
+): original is Posting {
+  const fund = payoutFund(payout);
+  const debit = original?.entries.find(entry => entry.accountId === reserve);
+  const net = original?.entries.find(entry => entry.account.scope === clearingScope && entry.account.kind === 'clearing');
+  const fee = original?.entries.find(entry => entry.account.scope === feeScope && entry.account.kind === 'available');
+  const feeMinor = BigInt(payout.platformFeeMinor);
+  return Boolean(reserve && original?.postedAt && original.source === settlementSource && original.reference === record.id &&
+    original.currency === fund.currency && original.purpose === fund.purpose && record.amountMinor === payout.netMinor &&
+    debit?.amountMinor === -BigInt(payout.grossMinor) && net?.amountMinor === BigInt(payout.netMinor) &&
+    fee?.amountMinor === (feeMinor > 0n ? feeMinor : undefined) && original.entries.length === (feeMinor > 0n ? 3 : 2));
+}
+
+export async function auditManualSandboxPayout(
+  tx: Prisma.TransactionClient, payout: PayoutOrder, record: ManualEvidence,
+  booking: Pick<Booking, 'providerId' | 'customerId'>,
+) {
+  const getPosting = (id: string) => tx.journalTransaction.findUnique({ where: { id }, include: journalInclude });
+  const [reserve, original, compensating] = await Promise.all([
+    payoutReservationAccount(tx, payout), record.journalId ? getPosting(record.journalId) : null,
+    record.reversal ? getPosting(record.reversal.journalId) : null,
+  ]);
+  const participants = [booking.customerId, booking.providerId];
+  const independentReview = record.reviewedBy !== null && record.reviewedAt !== null &&
+    record.reviewedBy !== record.recordedBy && !participants.includes(record.reviewedBy) && !participants.includes(record.recordedBy);
+  const settlementPosted = matchesSettlement(payout, record, original, reserve);
+  const reversal = record.reversal;
+  const reversalPosted = reversal ? Boolean(settlementPosted && original && compensating?.postedAt &&
+    reversal.actorId !== record.reviewedBy && !participants.includes(reversal.actorId) &&
+    compensating.source === reversalSource && compensating.reference === reversal.id &&
+    compensating.currency === original.currency && compensating.purpose === original.purpose &&
+    compensating.entries.length === original.entries.length && original.entries.every(entry =>
+      compensating.entries.some(offset => offset.accountId === entry.accountId && offset.amountMinor === -entry.amountMinor))) : null;
+
+  async function hasStatement(posting: Posting, state: 'settled' | 'reversed') {
+    const document = await tx.bookingDocument.findUnique({
+      where: { bookingId_kind_sourceId: { bookingId: payout.bookingId, kind: 'settlement', sourceId: posting.id } },
+      select: { snapshot: true },
+    });
+    const snapshot = documentSnapshot.safeParse(document?.snapshot);
+    if (!snapshot.success || snapshot.data.kind !== 'settlement' || snapshot.data.version !== 3) return false;
+    const { manualSettlement, ...details } = snapshot.data;
+    return details.issuedAt === posting.postedAt?.toISOString() && details.grossMinor === payout.grossMinor &&
+      details.platformFeeMinor === payout.platformFeeMinor && details.netMinor === payout.netMinor &&
+      details.destinationRevision === record.destinationRevision && details.damageClaimId === (payout.damageClaimId ?? undefined) &&
+      details.arbitrationId === (payout.arbitrationId ?? undefined) && manualSettlement.state === state &&
+      manualSettlement.settlementId === record.id && manualSettlement.revision === record.revision && manualSettlement.journalId === posting.id &&
+      (manualSettlement.state === 'settled' || manualSettlement.originalJournalId === record.journalId);
+  }
+
+  const [settlementStatement, reversalStatement] = await Promise.all([
+    original ? hasStatement(original, 'settled') : false,
+    reversal ? (compensating ? hasStatement(compensating, 'reversed') : false) : null,
+  ]);
+  const checks = { originalReservation: reserve !== null, independentReview, settlementPosted, settlementStatement, reversalPosted, reversalStatement };
+  return {
+    payoutId: payout.id, bookingId: payout.bookingId, settlementId: record.id, journalId: record.journalId,
+    amountMinor: record.amountMinor, environment: 'sandbox' as const, currency: 'LKR' as const,
+    state: manualSandboxState(record), passed: Object.values(checks).every(check => check !== false), checks,
+  };
+}
+
 export async function reverseManualSandboxPayout(
   tx: Prisma.TransactionClient, payout: PayoutOrder, record: ManualEvidence, actorId: string,
   input: z.infer<typeof manualSandboxReversal>,
@@ -157,19 +233,11 @@ export async function reverseManualSandboxPayout(
   const [original, reserve] = await Promise.all([
     tx.journalTransaction.findUnique({
       where: { id: record.journalId },
-      include: { entries: { include: { account: { select: { scope: true, kind: true } } } } },
+      include: journalInclude,
     }),
     payoutReservationAccount(tx, payout),
   ]);
-  const debit = original?.entries.find(entry => entry.accountId === reserve);
-  const net = original?.entries.find(entry => entry.account.scope === clearingScope && entry.account.kind === 'clearing');
-  const fee = original?.entries.find(entry => entry.account.scope === feeScope && entry.account.kind === 'available');
-  const feeMinor = BigInt(payout.platformFeeMinor);
-  if (!original?.postedAt || original.source !== settlementSource || original.reference !== record.id ||
-    original.currency !== fund.currency || original.purpose !== fund.purpose || record.amountMinor !== payout.netMinor ||
-    !reserve || debit?.amountMinor !== -BigInt(payout.grossMinor) || net?.amountMinor !== BigInt(payout.netMinor) ||
-    fee?.amountMinor !== (feeMinor > 0n ? feeMinor : undefined) || original.entries.length !== (feeMinor > 0n ? 3 : 2) ||
-    await postedBalance(tx, reserve) !== 0n) {
+  if (!reserve || !matchesSettlement(payout, record, original, reserve) || await postedBalance(tx, reserve) !== 0n) {
     throw new PublicError(409, 'MANUAL_PAYOUT_REVERSAL_NOT_ELIGIBLE', 'Review the original settlement journal and reserve before reversing.');
   }
 
