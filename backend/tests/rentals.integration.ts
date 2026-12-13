@@ -569,12 +569,42 @@ test('renter owns revisions and public browse only shows approved published equi
     assert.deepEqual(rendered.snapshot, invoice.snapshot);
     assert.ok(rendered.renderId);
     assert.ok(renderedDocuments.includes(documentKey(rendered.id, rendered.renderId)));
-    const pdf = await fetch(base + '/api/v1/' + documentPath + '/download', {
-      headers: { Authorization: 'Bearer ' + winnerCustomer.accessToken },
+    const downloadInvoice = (login: Login) => fetch(base + '/api/v1/' + documentPath + '/download', {
+      headers: { Authorization: 'Bearer ' + login.accessToken },
     });
+    const pdf = await downloadInvoice(winnerCustomer);
     assert.equal(pdf.status, 200);
     assert.match(pdf.headers.get('Content-Type') ?? '', /^application\/pdf\b/);
-    assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString(), '%PDF-');
+    const pdfBytes = Buffer.from(await pdf.arrayBuffer());
+    assert.equal(pdfBytes.subarray(0, 5).toString(), '%PDF-');
+    assert.deepEqual((await call(documentsPath, undefined, admin)).data.items, [
+      { ...invoice, status: 'ready' },
+    ]);
+    assert.equal((await call(documentPath, undefined, admin)).data.id, invoice.id);
+    const adminPdf = await downloadInvoice(admin);
+    assert.equal(adminPdf.status, 200);
+    assert.equal(adminPdf.headers.get('Cache-Control'), 'private, no-store');
+    assert.deepEqual(Buffer.from(await adminPdf.arrayBuffer()), pdfBytes);
+
+    const adminUser = await deps.db.authUser.findUniqueOrThrow({ where: { id: admin.user.id } });
+    await deps.db.authUser.update({ where: { id: admin.user.id }, data: { emailVerifiedAt: null } });
+    try {
+      for (const endpoint of [documentsPath, documentPath]) {
+        const result = await call(endpoint, undefined, admin);
+        assert.equal(result.status, 403);
+        assert.equal(result.data.code, 'EMAIL_VERIFICATION_REQUIRED');
+      }
+      const deniedPdf = await downloadInvoice(admin);
+      assert.equal(deniedPdf.status, 403);
+      assert.equal((await deniedPdf.json()).code, 'EMAIL_VERIFICATION_REQUIRED');
+      const retry = await call(documentPath + '/render-retry', {}, admin);
+      assert.equal(retry.status, 403);
+      assert.equal(retry.data.code, 'EMAIL_VERIFICATION_REQUIRED');
+      assert.deepEqual((await call(documentPath, undefined, winnerCustomer)).data.snapshot, invoice.snapshot);
+      assert.equal((await call(documentPath, undefined, renter)).data.id, invoice.id);
+    } finally {
+      await deps.db.authUser.update({ where: { id: admin.user.id }, data: { emailVerifiedAt: adminUser.emailVerifiedAt } });
+    }
 
     assert.equal((await call('bookings/' + winner.id, undefined, renter)).data.state, 'agreed');
     const ordersPath = 'bookings/' + winner.id + '/payment-orders';
