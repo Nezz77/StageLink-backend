@@ -2,9 +2,15 @@
 
 Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 13 December PDF accessibility rollout
+
+The Mac API and worker run build `f2e2044` on the existing `20261213120000_stripe_receipt_currency` schema. Six synthetic documents exported by the exact image passed veraPDF's automated PDF/UA-1 profile, including the accented issuer samples. The exact image passed 125 unit tests, 58 PostgreSQL integration tests and two isolated migration runs. A restore of the active preview database matched its rows and schema before deployment.
+
+The public HTTPS relay returned fingerprint `0db2de879dddc2b430f9e062006ecaed9dacc1a87290d76e28128ad5ee7df53e`. All nine readiness and gateway checks passed after cutover. The previous Mac image is available as `stagelink-backend:rollback-before-pdfua-f2e2044`. The protected Vercel preview still redirects unsigned requests to sign-in. Signed-in Vercel verification and screen-reader sign-off remain open. [Release PR](https://github.com/Nezz77/StageLink-backend/pull/178) · [Protected preview readiness](https://stagelink-git-frontend-nezz77.vercel.app/api/v1/health/ready).
+
 ## 13 December tagged booking PDF and Stripe release
 
-The Mac API and worker run build `feb3ce7` on the existing `20261213120000_stripe_receipt_currency` schema. The exact image passed 125 unit tests, 58 PostgreSQL integration tests, and two migration runs on a disposable database. The API contracts regenerated without drift. Before cutover, a restore of the active preview database matched rows, sequences, constraints, indexes, triggers and routines.
+The Mac API and worker ran build `feb3ce7` on the existing `20261213120000_stripe_receipt_currency` schema. The exact image passed 125 unit tests, 58 PostgreSQL integration tests, and two migration runs on a disposable database. The API contracts regenerated without drift. Before cutover, a restore of the active preview database matched rows, sequences, constraints, indexes, triggers and routines.
 
 In an isolated upgrade and rollback, the previous worker issued a fictional LKR receipt and the new worker issued a tagged receipt with an LKR ledger amount and SGD charge. Restoring the database and private object store preserved both PDFs byte for byte. Both builds served the same documents to the original customer and verified administrator sessions and rejected the other actors. The tagged receipt kept its heading and the two currency fields in reading order through the restore, rollback and reapplication. The disposable databases, services and archives were removed. [Tagged PDFs](https://github.com/Nezz77/StageLink-backend/pull/177).
 
