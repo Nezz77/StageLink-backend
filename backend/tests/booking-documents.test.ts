@@ -44,6 +44,7 @@ test('server renders tagged sandbox booking documents from stable snapshots', as
     assert.ok(source.includes('(StageLink ' + expectedTitles[index] + ')'));
     assert.match(source, /\/Lang \(en\)/);
     assert.match(source, /\/DisplayDocTitle true/);
+    assert.match(source, /<pdfuaid:part>1<\/pdfuaid:part>/);
     assert.match(source, /\/StructTreeRoot \d+ 0 R/);
     assert.match(source, /\/Marked true/);
     assert.match(source, /\/S \/H1\b/);
@@ -52,6 +53,7 @@ test('server renders tagged sandbox booking documents from stable snapshots', as
     assert.equal(source.match(/\/S \/LBody\b/g)?.length, labels.length);
     assert.match(source, /\/ToUnicode \d+ 0 R/);
     assert.match(source, /\/FontFile2 \d+ 0 R/);
+    assert.doesNotMatch(source, /\/CIDSet\b/);
     assert.deepEqual(await renderBookingDocument(record), pdf);
   }
   assert.equal(documentNumber('receipt', id), 'RCT-' + id.toUpperCase());
