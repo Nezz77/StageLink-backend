@@ -2,6 +2,10 @@
 
 Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 13 December combined backend review
+
+The integration branch includes all 18 review heads from backend PRs #179–#196. Its server build matches the running Mac payout audit fingerprint `a26d6fd5671815ee9d6c19e53e66211e74cfed376150ca30be6340b405cd5a95` on schema `20261213160000_refund_receipt_issuer`. The combined review brings the provider checks, private documents, communications evidence and release verification together against `main`. The open checklist items still require provider, production or manual release evidence.
+
 ## 13 December payout statement verification against the ledger
 
 When a payout order is supplied, the statement verifier now requires the matching manual payout ledger audit as well as the review record and private PDF. Missing audits, a mismatched order or amount, an unverified reserve and inconsistent reversal evidence fail the check. The provider, administrator and customer PDF access checks still run.
