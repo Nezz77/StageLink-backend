@@ -2,9 +2,15 @@
 
 Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 13 December payment recovery release verification
+
+The Mac API and worker run build `79a9c15` with schema `20261213120000_stripe_receipt_currency`. The exact image passed 126 unit tests, 58 PostgreSQL integration tests and two isolated migration runs. The payment release check now requires the recovery history, the original posted capture and fresh provider evidence. Simulated Stripe and PayHere responses verified that the check flags a refunded charge, a changed PayHere payment reference and missing proof. The recovered payment stays in administrator review. [Backend PR #179](https://github.com/Nezz77/StageLink-backend/pull/179).
+
+The public Mac relay and signed-in Safari on the protected Vercel readiness route both returned fingerprint `17c43604b0c043499368008d605639498dacd499f39be63b826f004f4fa84aef`, with PostgreSQL and Redis up. The Mac passed all nine readiness and gateway checks. Anonymous reconciliation returned HTTP 401 with `private, no-store`. The active preview database passed a restore before rollout, and the preceding image is retained as `stagelink-backend:rollback-before-current-payment-recovery`. The active preview has no captured payment recovery fixture. PayHere sandbox and Stripe Connect release evidence remain open. [Protected preview readiness](https://stagelink-git-frontend-nezz77.vercel.app/api/v1/health/ready).
+
 ## 13 December PDF accessibility rollout
 
-The Mac API and worker run build `f2e2044` on the existing `20261213120000_stripe_receipt_currency` schema. Six synthetic documents exported by the exact image passed veraPDF's automated PDF/UA-1 profile, including the accented issuer samples. The exact image passed 125 unit tests, 58 PostgreSQL integration tests and two isolated migration runs. A restore of the active preview database matched its rows and schema before deployment.
+The Mac API and worker ran build `f2e2044` on the existing `20261213120000_stripe_receipt_currency` schema. Six synthetic documents exported by the exact image passed veraPDF's automated PDF/UA-1 profile, including the accented issuer samples. The exact image passed 125 unit tests, 58 PostgreSQL integration tests and two isolated migration runs. A restore of the active preview database matched its rows and schema before deployment.
 
 The public HTTPS relay returned fingerprint `0db2de879dddc2b430f9e062006ecaed9dacc1a87290d76e28128ad5ee7df53e`. All nine readiness and gateway checks passed after cutover. The previous Mac image is available as `stagelink-backend:rollback-before-pdfua-f2e2044`. The protected Vercel preview still redirects unsigned requests to sign-in. Signed-in Vercel verification and screen-reader sign-off remain open. [Release PR](https://github.com/Nezz77/StageLink-backend/pull/178) · [Protected preview readiness](https://stagelink-git-frontend-nezz77.vercel.app/api/v1/health/ready).
 
