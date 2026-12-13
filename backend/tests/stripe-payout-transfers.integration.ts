@@ -836,6 +836,7 @@ async function checkPayoutReconciliation(
       const smokeConfig = payoutStatementSmokeConfig({
         STAGELINK_SMOKE_ORIGIN: 'https://staging.example.test',
         STAGELINK_SMOKE_BOOKING_ID: booking.id,
+        STAGELINK_SMOKE_PAYOUT_ORDER_ID: payoutId,
         STAGELINK_SMOKE_PAYOUT_SETTLEMENT_DOCUMENT_ID: historical.find(row => row.sourceId === posted.id)!.id,
         STAGELINK_SMOKE_PAYOUT_REVERSAL_DOCUMENT_ID: historical.find(row => row.sourceId === reversalPosting.id)!.id,
       }, {
@@ -846,6 +847,8 @@ async function checkPayoutReconciliation(
       const smokeReport = await runPayoutStatementSmoke(smokeConfig, (input, init) =>
         fetch(new URL(new URL(String(input)).pathname, base), init));
       assert.equal(smokeReport.passed, true, JSON.stringify(smokeReport));
+      assert.deepEqual(smokeReport.checks.find(check => check.check === 'payout_ledger_matches_document'),
+        { check: 'payout_ledger_matches_document', passed: true });
       const reversedAnalytics = await payoutAnalytics();
       assert.equal(reversedAnalytics.settled.paidOutMinor, '0');
       assert.equal(reversedAnalytics.settled.feeRevenueMinor, '0');

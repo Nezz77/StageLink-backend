@@ -2,6 +2,12 @@
 
 Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 13 December payout statement verification against the ledger
+
+When a payout order is supplied, the statement verifier now requires the matching manual payout ledger audit as well as the review record and private PDF. Missing audits, a mismatched order or amount, an unverified reserve and inconsistent reversal evidence fail the check. The provider, administrator and customer PDF access checks still run.
+
+The isolated Mac test image passed 133 unit tests and twelve payout and refund integration tests. Those tests exercised the actual audit and PDF endpoints for a service payout reversal, a rental deduction and a dispute award. External bank and payment-provider evidence remains required. [Payout statement command](README.md#verify-payout-statements-on-staging).
+
 ## 13 December manual payout ledger audit
 
 The administrator can audit a specific manual sandbox payout revision. The read-only check matches the original reserve, independent review, settlement debits and credits, and the private statement snapshot. For a reversal it verifies that the same accounts and amounts were offset and that a separate statement references the original journal.
