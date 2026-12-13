@@ -46,6 +46,7 @@ The Mac-hosted API and worker pass readiness. An earlier protected Vercel previe
 
 ### Provider requirements checked against the Mac candidate
 
+- The [current provider inventory](PROGRESS.md#13-december-current-provider-gate-inventory) verifies the running API and worker configuration, current Stripe test account capabilities and active preview evidence. Use the inventory to select the next provider rehearsal.
 - The earlier Mac candidate used a private Mailpit inbox. Stripe test, PayHere checkout and retrieval, and Text.lk were unconfigured during that audit. The preview then had no paid orders or posted journals to reconcile. [Read-only candidate audit](PROGRESS.md#provider-and-settlement-evidence-on-the-mac).
 - The current Mac candidate has Stripe test checkout enabled. Stripe test transfers, PayHere checkout and retrieval, and the registered document issuer are unavailable on this preview. Its current email transport is Mailpit. The earlier audit also found no settlements or documents in the preview database. [Current preview configuration](PROGRESS.md#13-december-communications-preview-and-recovery) · [Earlier settlement audit](PROGRESS.md#12-december-financial-reporting-and-release-checks).
 - PayHere Sandbox simulates card payments. Checkout requires its own sandbox merchant configuration, and retrieved payment and refund evidence must belong to the same sandbox merchant. [PayHere Sandbox](https://support.payhere.lk/sandbox-and-testing).
