@@ -2,6 +2,12 @@
 
 Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 13 December Stripe test rental refund adapter
+
+The current Mac worker ran its Stripe refund adapter against a LKR 1,500 PaymentIntent created with Stripe's documented sandbox payment method. Stripe confirmed one LKR 1,200 partial refund and showed LKR 300 still captured. StageLink recovered the same refund on retry and rejected a mismatched amount. Cleanup refunded the remaining LKR 300 in test mode. This check exercised the provider adapter without posting to the StageLink ledger. [Stripe sandbox testing](https://docs.stripe.com/testing).
+
+In a separate rental rehearsal, StageLink created an LKR 1,500 deposit Checkout Session. Stripe presented an hCaptcha challenge in the automated browser, so the session stayed unpaid. The test closed the session and removed its webhook and disposable services. The Mac preview's configuration and readiness matched before and after. P14 still requires a signed capture for the rental and a verified claim refund, deduction payout and applicable PayHere settlement. [Rental refund and payout procedures](README.md#deposit-claims).
+
 ## 13 December receipt recovery on the current Mac build
 
 An isolated rehearsal restored PostgreSQL and private object storage to fresh volumes. The running Mac image `7a12277fe37539ee6b6f211aebe4177c202f351bdd52be22f64caa2f87f3cab1` and its rollback image `a26d6fd5671815ee9d6c19e53e66211e74cfed376150ca30be6340b405cd5a95` used schema `20261213160000_refund_receipt_issuer`. Both served the original LKR receipt and the two-currency receipt byte for byte to the original customer and verified administrator sessions. The regional receipt preserved the fictional issuer snapshot, the LKR ledger amount and the SGD charge. Anonymous, unrelated and unverified viewers were denied as expected.
