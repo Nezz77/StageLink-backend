@@ -103,13 +103,20 @@ test('release check fails when the requested AI service is unavailable or its co
   assert.throws(() => releaseReadinessConfig({ ...aiEnv, STAGELINK_RELEASE_AI_ORIGIN: 'http://ai:8000/health/ready' }), /STAGELINK_RELEASE_AI_ORIGIN/);
 });
 
-test('release check verifies the same backend through the public HTTPS gateway and requires a private StageLink denial', async () => {
+test('release check verifies the public HTTPS gateway and fails if a protected route is exposed', async () => {
   const ingressOrigin = 'https://staging-gateway.example.test';
   const config = releaseReadinessConfig({ ...env, STAGELINK_RELEASE_INGRESS_ORIGIN: ingressOrigin + '/' });
   const internal = transport(readyWorker);
   const unauthorized = (cache = 'private, no-store') => Response.json({ statusCode: 401, code: 'UNAUTHORIZED' },
     { status: 401, headers: { 'Cache-Control': cache } });
-  function gateway(health: () => Response, admin: () => Response): typeof fetch {
+  const adminPath = '/api/v1/admin/analytics';
+  const downloadPath = '/api/v1/documents/00000000-0000-4000-8000-000000000000/download';
+  const internalPaths = {
+    '/health/ready': 'ingress-internal-readiness',
+    '/api/docs': 'ingress-api-docs',
+    '/api/docs-json': 'ingress-openapi',
+  };
+  function gateway(health: () => Response, overrides: Record<string, () => Response> = {}): typeof fetch {
     return async (url, init) => {
       if (!String(url).startsWith(ingressOrigin + '/')) return internal(url, init);
       const headers = new Headers(init?.headers);
@@ -119,19 +126,27 @@ test('release check verifies the same backend through the public HTTPS gateway a
       assert.equal(init?.redirect, 'error');
       const path = new URL(String(url)).pathname;
       if (path === '/api/v1/health/ready') return health();
-      assert.equal(path, '/api/v1/admin/analytics');
-      return admin();
+      const override = overrides[path];
+      if (override) return override();
+      if (path === adminPath || path === downloadPath) return unauthorized();
+      assert.ok(Object.hasOwn(internalPaths, path), 'Unexpected gateway request: ' + path);
+      return new Response('Not found', { status: 404 });
     };
   }
   const healthyGateway = () => Response.json(healthy);
-  const passed = await checkReleaseReadiness(config, gateway(healthyGateway, unauthorized));
+  const passed = await checkReleaseReadiness(config, gateway(healthyGateway));
   assert.equal(passed.passed, true);
-  assert.deepEqual(passed.checks.slice(-2), [
-    { service: 'ingress', passed: true, httpStatus: 200 }, { service: 'ingress-admin', passed: true, httpStatus: 401 },
+  assert.deepEqual(passed.checks.slice(2), [
+    { service: 'ingress', passed: true, httpStatus: 200 },
+    { service: 'ingress-admin', passed: true, httpStatus: 401 },
+    { service: 'ingress-document-download', passed: true, httpStatus: 401 },
+    ...Object.values(internalPaths).map(service => ({ service, passed: true, httpStatus: 404 })),
   ]);
-  const stale = await checkReleaseReadiness(config, gateway(() => Response.json({ ...healthy, buildFingerprint: 'a'.repeat(64) }), unauthorized));
+  const stale = await checkReleaseReadiness(config, gateway(() => Response.json({ ...healthy, buildFingerprint: 'a'.repeat(64) })));
   assert.equal(stale.passed, false);
-  assert.deepEqual(stale.checks.at(-2), { service: 'ingress', passed: false, reason: 'build_mismatch', httpStatus: 200 });
+  assert.deepEqual(stale.checks.find(check => check.service === 'ingress'), {
+    service: 'ingress', passed: false, reason: 'build_mismatch', httpStatus: 200,
+  });
   for (const [admin, reason] of [
     [() => Response.json({ private: 'fixture details' }), 'unexpected_admin_response'],
     [() => new Response('Sign in at a proxy', { status: 401, headers: { 'Cache-Control': 'private, no-store' } }), 'unexpected_admin_response'],
@@ -139,12 +154,34 @@ test('release check verifies the same backend through the public HTTPS gateway a
     [() => unauthorized('private, max-age=60'), 'unsafe_cache_policy'],
     [() => { throw new Error('Private connection details'); }, 'request_failed'],
   ] as const) {
-    const result = await checkReleaseReadiness(config, gateway(healthyGateway, admin));
+    const result = await checkReleaseReadiness(config, gateway(healthyGateway, { [adminPath]: admin }));
     assert.equal(result.passed, false);
-    const check = result.checks.at(-1);
+    const check = result.checks.find(check => check.service === 'ingress-admin');
     assert.ok(check?.service === 'ingress-admin' && !check.passed);
     assert.equal(check.reason, reason);
     assert.doesNotMatch(JSON.stringify(result), /fixture details|Sign in at a proxy|Private connection details/);
+  }
+  const documentMissing = await checkReleaseReadiness(config, gateway(healthyGateway, {
+    [downloadPath]: () => new Response('Not found', { status: 404 }),
+  }));
+  assert.equal(documentMissing.passed, false);
+  assert.deepEqual(documentMissing.checks.find(check => check.service === 'ingress-document-download'), {
+    service: 'ingress-document-download', passed: false, reason: 'unexpected_document_response', httpStatus: 404,
+  });
+  const cacheableDownload = await checkReleaseReadiness(config, gateway(healthyGateway, {
+    [downloadPath]: () => unauthorized('public, max-age=60'),
+  }));
+  assert.equal(cacheableDownload.passed, false);
+  assert.deepEqual(cacheableDownload.checks.find(check => check.service === 'ingress-document-download'), {
+    service: 'ingress-document-download', passed: false, reason: 'unsafe_cache_policy', httpStatus: 401,
+  });
+  for (const [path, service] of Object.entries(internalPaths)) {
+    const exposed = await checkReleaseReadiness(config, gateway(healthyGateway, { [path]: () => new Response('Exposed content') }));
+    assert.equal(exposed.passed, false);
+    assert.deepEqual(exposed.checks.find(check => check.service === service), {
+      service, passed: false, reason: 'unexpected_internal_response', httpStatus: 200,
+    });
+    assert.doesNotMatch(JSON.stringify(exposed), /Exposed content/);
   }
   assert.throws(() => releaseReadinessConfig({ ...env, STAGELINK_RELEASE_INGRESS_ORIGIN: 'http://staging-gateway.example.test' }),
     /STAGELINK_RELEASE_INGRESS_ORIGIN/);
