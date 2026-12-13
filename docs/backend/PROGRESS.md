@@ -2,6 +2,12 @@
 
 Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 13 December payout and SMS gateway privacy checks
+
+The release verifier now checks the manual payout audit and member SMS campaign receipt through the direct public Mac HTTPS relay. Both routes must return StageLink's HTTP 401 response with `Cache-Control: private, no-store` for an anonymous request. Tests rejected exposed results, proxy-generated sign-in responses and cacheable denials.
+
+All eleven release checks passed against the Mac preview on fingerprint `a26d6fd5671815ee9d6c19e53e66211e74cfed376150ca30be6340b405cd5a95` and schema `20261213160000_refund_receipt_issuer`. Requests used synthetic IDs and supplied no credentials. The signed-in Vercel check still requires browser access. The combined backend review passed both GitHub checks. [GitHub workflow](https://github.com/Nezz77/StageLink-backend/actions/runs/49103010339).
+
 ## 13 December combined backend review
 
 The integration branch includes all 18 review heads from backend PRs #179–#196. Its server build matches the running Mac payout audit fingerprint `a26d6fd5671815ee9d6c19e53e66211e74cfed376150ca30be6340b405cd5a95` on schema `20261213160000_refund_receipt_issuer`. The combined review brings the provider checks, private documents, communications evidence and release verification together against `main`. The open checklist items still require provider, production or manual release evidence.

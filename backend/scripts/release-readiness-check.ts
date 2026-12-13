@@ -49,9 +49,18 @@ type Check = { service: Service } & (
   { passed: false; reason: 'request_failed' | 'not_ready' | 'invalid_health_response' | 'schema_mismatch' | 'build_mismatch'; httpStatus?: number } |
   { passed: false; reason: 'missing_ai_capabilities'; httpStatus: 200; missingCapabilities: AiCapability[] }
 );
+const fixtureId = '00000000-0000-4000-8000-000000000000';
 const privateRoutes = {
-  'ingress-admin': '/api/v1/admin/analytics',
-  'ingress-document-download': '/api/v1/documents/00000000-0000-4000-8000-000000000000/download',
+  'ingress-admin': { path: '/api/v1/admin/analytics', reason: 'unexpected_admin_response' },
+  'ingress-document-download': {
+    path: `/api/v1/documents/${fixtureId}/download`, reason: 'unexpected_document_response',
+  },
+  'ingress-manual-payout-audit': {
+    path: `/api/v1/admin/payouts/${fixtureId}/manual-sandbox-settlement/${fixtureId}/audit`, reason: 'unexpected_payout_audit_response',
+  },
+  'ingress-sms-campaign-receipt': {
+    path: `/api/v1/me/sms-campaign-deliveries/${fixtureId}`, reason: 'unexpected_campaign_receipt_response',
+  },
 } as const;
 const internalRoutes = {
   'ingress-internal-readiness': '/health/ready',
@@ -60,9 +69,10 @@ const internalRoutes = {
 } as const;
 type PrivateRoute = keyof typeof privateRoutes;
 type InternalRoute = keyof typeof internalRoutes;
+type UnexpectedPrivateResponse = (typeof privateRoutes)[PrivateRoute]['reason'];
 type AccessCheck = { service: PrivateRoute | InternalRoute } & (
   { passed: true; httpStatus: 401 | 404 } |
-  { passed: false; reason: 'request_failed' | 'unexpected_admin_response' | 'unexpected_document_response' |
+  { passed: false; reason: 'request_failed' | UnexpectedPrivateResponse |
     'unsafe_cache_policy' | 'unexpected_internal_response'; httpStatus?: number }
 );
 
@@ -74,10 +84,10 @@ function request(send: typeof fetch, origin: string, path: string) {
 }
 
 async function checkIngressAccess(service: PrivateRoute, origin: string, send: typeof fetch): Promise<AccessCheck> {
-  const unexpectedResponse = service === 'ingress-admin' ? 'unexpected_admin_response' : 'unexpected_document_response';
+  const { path, reason: unexpectedResponse } = privateRoutes[service];
   let response: Response;
   try {
-    response = await request(send, origin, privateRoutes[service]);
+    response = await request(send, origin, path);
   } catch { return { service, passed: false, reason: 'request_failed' }; }
   const httpStatus = response.status;
   if (httpStatus !== 401) {
@@ -142,6 +152,8 @@ export async function checkReleaseReadiness(config: ReturnType<typeof releaseRea
       check('ingress', '/api/v1/health/ready', origin),
       checkIngressAccess('ingress-admin', origin, send),
       checkIngressAccess('ingress-document-download', origin, send),
+      checkIngressAccess('ingress-manual-payout-audit', origin, send),
+      checkIngressAccess('ingress-sms-campaign-receipt', origin, send),
       checkInternalRoute('ingress-internal-readiness', origin, send),
       checkInternalRoute('ingress-api-docs', origin, send),
       checkInternalRoute('ingress-openapi', origin, send),

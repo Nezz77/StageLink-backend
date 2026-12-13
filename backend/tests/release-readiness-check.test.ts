@@ -111,6 +111,8 @@ test('release check verifies the public HTTPS gateway and fails if a protected r
     { status: 401, headers: { 'Cache-Control': cache } });
   const adminPath = '/api/v1/admin/analytics';
   const downloadPath = '/api/v1/documents/00000000-0000-4000-8000-000000000000/download';
+  const payoutAuditPath = '/api/v1/admin/payouts/00000000-0000-4000-8000-000000000000/manual-sandbox-settlement/00000000-0000-4000-8000-000000000000/audit';
+  const campaignReceiptPath = '/api/v1/me/sms-campaign-deliveries/00000000-0000-4000-8000-000000000000';
   const internalPaths = {
     '/health/ready': 'ingress-internal-readiness',
     '/api/docs': 'ingress-api-docs',
@@ -128,7 +130,7 @@ test('release check verifies the public HTTPS gateway and fails if a protected r
       if (path === '/api/v1/health/ready') return health();
       const override = overrides[path];
       if (override) return override();
-      if (path === adminPath || path === downloadPath) return unauthorized();
+      if ([adminPath, downloadPath, payoutAuditPath, campaignReceiptPath].includes(path)) return unauthorized();
       assert.ok(Object.hasOwn(internalPaths, path), 'Unexpected gateway request: ' + path);
       return new Response('Not found', { status: 404 });
     };
@@ -140,6 +142,8 @@ test('release check verifies the public HTTPS gateway and fails if a protected r
     { service: 'ingress', passed: true, httpStatus: 200 },
     { service: 'ingress-admin', passed: true, httpStatus: 401 },
     { service: 'ingress-document-download', passed: true, httpStatus: 401 },
+    { service: 'ingress-manual-payout-audit', passed: true, httpStatus: 401 },
+    { service: 'ingress-sms-campaign-receipt', passed: true, httpStatus: 401 },
     ...Object.values(internalPaths).map(service => ({ service, passed: true, httpStatus: 404 })),
   ]);
   const stale = await checkReleaseReadiness(config, gateway(() => Response.json({ ...healthy, buildFingerprint: 'a'.repeat(64) })));
@@ -175,6 +179,21 @@ test('release check verifies the public HTTPS gateway and fails if a protected r
   assert.deepEqual(cacheableDownload.checks.find(check => check.service === 'ingress-document-download'), {
     service: 'ingress-document-download', passed: false, reason: 'unsafe_cache_policy', httpStatus: 401,
   });
+  for (const [path, service, unexpected] of [
+    [payoutAuditPath, 'ingress-manual-payout-audit', 'unexpected_payout_audit_response'],
+    [campaignReceiptPath, 'ingress-sms-campaign-receipt', 'unexpected_campaign_receipt_response'],
+  ] as const) {
+    for (const [response, reason, httpStatus] of [
+      [() => Response.json({ private: 'fixture record' }), unexpected, 200],
+      [() => new Response('Upstream sign-in', { status: 401, headers: { 'Cache-Control': 'private, no-store' } }), unexpected, 401],
+      [() => unauthorized('private, max-age=60'), 'unsafe_cache_policy', 401],
+    ] as const) {
+      const result = await checkReleaseReadiness(config, gateway(healthyGateway, { [path]: response }));
+      assert.equal(result.passed, false);
+      assert.deepEqual(result.checks.find(check => check.service === service), { service, passed: false, reason, httpStatus });
+      assert.doesNotMatch(JSON.stringify(result), /fixture record|Upstream sign-in/);
+    }
+  }
   for (const [path, service] of Object.entries(internalPaths)) {
     const exposed = await checkReleaseReadiness(config, gateway(healthyGateway, { [path]: () => new Response('Exposed content') }));
     assert.equal(exposed.passed, false);
