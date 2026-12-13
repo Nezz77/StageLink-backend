@@ -2,6 +2,10 @@
 
 Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 13 December encrypted reminder and campaign receipt rehearsal
+
+An isolated deployment of Mac build `3982a5845c2472af0caff198e3dc1cf7978e8865a409aaeb731406a46abc4731` sent one synthetic booking reminder and one synthetic single-recipient campaign through authenticated STARTTLS to Ethereal. Both provider captures showed the expected subjects and Message-IDs. The administration check matched each captured header to the same member's accepted delivery record and passed all eight checks. Repeating the worker scans issued no duplicate messages. Cleanup removed the disposable database, Redis and local configuration. The normal Mac preview stayed ready on the same build. Production inbox and handset delivery remain open. [Ethereal test relay documentation](https://nodemailer.com/guides/testing-with-ethereal).
+
 ## 13 December recipient-specific email delivery evidence
 
 The reminder and campaign workers save the exact Message-ID when SMTP accepts the message. The staging checker compares original inbox headers against the saved IDs and the same member's reminder and campaign delivery records. Earlier accepted records keep their status but require fresh messages to supply evidence. The migration and generated API contracts passed locally. The isolated suite passed 133 unit and 58 integration tests, including matches against Mailpit headers, denial for a wrong member, and rejection of a fabricated sender domain or a legacy record without a saved ID.
