@@ -136,7 +136,12 @@ test('promotional SMS freezes a reviewed audience and honors consent, cancellati
                 sessions: { member: member.headers.Authorization.slice(7), admin: admin.headers.Authorization.slice(7) },
             });
             assert.equal(smoke.passed, true, JSON.stringify(smoke));
-            assert.equal(smoke.checks.length, 3);
+            assert.deepEqual(smoke.checks.map(check => check.check), [
+                'verification_delivered_and_confirmed',
+                'booking_reminder_delivered',
+                'campaign_audience_delivered',
+                'admin_reminder_matches_member',
+            ]);
             await deps.db.smsVerification.delete({ where: { id: verified.id } });
         }
         finally {
