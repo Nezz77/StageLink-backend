@@ -2,6 +2,12 @@
 
 Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 13 December checkout recovery verification for both gateways
+
+The read-only payment verifier can require separate recovery orders for Stripe and PayHere alongside their signed-callback checkout orders. It checks each recovery's history and current gateway evidence and rejects a fixture assigned to the wrong gateway. The earlier single-order check is still available when working with one fixture.
+
+The isolated Mac test image passed 132 unit tests and six payment reconciliation and recovery integration tests. Tests used simulated providers and the same API build and schema as the Mac preview. The Mac relay remained ready on fingerprint `067a58e439e5ebce61beb9fabf5a77f82f60ee60f4f8a44686a20b429e92cb6c`. This update changes the verifier only. P11 still needs the actual PayHere capture and recovery evidence and a supported Stripe Connect account. [Payment verification settings](README.md#sandbox-payment-reconciliation).
+
 ## 13 December refund receipt issuer continuity
 
 New Stripe and PayHere sandbox refund receipts inherit the registered issuer snapshot from the exact original capture receipt. This also covers independently reviewed manual PayHere refunds. The PostgreSQL migration adds the snapshot when a new refund receipt is inserted. Existing records keep their stored snapshots and PDF files. The API contract exposes the optional issuer on the refund snapshot.

@@ -180,7 +180,10 @@ Run `npm run build` from `backend/`, then run `npm run --silent payments:smoke` 
 | `STAGELINK_SMOKE_STRIPE_ORDER_ID` | ID of a paid Stripe test order captured through a signed callback on the updated backend |
 | `STAGELINK_SMOKE_PAYHERE_ORDER_ID` | ID of a paid PayHere sandbox order captured through a signed callback |
 | `STAGELINK_SMOKE_STRIPE_ACCOUNT_ID` | Stripe test connected account ID, required for `both` and optional for `stripe` |
-| `STAGELINK_SMOKE_RECOVERY_ORDER_ID` | Optional ID of a separate sandbox order with an audited capture recovery |
+| `STAGELINK_SMOKE_RECOVERY_ORDER_ID` | Optional single sandbox recovery order ID for a targeted check |
+| `STAGELINK_SMOKE_STRIPE_RECOVERY_ORDER_ID` | ID of a Stripe test order with an audited capture recovery |
+| `STAGELINK_SMOKE_PAYHERE_RECOVERY_ORDER_ID` | ID of a PayHere sandbox order with an audited capture recovery |
+| `STAGELINK_SMOKE_REQUIRE_GATEWAY_RECOVERIES` | Set to `true` to require a recovery order for each selected gateway |
 | `STAGELINK_SMOKE_PAYHERE_REFUND_EXECUTION_ID` | Optional ID of a PayHere sandbox full refund execution with a recorded recovery |
 | `STAGELINK_SMOKE_PAYHERE_REFUND_AMOUNT_MINOR` | Expected positive integer refund amount in minor LKR units, required with the refund execution ID |
 | `STAGELINK_SMOKE_STRIPE_SETTLED_REFUND_ID` / `STAGELINK_SMOKE_STRIPE_SETTLED_REFUND_AMOUNT_MINOR` | Optional Stripe test refund execution ID and expected amount in minor LKR units |
@@ -190,7 +193,9 @@ Run `npm run build` from `backend/`, then run `npm run --silent payments:smoke` 
 
 The command reads API readiness and requires a signed callback with a matching posted journal and fresh provider evidence for each checkout fixture. Use `stripe` or `payhere` with that provider's paid order when setting up the sandboxes separately. Stripe checkout can be checked before Connect onboarding. Supply a connected account ID to also check Stripe LKR and Connect capabilities. The combined mode requires that evidence and both orders.
 
-Connect checks report the aggregate LKR balance and the LKR card balance as separate booleans. For a new transfer, the check requires a positive available LKR card balance. The transfer endpoint still checks whether it covers the actual provider payout. If a bank payout fixture is supplied, the checker verifies that historical settlement separately. It may pass even after the payout used up the card balance. The optional checkout recovery fixture requires both historical recovery evidence and current verification of the same order and gateway. The order stays in review. In combined mode the recovery may be from either provider. [Stripe Balance API](https://docs.stripe.com/api/balance/balance_object).
+Connect checks report the aggregate LKR balance and the LKR card balance as separate booleans. For a new transfer, the check requires a positive available LKR card balance. The transfer endpoint still checks whether it covers the actual provider payout. If a bank payout fixture is supplied, the checker verifies that historical settlement separately. It may pass even after the payout used up the card balance. [Stripe Balance API](https://docs.stripe.com/api/balance/balance_object).
+
+For P11 release evidence, select `both`, set `STAGELINK_SMOKE_REQUIRE_GATEWAY_RECOVERIES=true`, and provide both gateway-specific recovery IDs. Use a different order for each of the two signed captures and two recoveries. Each recovery must have a posted journal in its history and current gateway evidence confirming the same captured payment in review. Use the single recovery setting by itself for a targeted check.
 
 The optional PayHere refund fixture checks the recorded recovery against the expected execution and amount. The Stripe bank payout fixture compares fresh paid payout evidence with the stored settlement for the same transfer and balance transaction. A missing or reversed journal needs review. Prepare the sandbox transactions and recoveries in staging before running these checks. The command makes GET requests only and reports sanitized results without credentials, IDs, amounts or response bodies. Any requested check that fails or needs review produces a nonzero exit status.
 

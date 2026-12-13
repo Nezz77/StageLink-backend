@@ -367,3 +367,61 @@ test('recovery smoke rejects historical successes without current capture eviden
     assert.doesNotMatch(JSON.stringify(report), /private provider response/);
   }
 });
+
+const releaseRecoveryEnv = {
+  ...env,
+  STAGELINK_SMOKE_RECOVERY_ORDER_ID: undefined,
+  STAGELINK_SMOKE_REQUIRE_GATEWAY_RECOVERIES: 'true',
+  STAGELINK_SMOKE_STRIPE_RECOVERY_ORDER_ID: env.STAGELINK_SMOKE_RECOVERY_ORDER_ID,
+  STAGELINK_SMOKE_PAYHERE_RECOVERY_ORDER_ID: '392c8480-56e6-465d-9434-e5d079a2db16',
+};
+
+test('release recovery requires separate order IDs for both gateway fixtures', () => {
+  assert.throws(() => paymentSmokeConfig({ ...releaseRecoveryEnv, STAGELINK_SMOKE_PAYHERE_RECOVERY_ORDER_ID: undefined }, token),
+    /STAGELINK_SMOKE_PAYHERE_RECOVERY_ORDER_ID/);
+  assert.throws(() => paymentSmokeConfig({ ...releaseRecoveryEnv, STAGELINK_SMOKE_RECOVERY_ORDER_ID: env.STAGELINK_SMOKE_RECOVERY_ORDER_ID }, token),
+    /general recovery fixture or gateway-specific/);
+  assert.throws(() => paymentSmokeConfig({
+    ...releaseRecoveryEnv, STAGELINK_SMOKE_PAYHERE_RECOVERY_ORDER_ID: releaseRecoveryEnv.STAGELINK_SMOKE_STRIPE_RECOVERY_ORDER_ID.toUpperCase(),
+  }, token), /distinct sandbox orders/);
+  assert.throws(() => paymentSmokeConfig({ ...releaseRecoveryEnv, STAGELINK_SMOKE_STRIPE_RECOVERY_ORDER_ID: payHereOrder }, token),
+    /distinct sandbox orders/);
+  assert.throws(() => paymentSmokeConfig({ ...releaseRecoveryEnv, STAGELINK_SMOKE_GATEWAY: 'payhere' }, token),
+    /selected gateways only/);
+  const payHereOnly = paymentSmokeConfig({ ...releaseRecoveryEnv, STAGELINK_SMOKE_GATEWAY: 'payhere',
+    STAGELINK_SMOKE_STRIPE_RECOVERY_ORDER_ID: undefined }, token);
+  assert.deepEqual(payHereOnly.gatewayRecoveries, [{ provider: 'payhere', orderId: releaseRecoveryEnv.STAGELINK_SMOKE_PAYHERE_RECOVERY_ORDER_ID }]);
+});
+
+test('release recovery checks both providers independently and rejects a fixture assigned to the wrong gateway', async () => {
+  const release = paymentSmokeConfig(releaseRecoveryEnv, token);
+  const { STAGELINK_SMOKE_STRIPE_RECOVERY_ORDER_ID: stripeId, STAGELINK_SMOKE_PAYHERE_RECOVERY_ORDER_ID: payHereId } = releaseRecoveryEnv;
+  const recoveryOrderGateways = new Map<string, 'stripe' | 'payhere'>([[stripeId, 'stripe'], [payHereId, 'payhere']]);
+  for (const mismatch of [undefined, 'history', 'current'] as const) {
+    const report = await runPaymentSmoke(release, async (input, init) => {
+      const { pathname } = new URL(String(input));
+      assert.equal(init?.method, 'GET');
+      if (pathname.endsWith('/health/ready')) return Response.json(readiness);
+      if (pathname.endsWith('/stripe-capabilities')) return Response.json(capabilities);
+      const id = pathname.split('/')[5]!;
+      if (id === stripeOrder) return Response.json(order(id, 'stripe'));
+      if (id === payHereOrder) return Response.json(order(id, 'payhere'));
+      const expected = recoveryOrderGateways.get(id);
+      assert.ok(expected);
+      if (pathname.endsWith('/recoveries')) {
+        const gateway = expected === 'payhere' && mismatch === 'history' ? 'stripe' : expected;
+        return Response.json({ items: [{ orderId: id, gateway, outcome: 'captured', observedAt: checkedAt, journalId }] });
+      }
+      const gateway = expected === 'payhere' && mismatch === 'current' ? 'stripe' : expected;
+      return Response.json(recoveredOrder(id, gateway));
+    });
+    assert.equal(report.passed, mismatch === undefined);
+    assert.deepEqual(report.checks.slice(-2).map(({ check, status }) => ({ check, status })), [
+      { check: 'stripe_checkout_capture_recovery_audit', status: 'pass' },
+      { check: 'payhere_checkout_capture_recovery_audit', status: mismatch === undefined ? 'pass' : 'review' },
+    ]);
+    for (const privateValue of [stripeId, payHereId, journalId, token]) {
+      assert.ok(!JSON.stringify(report).includes(privateValue));
+    }
+  }
+});
