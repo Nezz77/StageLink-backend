@@ -2,6 +2,14 @@
 
 Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 13 December signed Stripe rental deposit capture and claim refund
+
+The Mac ran an isolated Stripe test rehearsal on fingerprint `d554c56c5126c5882959566e23bb4d1c2148d180bcb1f3a9b015965f575f1845` and schema `20261213160000_refund_receipt_issuer`. Chrome completed the LKR 1,500 rental deposit in hosted Stripe Checkout and returned to the protected Vercel site. Stripe delivered a signed capture callback to the isolated API. StageLink posted the deposit and independently retrieved the matching paid Checkout Session.
+
+The fixture's customer accepted a damage claim and a verified administrator reserved LKR 1,200 for the customer and LKR 300 for the renter. Stripe confirmed one LKR 1,200 refund, a retry returned the same execution, and StageLink's provider, ledger and receipt audit passed. The customer downloaded both private PDFs. An unrelated account received HTTP 404 and an anonymous request received HTTP 401. The renter's daily and period analytics reported LKR 1,200 refunded and zero payout. P14 still requires evidence of a settled renter deduction and the corresponding PayHere routes.
+
+After the check, cleanup refunded the remaining LKR 300 in Stripe test mode and verified the original test charge was fully refunded. The temporary webhook, gateway route, services and fixture records were removed. The regular Mac preview returned the same readiness response before and after the rehearsal. [Stripe sandbox testing](https://docs.stripe.com/testing).
+
 ## 13 December refund reporting journal reconciliation
 
 Administrator and provider analytics count a gateway refund when the posted journal matches its provider reference or audited PayHere recovery, the original refund reserve debit and the corresponding gateway clearing credit. A regression shows that an execution amount that differs from the posting is excluded and that restoring the match restores the total. A valid recovery contributed its exact LKR amount. All 133 unit tests and 58 PostgreSQL integration tests passed in an isolated stack.
