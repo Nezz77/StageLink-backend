@@ -36,6 +36,7 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
   const checkoutSessions = new Map<string, object>();
   const providerRefunds = new Map<string, { id: string; status: string; amount: number }>();
   const captureAmounts = new Map<string, number>();
+  const unmatchedRefunds = new Map<string, number>();
   let feeEvidenceUnavailable = false;
   let feeChargeDisputed = false;
   let feeProviderReads = 0;
@@ -103,7 +104,8 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
         id, object: 'payment_intent', livemode: false, currency, amount_received: amount, status: 'succeeded',
         latest_charge: {
           object: 'charge', payment_intent: id, livemode: false, currency, paid: true, captured: true,
-          disputed: feeChargeDisputed, amount_captured: amount, amount_refunded: providerRefunds.get(id)?.amount ?? 0,
+          disputed: feeChargeDisputed, amount_captured: amount,
+          amount_refunded: (providerRefunds.get(id)?.amount ?? 0) + (unmatchedRefunds.get(id) ?? 0),
         },
       });
     }
@@ -312,13 +314,20 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     const uncertainDeposit = await (await submit(deposit.id)).json();
     assert.equal(uncertainDeposit.state, 'uncertain');
     assert.equal(await postedBalance(deps.db, deposit.accountId), 150001n);
+    const observedDeposit = providerRefunds.get('pi_deposit');
+    assert.ok(observedDeposit);
+    providerRefunds.delete('pi_deposit');
+    unmatchedRefunds.set('pi_deposit', 20000);
+    const blockedRetry = await (await submit(deposit.id)).json();
+    assert.equal(blockedRetry.state, 'uncertain');
+    assert.equal(blockedRetry.id, uncertainDeposit.id);
+    assert.deepEqual(submissions, ['pi_service', 'pi_deposit']);
+    assert.equal(await postedBalance(deps.db, deposit.accountId), 150001n);
+    unmatchedRefunds.delete('pi_deposit');
     const moment = await databaseNow(deps.db);
     await deps.db.stripeRefundExecution.update({
       where: { id: uncertainDeposit.id }, data: { createdAt: new Date(moment.getTime() - 23 * 3600_000 - 30_000) },
     });
-    const observedDeposit = providerRefunds.get('pi_deposit');
-    assert.ok(observedDeposit);
-    providerRefunds.delete('pi_deposit');
     await serverClock(-120_000, async () => {
       const older = await (await submit(deposit.id)).json();
       assert.equal(older.state, 'uncertain');
@@ -496,6 +505,15 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.equal((await resolveDamageClaim(claim.id)).refundMinor, damageRefundMinor);
     const customerReserve = await reserveAccount(claim.id, 'customer');
     const providerReserve = await reserveAccount(claim.id, 'provider');
+    unmatchedRefunds.set('pi_damage', 20000);
+    const mismatchedDamage = await executeDamage();
+    assert.equal(mismatchedDamage.status, 409);
+    assert.equal((await mismatchedDamage.json()).code, 'STRIPE_REFUND_NOT_ELIGIBLE');
+    assert.equal((await (await readDamage()).json()).execution, null);
+    assert.deepEqual(submissions, ['pi_service', 'pi_deposit']);
+    assert.equal(await postedBalance(deps.db, customerReserve.id), BigInt(damageRefundMinor));
+    assert.equal(await postedBalance(deps.db, providerReserve.id), BigInt(deductionMinor));
+    unmatchedRefunds.delete('pi_damage');
     assert.equal((await (await executeDamage()).json()).state, 'uncertain');
     assert.equal(await postedBalance(deps.db, customerReserve.id), BigInt(damageRefundMinor));
     const damageSettlement = await (await executeDamage()).json();

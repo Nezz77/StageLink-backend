@@ -2,6 +2,14 @@
 
 Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 13 December Stripe refund submission balance check
+
+Stripe test refunds for cancellations, rental claims and arbitration now compare the captured charge's refunded amount with StageLink's posted refunds in the charge currency before submitting. New submissions require an undisputed charge, sufficient remaining balance and no other open refund on the same order. An existing refund can still be retrieved and reconciled. A retry that would send a new request checks the charge balance again. [Stripe Charge object](https://docs.stripe.com/api/charges/object).
+
+The isolated candidate passed 133 unit tests, 58 integration tests and PostgreSQL restore. The tests blocked a rental refund when another refund appeared in Stripe and kept both the customer refund and renter deduction reserved. They also blocked a repeat submission when the provider and ledger totals differed, and recovered the original execution when its matching provider receipt became visible. Generated API contracts matched the previous versions.
+
+The active Mac database passed its restore drill. The API and worker passed eleven release checks on fingerprint `b25fbf7cf22cfce9fe4269cead6e23227f3d7ee8feb5cfcd789e2f3fb515b232` and schema `20261213160000_refund_receipt_issuer`. The rental refund route rejected an unsigned request with HTTP 401, and refund submission stayed disabled on the regular preview. This release check sent no refund. P14 still requires signed rental capture and settlement evidence.
+
 ## 13 December Stripe test rental refund adapter
 
 The current Mac worker ran its Stripe refund adapter against a LKR 1,500 PaymentIntent created with Stripe's documented sandbox payment method. Stripe confirmed one LKR 1,200 partial refund and showed LKR 300 still captured. StageLink recovered the same refund on retry and rejected a mismatched amount. Cleanup refunded the remaining LKR 300 in test mode. This check exercised the provider adapter without posting to the StageLink ledger. [Stripe sandbox testing](https://docs.stripe.com/testing).
