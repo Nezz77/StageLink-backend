@@ -59123,6 +59123,11 @@
                           "nullable": true,
                           "type": "string",
                           "pattern": "^-?\\d+$"
+                        },
+                        "availableLkrCardMinor": {
+                          "nullable": true,
+                          "type": "string",
+                          "pattern": "^-?\\d+$"
                         }
                       },
                       "required": [
