@@ -8,6 +8,7 @@ import { PublicError } from '../auth/errors.js';
 import { lockBooking } from '../bookings/lifecycle.js';
 import { ProfileService } from '../profiles/service.js';
 import { assessPayment, makePayHereSandboxClient, observeStripe, providerStatus } from '../../../shared/payments/reconciliation.js';
+import { readStripeCapturedCharge } from '../../../shared/payments/stripe-transfers.js';
 import { capturePostingSelect, lockPaymentOrder, matchesCapturePosting, recordCapture, updatePaymentStatus } from './capture.js';
 import { parse, schema, uuid } from './orders.js';
 
@@ -150,11 +151,32 @@ export function makePaymentReconciliationController(auth: AuthService) {
       const orderId = parse(uuid, rawId);
       const order = await checkout(db, orderId);
       const observed = await observe(order, actor.user.id);
+      const stripe = order.stripeAttempt;
+      const key = config.STRIPE_TEST_SECRET_KEY;
+      const paymentIntentId = 'paymentIntentId' in observed ? observed.paymentIntentId : undefined;
+      const charge = stripe?.journalId && key && paymentIntentId && observed.status === 'captured'
+        ? await readStripeCapturedCharge(key, { ...stripe, amountMinor: order.amountMinor }, paymentIntentId)
+        : null;
       await assertAdmin(req);
       const current = await checkout(db, orderId);
       const localPayHere = current.payhereAttempt?.events[0];
       const localCaptureRecorded = Boolean(current.stripeAttempt?.journalId || localPayHere?.journalId);
-      const evidence = sameProviderReference(order, current) ? observed : { status: 'unavailable' as const };
+      let evidence = sameProviderReference(order, current) ? observed : { status: 'unavailable' as const };
+      if (current.stripeAttempt?.journalId && evidence.status === 'captured') {
+        if (!charge || !paymentIntentId) evidence = { status: 'unavailable' };
+        else if (charge.disputed) evidence = { status: 'chargeback' };
+        else {
+          const currency = charge.currency.toUpperCase();
+          const { _sum } = await db.stripeRefundExecution.aggregate({
+            where: { orderId, status: 'succeeded', paymentIntentId, providerCurrency: currency, settlement: { postedAt: { not: null } } },
+            _sum: { amountMinor: true, providerAmountMinor: true },
+          });
+          const settledMinor = (currency === 'LKR' ? _sum.amountMinor : _sum.providerAmountMinor) ?? 0;
+          if (charge.amount_refunded !== settledMinor) {
+            evidence = { status: charge.amount_refunded === charge.amount_captured ? 'refunded' : 'mismatch' };
+          }
+        }
+      }
       return {
         orderId, gateway: gatewayFor(current), localStatus: current.status, localCaptureRecorded,
         captureEvidence: recordedCaptureEvidence(current),

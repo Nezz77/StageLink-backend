@@ -19,6 +19,8 @@ for (const currency of ['LKR', 'SGD'] as const) test(`administrator reconciliati
   let matches = true;
   let gatewayReads = 0;
   let capabilitiesReads = 0;
+  let chargeDisputed = false;
+  let refundedMinor = 0;
   const deps = resources(config);
   const users: string[] = [];
   let bookingId: string | undefined;
@@ -31,6 +33,18 @@ for (const currency of ['LKR', 'SGD'] as const) test(`administrator reconciliati
       gatewayReads++;
       assert.equal(init?.method, 'GET');
       return Promise.resolve(Response.json({ ...stripePayload, amount_total: matches ? expectedAmount : 100 }));
+    }
+    if (typeof input === 'string' && input.startsWith('https://api.stripe.com/v1/payment_intents/pi_reconciliation?')) {
+      assert.equal(init?.method, 'GET');
+      const providerCurrency = currency.toLowerCase();
+      return Promise.resolve(Response.json({
+        id: 'pi_reconciliation', object: 'payment_intent', livemode: false, currency: providerCurrency,
+        amount_received: expectedAmount, status: 'succeeded',
+        latest_charge: {
+          object: 'charge', payment_intent: 'pi_reconciliation', livemode: false, currency: providerCurrency,
+          paid: true, captured: true, disputed: chargeDisputed, amount_captured: expectedAmount, amount_refunded: refundedMinor,
+        },
+      }));
     }
     if (typeof input === 'string' && input.startsWith('https://api.stripe.com/v1/')) {
       capabilitiesReads++;
@@ -115,7 +129,8 @@ for (const currency of ['LKR', 'SGD'] as const) test(`administrator reconciliati
     stripePayload = {
       id: attempt.sessionId, client_reference_id: attempt.id, object: 'checkout.session', livemode: false,
       mode: 'payment', currency: currency.toLowerCase(), status: 'complete', payment_status: 'paid',
-      expires_at: expiresAt.getTime() / 1000, url: null, customer_details: { email: 'private@example.test' },
+      expires_at: expiresAt.getTime() / 1000, url: null, payment_intent: 'pi_reconciliation',
+      customer_details: { email: 'private@example.test' },
     };
     const observed = await fetch(endpoint, admin);
     assert.equal(observed.status, 200);
@@ -174,10 +189,14 @@ for (const currency of ['LKR', 'SGD'] as const) test(`administrator reconciliati
 
     // Existing captures can lack an event-to-journal link and still retain their accounting history.
     await deps.db.stripeEvent.update({ where: { id: paidEvent }, data: { captureJournalId: null } });
+    chargeDisputed = currency === 'LKR';
+    refundedMinor = currency === 'SGD' ? 120 : 0;
     const historical = await (await fetch(endpoint, admin)).json();
     assert.equal(historical.captureEvidence, 'unverified');
     assert.equal(historical.localCaptureRecorded, true);
-    assert.equal(historical.providerStatus, 'captured');
+    assert.equal(historical.providerStatus, chargeDisputed ? 'chargeback' : 'mismatch');
+    assert.equal(historical.assessment, 'needs_review');
+    assert.equal(historical.localStatus, 'paid');
   } finally {
     try {
       if (orderId) {

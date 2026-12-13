@@ -91,12 +91,13 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       feeProviderReads++;
       if (feeEvidenceUnavailable) return new Response(null, { status: 503 });
       const id = url.pathname.split('/').at(-1)!;
-      const amount = captureAmounts.get(id);
+      const currency = id === 'pi_service' ? 'usd' : 'lkr';
+      const amount = currency === 'usd' ? usdChargeMinor : captureAmounts.get(id);
       assert.ok(amount);
       return Response.json({
-        id, object: 'payment_intent', livemode: false, currency: 'lkr', amount_received: amount, status: 'succeeded',
+        id, object: 'payment_intent', livemode: false, currency, amount_received: amount, status: 'succeeded',
         latest_charge: {
-          object: 'charge', payment_intent: id, livemode: false, currency: 'lkr', paid: true, captured: true,
+          object: 'charge', payment_intent: id, livemode: false, currency, paid: true, captured: true,
           disputed: feeChargeDisputed, amount_captured: amount, amount_refunded: providerRefunds.get(id)?.amount ?? 0,
         },
       });
@@ -280,6 +281,9 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.deepEqual(await (await submit(advance.id)).json(), settled);
     assert.equal(await postedBalance(deps.db, advance.accountId), 0n);
     const auditAdmin = await fixture('admin');
+    const reconciledCharge = await (await fetch(base + 'admin/payment-orders/' + advance.id + '/reconciliation', auditAdmin)).json();
+    assert.equal(reconciledCharge.providerStatus, 'captured');
+    assert.equal(reconciledCharge.assessment, 'consistent');
     const auditPath = (gateway: 'stripe' | 'payhere', id: string) => base + `admin/refund-executions/${gateway}/${id}/audit`;
     const audited = (gateway: 'stripe' | 'payhere', id: string) => fetch(auditPath(gateway, id), auditAdmin);
     const verifiedChecks = { approvedRefund: true, originalReservation: true, settlementPosted: true };

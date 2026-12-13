@@ -54,22 +54,30 @@ async function get(key: string, path: string, send: typeof fetch): Promise<unkno
   return response.json();
 }
 
+export async function readStripeCapturedCharge(
+  key: string, attempt: Parameters<typeof stripeCharge>[0], paymentIntentId: string, send = fetch,
+) {
+  try {
+    const raw = await get(key, 'payment_intents/' + encodeURIComponent(paymentIntentId) + '?expand%5B%5D=latest_charge', send);
+    const data = paymentIntent.parse(raw);
+    const charge = stripeCharge(attempt);
+    if (data.id !== paymentIntentId || data.latest_charge.payment_intent !== paymentIntentId ||
+      data.currency !== charge.currency.toLowerCase() || data.latest_charge.currency !== data.currency ||
+      data.amount_received !== charge.amountMinor || data.latest_charge.amount_captured !== charge.amountMinor ||
+      data.latest_charge.amount_refunded > charge.amountMinor) return null;
+    return data.latest_charge;
+  } catch { return null; }
+}
+
 export async function inspectStripeTransferCapture(key: string, attempt: Capture, send = fetch) {
   if (!key.startsWith('sk_test_')) return 'unavailable' as const;
   const observed = await observeStripe(key, attempt, send);
   if (observed.status !== 'captured' || !observed.paymentIntentId ||
     (attempt.refundPaymentIntentId && observed.paymentIntentId !== attempt.refundPaymentIntentId)) return 'unavailable' as const;
-  try {
-    const id = observed.paymentIntentId;
-    const raw = await get(key, 'payment_intents/' + encodeURIComponent(id) + '?expand%5B%5D=latest_charge', send);
-    const data = paymentIntent.parse(raw);
-    const charge = stripeCharge(attempt);
-    if (data.id !== id || data.latest_charge.payment_intent !== id ||
-      data.currency !== charge.currency.toLowerCase() || data.latest_charge.currency !== data.currency ||
-      data.amount_received !== charge.amountMinor || data.latest_charge.amount_captured !== charge.amountMinor) return 'unavailable' as const;
-    return data.latest_charge.disputed || data.latest_charge.amount_refunded !== (attempt.refundMinor ?? 0)
-      ? 'review_required' as const : 'verified' as const;
-  } catch { return 'unavailable' as const; }
+  const charge = await readStripeCapturedCharge(key, attempt, observed.paymentIntentId, send);
+  if (!charge) return 'unavailable' as const;
+  return charge.disputed || charge.amount_refunded !== (attempt.refundMinor ?? 0)
+    ? 'review_required' as const : 'verified' as const;
 }
 
 export async function verifyStripeTransferCapture(key: string, attempt: Capture, send = fetch) {
