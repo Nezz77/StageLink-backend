@@ -15,6 +15,9 @@ import { hasJournalSqlState, openAccount, postedBalance, postJournal } from '../
 import { resources } from '../shared/resources.js';
 import { serverClock } from './fixtures/server-clock.js';
 
+const originalStripeIssuer = { legalName: 'Original Stripe Fixture', registeredAddress: '25 Fixture Road, Colombo' };
+const originalPayHereIssuer = { legalName: 'Original PayHere Fixture', registeredAddress: '12 Fixture Lane, Colombo' };
+
 const config = readConfig({
   ...process.env, AUTH_RATE_PREFIX: 'stripe-refund-test-' + randomUUID(),
   STRIPE_TEST_REFUND_EXECUTION: 'true', STRIPE_TEST_PAYOUT_TRANSFERS: 'true',
@@ -22,6 +25,7 @@ const config = readConfig({
   PAYHERE_SANDBOX_REFUND_EXECUTION: 'true', PAYHERE_SANDBOX_RETRIEVAL_APP_ID: 'fixture-app', PAYHERE_SANDBOX_RETRIEVAL_APP_SECRET: 'fixture-secret',
   PAYHERE_SANDBOX_MANUAL_REFUND_RECONCILIATION: 'true',
   MANUAL_SANDBOX_PAYOUT_RECONCILIATION: 'true',
+  BOOKING_DOCUMENT_ISSUER: JSON.stringify({ legalName: 'Current Fixture Issuer', registeredAddress: '42 Fixture Road, Colombo' }),
 });
 if (config.NODE_ENV !== 'test' || !new URL(config.DATABASE_URL).pathname.endsWith('_test')) {
   throw new Error('Stripe refund execution requires an isolated *_test database.');
@@ -182,8 +186,8 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       captureAmounts.set(intent, order.amountMinor);
       const sessionId = 'cs_test_' + randomUUID().replaceAll('-', '');
       const expiresAt = new Date(Math.floor(Date.now() / 1000 + 2100) * 1000);
-      const journalId = await recordCapture(tx, order, 'stripe', sessionId, 'paid', new Date());
       const inUsd = intent === 'pi_service';
+      const journalId = await recordCapture(tx, order, 'stripe', sessionId, 'paid', new Date(), inUsd ? originalStripeIssuer : undefined);
       const attempt = await tx.stripeAttempt.create({ data: {
         orderId: order.id, sessionId, journalId, createdAt: new Date(), expiresAt, returnUrl: 'https://stage.test',
         ...(inUsd ? { chargeCurrency: 'USD', chargeAmountMinor: usdChargeMinor, currencyRateUpdatedAt: new Date() } : {}),
@@ -200,7 +204,7 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       const attempt = await tx.payHereAttempt.create({ data: {
         orderId: order.id, createdAt: new Date(), expiresAt: new Date(Date.now() + 60_000),
       } });
-      const journalId = await recordCapture(tx, order, 'payhere', attempt.id, 'paid', new Date());
+      const journalId = await recordCapture(tx, order, 'payhere', attempt.id, 'paid', new Date(), originalPayHereIssuer);
       await tx.payHereEvent.create({ data: { attemptId: attempt.id, statusCode: '2', reportedPaymentId: capturedPaymentId, journalId } });
       payHereAttemptId = attempt.id;
       activePayHerePaymentId = capturedPaymentId;
@@ -351,8 +355,10 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       version: 2, kind: 'receipt', issuedAt: stripeRow.settlement!.postedAt!.toISOString(),
       orderId: advance.id, purpose: 'advance', amountMinor: 150001, gateway: 'Stripe',
       disposition: 'refunded', refundExecutionId: settled.id, journalId: stripeRow.settlementId, refundContext: 'cancellation',
-      stripeAmount: { currency: 'USD', amountMinor: usdChargeMinor },
+      stripeAmount: { currency: 'USD', amountMinor: usdChargeMinor }, issuer: originalStripeIssuer,
     });
+    const unbrandedReceipt = await refundReceipt(settledDeposit.id);
+    assert.equal((unbrandedReceipt.snapshot as { issuer?: unknown }).issuer, undefined);
     for (const _ of [0, 1]) await processBookingDocuments(deps.db, store);
     const receiptPath = base + 'documents/' + stripeReceipt.id;
     const documents = await (await fetch(base + 'bookings/' + booking.id + '/documents', customer)).json();
@@ -368,6 +374,8 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.match(receiptBytes.toString('latin1'), /^%PDF-/);
     const receiptStructure = execFileSync('pdfinfo', ['-struct-text', '-'], { input: receiptBytes, encoding: 'utf8' });
     assert.match(receiptStructure, /H1 \(block\)\s+"Refund receipt\s*"/);
+    assert.ok(receiptStructure.includes(originalStripeIssuer.legalName));
+    assert.ok(!receiptStructure.includes('Current Fixture Issuer'));
     const ledgerRow = /Lbl \(block\)\s+"Ledger amount\s*"\s+LBody \(block\)\s+"LKR 1500\.01\s*"/;
     const stripeRowText = new RegExp('Lbl \\(block\\)\\s+"Stripe refund amount\\s*"\\s+LBody \\(block\\)\\s+"USD ' +
       (usdChargeMinor / 100).toFixed(2).replace('.', '\\.') + '\\s*"');
@@ -418,7 +426,7 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       version: 2, kind: 'receipt', issuedAt: completedPayHere.settlement!.postedAt!.toISOString(),
       orderId: balance.id, purpose: 'balance', amountMinor: 150001, gateway: 'PayHere',
       disposition: 'refunded', refundExecutionId: completedPayHere.id, journalId: completedPayHere.settlementId,
-      refundContext: 'cancellation',
+      refundContext: 'cancellation', issuer: originalPayHereIssuer,
     });
 
     const renter = await fixture('renter');
@@ -1149,7 +1157,7 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
         where: { id: settledManual.settlementId },
       })).postedAt!.toISOString(), purpose: 'deposit', amountMinor: damageRefundMinor, gateway: 'PayHere',
       orderId: depositOrderId, disposition: 'refunded', refundExecutionId: evidence.id, journalId: settledManual.settlementId,
-      refundContext: 'deposit_claim', refundMethod: 'manual_bank',
+      refundContext: 'deposit_claim', refundMethod: 'manual_bank', issuer: originalPayHereIssuer,
     });
     assert.match((await renderBookingDocument(manualReceipt)).toString('latin1'), /^%PDF-/);
     const manualDepositView = await (await fetch(base + 'bookings/' + partial.bookingId + '/damage-claim', customer)).json();

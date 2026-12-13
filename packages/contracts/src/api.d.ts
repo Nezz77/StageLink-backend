@@ -19035,6 +19035,12 @@ export interface operations {
                                 refundContext: "cancellation" | "deposit_claim" | "arbitration";
                                 /** @enum {string} */
                                 refundMethod?: "manual_bank";
+                                issuer?: {
+                                    legalName: string;
+                                    registeredAddress: string;
+                                    registrationNumber?: string;
+                                    taxRegistration?: string;
+                                };
                             }) | ({
                                 /** @enum {string} */
                                 kind: "settlement";
@@ -19232,6 +19238,12 @@ export interface operations {
                             refundContext: "cancellation" | "deposit_claim" | "arbitration";
                             /** @enum {string} */
                             refundMethod?: "manual_bank";
+                            issuer?: {
+                                legalName: string;
+                                registeredAddress: string;
+                                registrationNumber?: string;
+                                taxRegistration?: string;
+                            };
                         }) | ({
                             /** @enum {string} */
                             kind: "settlement";
@@ -19426,6 +19438,12 @@ export interface operations {
                             refundContext: "cancellation" | "deposit_claim" | "arbitration";
                             /** @enum {string} */
                             refundMethod?: "manual_bank";
+                            issuer?: {
+                                legalName: string;
+                                registeredAddress: string;
+                                registrationNumber?: string;
+                                taxRegistration?: string;
+                            };
                         }) | ({
                             /** @enum {string} */
                             kind: "settlement";

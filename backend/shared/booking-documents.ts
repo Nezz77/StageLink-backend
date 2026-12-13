@@ -27,7 +27,7 @@ const receipt = z.discriminatedUnion('version', [
   z.object({
     ...receiptFields, version: z.literal(2), disposition: z.literal('refunded'), amountMinor: minor.positive(),
     refundExecutionId: z.uuid(), journalId: z.uuid(), refundContext: z.enum(['cancellation', 'deposit_claim', 'arbitration']),
-    refundMethod: z.literal('manual_bank').optional(),
+    refundMethod: z.literal('manual_bank').optional(), issuer: bookingDocumentIssuer.optional(),
   }),
 ]);
 const settlementReference = { settlementId: z.uuid(), journalId: z.uuid() };
