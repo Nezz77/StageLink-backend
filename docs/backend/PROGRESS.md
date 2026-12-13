@@ -2,6 +2,10 @@
 
 Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 13 December payout release check
+
+The payout statement smoke check reads the latest manual PayHere refund review for each rental deduction or arbitration refund. It matches the audit to the same order, booking, allocation and amount before accepting the settlement. The isolated StageLink API verified both allocation types and rejected an audit that reported the wrong amount while the provider and administrator still received matching private payout PDFs. The check uses existing staging credentials. The Mac readiness fingerprint still matches the [manual refund audit release](#13-december-manual-payhere-refund-audit). External bank settlement evidence remains open.
+
 ## 13 December manual PayHere refund audit
 
 The manual refund audit matches the approved rental or arbitration allocation to the independent review, original reserve, exact settlement journal and receipt snapshot. The isolated gateway fixtures passed for rental and arbitration refunds. Pending reviews, evidence for a different order, unauthorised users and a receipt with the wrong amount were rejected. The audit reads StageLink's evidence. The release criteria still require external proof for an actual bank transfer. [Backend PR #180](https://github.com/Nezz77/StageLink-backend/pull/180).
