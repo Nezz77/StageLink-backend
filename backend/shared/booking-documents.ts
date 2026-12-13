@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { jsPDF } from 'jspdf';
+import { createRequire } from 'node:module';
+import PDFDocument from 'pdfkit';
 import { z } from 'zod';
 import type { BookingDocument, BookingDocumentKind, Prisma } from '../generated/prisma/client.js';
 import type { MediaStore } from './media-store.js';
@@ -71,8 +72,12 @@ export const documentNumber = (kind: BookingDocumentKind, id: string) =>
 const titles = { invoice: 'Booking invoice', receipt: 'Payment receipt', settlement: 'Provider settlement statement' };
 const refundContexts = { cancellation: 'Booking cancellation', deposit_claim: 'Rental deposit claim', arbitration: 'Dispute arbitration' };
 const amount = (minorUnits: number) => 'LKR ' + (minorUnits / 100).toFixed(2);
+const require = createRequire(import.meta.url);
+const regularFont = require.resolve('dejavu-fonts-ttf/ttf/DejaVuSans.ttf');
+const boldFont = require.resolve('dejavu-fonts-ttf/ttf/DejaVuSans-Bold.ttf');
+const points = (millimeters: number) => millimeters * 72 / 25.4;
 
-export function renderBookingDocument(record: Pick<BookingDocument, 'id' | 'kind' | 'bookingId' | 'snapshot'>) {
+export async function renderBookingDocument(record: Pick<BookingDocument, 'id' | 'kind' | 'bookingId' | 'snapshot'>) {
   const snapshot = documentSnapshot.parse(record.snapshot);
   if (snapshot.kind !== record.kind) throw new Error('Document kind mismatch');
   const bank = snapshot.kind === 'settlement' && snapshot.version === 2 ? snapshot.bankSettlement : undefined;
@@ -82,25 +87,6 @@ export function renderBookingDocument(record: Pick<BookingDocument, 'id' | 'kind
     ? (manual ? 'Manual payout settlement' : 'Bank payout settlement') + (movement.state === 'reversed' ? ' reversal' : '')
     : snapshot.kind === 'receipt' && snapshot.version === 2 ? 'Refund receipt' : titles[snapshot.kind];
   const number = documentNumber(record.kind, record.id);
-  const pdf = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
-  pdf.setFileId(record.id.replaceAll('-', ''));
-  pdf.setCreationDate(new Date(snapshot.issuedAt));
-  pdf.setProperties({ title: 'StageLink ' + title, author: 'StageLink', subject: 'Sandbox record' });
-  pdf.setLanguage('en');
-  pdf.viewerPreferences({ DisplayDocTitle: true });
-  pdf.setFillColor(255, 255, 255);
-  pdf.rect(0, 0, 210, 297, 'F');
-  pdf.setFillColor(25, 18, 44);
-  pdf.rect(0, 0, 210, 34, 'F');
-  pdf.setTextColor(255, 255, 255);
-  pdf.setFont('helvetica', 'bold');
-  pdf.setFontSize(20);
-  pdf.text('StageLink', 17, 17);
-  pdf.setFontSize(9);
-  pdf.text('SANDBOX RECORD', 17, 25);
-  pdf.setTextColor(34, 30, 44);
-  pdf.setFontSize(17);
-  pdf.text(title, 17, 48);
   const rows: [string, string][] = [
     ['Document', number], ['Booking', record.bookingId], ['Issued (UTC)', snapshot.issuedAt],
   ];
@@ -159,21 +145,59 @@ export function renderBookingDocument(record: Pick<BookingDocument, 'id' | 'kind
       }
       break;
   }
-  let y = 65;
+
+  const pdf = new PDFDocument({
+    size: 'A4', margin: 0, pdfVersion: '1.7', tagged: true, lang: 'en', displayTitle: true, font: regularFont,
+    info: { Title: 'StageLink ' + title, Author: 'StageLink', Subject: 'Sandbox record ' + number, CreationDate: new Date(snapshot.issuedAt) },
+  });
+  const left = points(17);
+  pdf.markContent('Artifact', { type: 'Layout' });
+  pdf.rect(0, 0, pdf.page.width, points(34)).fill('#19122c');
+  pdf.endMarkedContent();
+
+  const document = pdf.struct('Document');
+  pdf.addStructure(document);
+  document.add(pdf.struct('P', {}, () => {
+    pdf.font(boldFont).fontSize(20).fillColor('#ffffff').text('StageLink ', left, points(10));
+  }));
+  document.add(pdf.struct('P', {}, () => {
+    pdf.fontSize(9).text('SANDBOX RECORD ', left, points(21));
+  }));
+  document.add(pdf.struct('H1', {}, () => {
+    pdf.fontSize(17).fillColor('#221e2c').text(title + ' ', left, points(41));
+  }));
+
+  const details = pdf.struct('L');
+  document.add(details);
+  const labelWidth = points(52);
+  const valueWidth = points(120);
+  const valueX = points(73);
+  let y = points(61);
   for (const [label, value] of rows) {
-    pdf.setFontSize(10);
-    pdf.setFont('helvetica', 'bold');
-    pdf.text(label, 17, y);
-    pdf.setFont('helvetica', 'normal');
-    const lines = pdf.splitTextToSize(value, 119) as string[];
-    pdf.text(lines, 73, y);
-    y += 8 + (lines.length - 1) * 5;
+    const labelText = label + ' ';
+    const valueText = value + ' ';
+    const labelHeight = pdf.font(boldFont).fontSize(10).heightOfString(labelText, { width: labelWidth });
+    const valueHeight = pdf.font(regularFont).heightOfString(valueText, { width: valueWidth });
+    const row = pdf.struct('LI');
+    details.add(row);
+    row.add(pdf.struct('Lbl', {}, () => { pdf.font(boldFont).text(labelText, left, y, { width: labelWidth }); }));
+    row.add(pdf.struct('LBody', {}, () => { pdf.font(regularFont).text(valueText, valueX, y, { width: valueWidth }); }));
+    row.end();
+    y += Math.max(points(8), Math.max(labelHeight, valueHeight) + points(3));
   }
-  pdf.setDrawColor(215, 208, 228);
-  pdf.line(17, 275, 193, 275);
-  pdf.setFontSize(8);
-  pdf.text('StageLink sandbox record. For testing purposes.', 17, 283);
-  return Buffer.from(pdf.output('arraybuffer'));
+  details.end();
+
+  pdf.markContent('Artifact', { type: 'Layout' });
+  pdf.moveTo(left, points(275)).lineTo(points(193), points(275)).stroke('#d7d0e4');
+  pdf.endMarkedContent();
+  document.add(pdf.struct('P', {}, () => {
+    pdf.font(regularFont).fontSize(8).text('StageLink sandbox record. For testing purposes. ', left, points(280));
+  }));
+  document.end();
+  pdf.end();
+  const chunks: Buffer[] = [];
+  for await (const chunk of pdf) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks);
 }
 
 export async function processBookingDocuments(db: Resources['db'], store: MediaStore) {
@@ -193,7 +217,7 @@ export async function processBookingDocuments(db: Resources['db'], store: MediaS
     if (!row) break;
     let status: 'ready' | 'failed' = 'ready';
     try {
-      await store.put(documentKey(row.id, leaseId), renderBookingDocument(row), 'application/pdf');
+      await store.put(documentKey(row.id, leaseId), await renderBookingDocument(row), 'application/pdf');
     } catch {
       status = 'failed';
     }
