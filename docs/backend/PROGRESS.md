@@ -2,6 +2,12 @@
 
 Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 13 December Text.lk receipt audit
+
+The staging worker can check existing Text.lk receipts for a controlled member's completed OTP verification, booking reminder and promotional campaign. The audit requires locally delivered records for the same recipient and three distinct provider IDs before requesting any receipts. It uses GET requests, works with delivery disabled and returns check results without recipient or provider identifiers.
+
+The isolated candidate passed 133 unit tests, 58 integration tests and the PostgreSQL restore check. Simulated Text.lk responses verified receipt matching and rejected a mismatched recipient. The active preview database passed its restore drill before the API and worker were updated. All eleven Mac preview checks passed on fingerprint `7a12277fe37539ee6b6f211aebe4177c202f351bdd52be22f64caa2f87f3cab1` and schema `20261213160000_refund_receipt_issuer`. The deployed audit rejected missing fixture records before requesting provider receipts. This run sent no messages. P17 still requires delivery to a controlled real inbox and handset. [Audit command](README.md#staging-sms-delivery-evidence).
+
 ## 13 December payout and SMS gateway privacy checks
 
 The release verifier now checks the manual payout audit and member SMS campaign receipt through the direct public Mac HTTPS relay. Both routes must return StageLink's HTTP 401 response with `Cache-Control: private, no-store` for an anonymous request. Tests rejected exposed results, proxy-generated sign-in responses and cacheable denials.

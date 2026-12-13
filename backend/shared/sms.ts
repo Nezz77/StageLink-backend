@@ -70,12 +70,17 @@ export class TextLk {
         }
     }
     async read(providerId: string, targetDigest: string): Promise<SmsResult> {
-        if (!smsEnabled(this.config) || !this.config.TEXTLK_TOKEN)
+        if (!smsEnabled(this.config))
+            return { status: 'unknown', providerId, code: 'SMS_DISABLED' };
+        return this.lookupReceipt(providerId, targetDigest);
+    }
+    async lookupReceipt(providerId: string, targetDigest: string): Promise<SmsResult> {
+        if (!this.config.TEXTLK_TOKEN || !this.config.TEXTLK_SENDER)
             return { status: 'unknown', providerId, code: 'SMS_DISABLED' };
         try {
             if (!providerMessageId.safeParse(providerId).success)
                 throw Error();
-            const response = await fetch('https://app.text.lk/api/v3/sms/' + encodeURIComponent(providerId), { redirect: 'error', signal: AbortSignal.timeout(8000), headers: { Authorization: 'Bearer ' + this.config.TEXTLK_TOKEN, Accept: 'application/json' } });
+            const response = await fetch('https://app.text.lk/api/v3/sms/' + encodeURIComponent(providerId), { method: 'GET', redirect: 'error', signal: AbortSignal.timeout(8000), headers: { Authorization: 'Bearer ' + this.config.TEXTLK_TOKEN, Accept: 'application/json' } });
             const text = await response.text();
             if (!response.ok || text.length > 16384)
                 throw Error();

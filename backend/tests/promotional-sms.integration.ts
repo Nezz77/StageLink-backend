@@ -8,8 +8,9 @@ import { readConfig } from '../shared/config.js';
 import { resources } from '../shared/resources.js';
 import { processPromotionalSms } from '../shared/promotional-sms.js';
 import { sealSmsNumber } from '../shared/sms-verification.js';
-import { smsDigest, type SmsResult, type TextLk } from '../shared/sms.js';
+import { smsDigest, type SmsResult, TextLk } from '../shared/sms.js';
 import { runSmsDeliverySmoke } from '../scripts/sms-delivery-smoke.js';
+import { verifySmsProviderReceipts } from '../scripts/sms-provider-audit.js';
 const config = readConfig({ ...process.env, AUTH_RATE_PREFIX: 'promo-sms-' + randomUUID(), PROMOTIONAL_SMS_DELIVERY: 'true', SMS_VERIFICATION_ENABLED: 'false', BOOKING_SMS_REMINDERS: 'false', TEXTLK_TOKEN: 'fixture-token', TEXTLK_SENDER: 'StageLink', SMS_HOURLY_LIMIT: '100' });
 if (config.NODE_ENV !== 'test' || !new URL(config.DATABASE_URL).pathname.endsWith('_test'))
     throw Error('Promotional SMS requires the isolated test database');
@@ -138,7 +139,7 @@ test('promotional SMS freezes a reviewed audience and honors consent, cancellati
         try {
             const verified = await deps.db.smsVerification.create({ data: {
                 userId: member.id, targetDigest: digest, last4: '4567', expiresAt: new Date(now.getTime() + 60000),
-                status: 'delivered', confirmedAt: now, providerId: 'fixture-verify-' + randomUUID(),
+                status: 'delivered', confirmedAt: now, checkedAt: now, providerId: 'fixture-verify-' + randomUUID(),
             } });
             const reminder = await deps.db.bookingSmsReminder.create({ data: {
                 bookingId: smokeBooking.id, recipientId: member.id, startsAt, dueAt: now, offsetHours: 2,
@@ -156,6 +157,50 @@ test('promotional SMS freezes a reviewed audience and honors consent, cancellati
                 'admin_reminder_matches_member',
                 'campaign_member_delivery_matches',
             ]);
+            const savedCampaign = await status(first.id, member.id);
+            const expectedIds = [verified.providerId, reminder.providerId, savedCampaign.providerId];
+            const fixtures = { memberId: member.id, verificationId: verified.id, reminderId: reminder.id, campaignId: first.id };
+            const auditTransport = new TextLk({ ...config, PROMOTIONAL_SMS_DELIVERY: 'false' });
+            const providerReads: string[] = [];
+            let incorrectReceipt = false;
+            const providerFetch = t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+                const url = new URL(String(input));
+                const providerId = url.pathname.split('/').at(-1)!;
+                assert.equal(url.origin, 'https://app.text.lk');
+                assert.equal(url.pathname, '/api/v3/sms/' + providerId);
+                assert.equal(init?.method, 'GET');
+                assert.equal(init?.redirect, 'error');
+                assert.ok(expectedIds.includes(providerId));
+                providerReads.push(providerId);
+                const target = incorrectReceipt && providerId === reminder.providerId ? '94771234568' : number;
+                return Response.json({ status: true, data: { uid: providerId, to: target, from: 'StageLink', status: 'Delivered' } });
+            });
+            try {
+                const audit = await verifySmsProviderReceipts(deps.db, fixtures, auditTransport);
+                assert.equal(audit.passed, true, JSON.stringify(audit));
+                assert.deepEqual(providerReads.slice().sort(), expectedIds.slice().sort());
+                assert.doesNotMatch(JSON.stringify(audit), /94771234567|fixture-reminder-|fixture-verify-|promo-fixture-/);
+                incorrectReceipt = true;
+                const mismatch = await verifySmsProviderReceipts(deps.db, fixtures, auditTransport);
+                assert.deepEqual(mismatch.checks.filter(check => !check.passed), [{ check: 'reminder_provider_delivered', passed: false }]);
+                const countBeforeInvalidFixture = providerReads.length;
+                assert.equal((await verifySmsProviderReceipts(deps.db, { ...fixtures, memberId: outsider.id }, auditTransport)).passed, false);
+                const reminderWhere = { id: reminder.id };
+                try {
+                    await deps.db.bookingSmsReminder.update({ where: reminderWhere, data: { targetDigest: smsDigest(config, '94771234568') } });
+                    const differentHandset = await verifySmsProviderReceipts(deps.db, fixtures, auditTransport);
+                    assert.deepEqual(differentHandset.checks.filter(check => !check.passed), [{ check: 'same_controlled_recipient', passed: false }]);
+                    await deps.db.bookingSmsReminder.update({ where: reminderWhere, data: { targetDigest: digest, providerId: verified.providerId } });
+                    const duplicateMessage = await verifySmsProviderReceipts(deps.db, fixtures, auditTransport);
+                    assert.deepEqual(duplicateMessage.checks.filter(check => !check.passed), [{ check: 'distinct_provider_messages', passed: false }]);
+                } finally {
+                    await deps.db.bookingSmsReminder.update({ where: reminderWhere, data: { targetDigest: digest, providerId: reminder.providerId } });
+                }
+                assert.equal(providerReads.length, countBeforeInvalidFixture);
+                assert.deepEqual(await status(first.id, member.id), savedCampaign);
+            } finally {
+                providerFetch.mock.restore();
+            }
             await deps.db.smsVerification.delete({ where: { id: verified.id } });
         }
         finally {
