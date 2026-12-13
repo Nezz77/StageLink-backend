@@ -2,6 +2,10 @@
 
 Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 13 December gateway refund verification for payouts
+
+The payout statement checker now binds each gateway refund execution to the same claim or arbitration item, payment order and approved amount. It requires the current provider and posted journal audit before passing. The simulated PayHere arbitration passed with a confirmed refund and failed when that payment returned to processing. The Stripe rental test passed with a matching audit and rejected an unconfirmed refund or a different amount. The verification reads provider records through the existing API and makes no refund submissions. Hosted provider settlement remains open.
+
 ## 13 December PayHere partial refund evidence
 
 The sandbox probe now saves its request and normalized outcome in the same exclusive local attempt record. A follow-up observation verifies that the payment, capture and requested refund match the original fixture. Legacy and interrupted records keep the duplicate-submission guard. Simulated provider tests verified exact amounts, response loss, concurrent submissions and the read-only repeat check. The Mac preview stayed ready on its existing fingerprint because the update only changes the verification command. No PayHere call was made for this rehearsal. The documented payment status alone cannot verify the exact settled partial amount, so P14 and P16 still need the sandbox merchant evidence. [PayHere Retrieval API](https://support.payhere.lk/api-%26-mobile-sdk/retrieval-api).
