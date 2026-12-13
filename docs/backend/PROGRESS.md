@@ -2,6 +2,12 @@
 
 Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 13 December current release financial rehearsal
+
+The exact Mac preview image with fingerprint `0077950c751dab695488c3f2901c5ea11356289f16dbb410e81650d2feb06616` ran in a disposable private HTTPS stack. A synthetic LKR 6,000 Stripe capture funded an arbitration reserve of LKR 5,875 for the customer and LKR 125 in fees. The ledger and administrator and provider reports agreed for the posting day and the entire period. A second provider saw zero amounts for that booking. The live report withheld all financial totals and preserved the operational booking counts, both for each day and for the full period. The payment capabilities response kept live money movement, production documents and manual bank payouts disabled.
+
+The rehearsal verified private dispute evidence, rejected unauthorized, stale and mismatched-capture decisions, and produced one decision and journal on concurrent replay. The synthetic award remained awaiting the gateway. The check made zero provider calls, and cleanup removed all isolated services. The active preview stayed ready on the same fingerprint. Production financial reporting still needs confirmed live settlement evidence.
+
 ## 13 December member campaign delivery verification
 
 The staging SMS check now matches the controlled member's campaign receipt to the administrator's campaign, schedule and delivery totals. The member API returns only that account's delivery status and timestamps. Isolated PostgreSQL and simulated provider responses verified queued, delivered and skipped states, access denial for accounts outside the audience, and continued access to past delivery after opt-out. The exact image for `72ffc72` passed 127 unit tests, 58 integration tests and both migration runs. [Backend PR #183](https://github.com/Nezz77/StageLink-backend/pull/183).
