@@ -2,6 +2,12 @@
 
 Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 13 December combined backend preview
+
+The Mac API and worker run the combined candidate `44c43a8`, which includes the release gateway check, financial document administrator verification, the Stripe fee audit and the SMS reminder evidence check. The exact Docker build passed 121 Node unit tests and 55 PostgreSQL integration tests. All 26 FastAPI tests passed. A second migration found no pending changes, and regenerating the API contracts produced no diff. The separate restore of the active preview database matched table contents, sequences, constraints, indexes, triggers and routines. [Combined backend PR #164](https://github.com/Nezz77/StageLink-backend/pull/164).
+
+The deployed API, worker, FastAPI and public HTTPS relay passed readiness. A signed-in browser saw the same build through protected Vercel, with fingerprint `ded682106481f67e9bee3380e9a55e0099d0e07876f1e02d15c635530b6c95a5` and schema `20261213120000_stripe_receipt_currency`. Anonymous administrator analytics and Stripe arbitration fee audit requests returned HTTP 401 with `Cache-Control: private, no-store`. The deployment reused the active preview database. The previous API and worker image is retained as `stagelink-backend:rollback-before-dec13-combined-44c43a8`. [Protected preview readiness](https://stagelink-git-frontend-nezz77.vercel.app/api/v1/health/ready).
+
 ## 13 December protected Stripe test payment and refund
 
 The signed-in Vercel preview reported Mac build `a087ccbaeb6b7b1e3887ed333cbb630e9b45dfe5c227e5c2af4f1e3273fe9895` and schema `20261213120000_stripe_receipt_currency`. A disposable customer selected SGD for an LKR 6,000 booking advance. The browser opened Stripe Checkout, completed the SGD 23.36 test payment and returned to the same payment order on the protected preview. The booking showed the advance as paid, and the customer opened its private PDF receipt in the booking drawer. The preview rendered the PDF and exposed its download link. [Protected preview readiness](https://stagelink-git-frontend-nezz77.vercel.app/api/v1/health/ready) · [Stripe test mode](https://docs.stripe.com/testing).
