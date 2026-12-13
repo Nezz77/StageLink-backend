@@ -21289,6 +21289,7 @@ export interface operations {
                         localCaptureRecorded: boolean;
                         /** @enum {string|null} */
                         captureEvidence: "signed_callback" | "audited_recovery" | "unverified" | null;
+                        recoveryCaptureVerified: boolean;
                         /** @enum {string} */
                         providerStatus: "not_started" | "unavailable" | "not_found" | "pending" | "expired" | "captured" | "refund_pending" | "refunded" | "chargeback" | "mismatch" | "multiple_payments";
                         /** @enum {string} */

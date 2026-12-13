@@ -29,6 +29,8 @@ test(`sandbox recovery rejects ${blockedCause} and remains idempotent once evide
   const stripeSessions = new Map<string, Record<string, unknown>>();
   const stripeCharges = new Map<string, { currency: string; amount: number }>();
   const payHereAmounts = new Map<string, string>();
+  let payHerePaymentId = '320025071278';
+  let payHereStatus = 'RECEIVED';
   let cleanEvidence = false;
   let stripeReads = 0;
   const deps = resources(config);
@@ -66,7 +68,7 @@ test(`sandbox recovery rejects ${blockedCause} and remains idempotent once evide
       const orderId = url.searchParams.get('order_id')!;
       assert.ok(payHereAmounts.has(orderId));
       return Promise.resolve(Response.json({ status: 1, data: [{
-        payment_id: '320025071278', order_id: orderId, status: 'RECEIVED', currency: 'LKR', amount: payHereAmounts.get(orderId),
+        payment_id: payHerePaymentId, order_id: orderId, status: payHereStatus, currency: 'LKR', amount: payHereAmounts.get(orderId),
       }] }));
     }
     return localFetch(input, init);
@@ -197,13 +199,42 @@ test(`sandbox recovery rejects ${blockedCause} and remains idempotent once evide
     assert.equal(events.length, 1);
     assert.equal(events[0]?.source, 'retrieval');
     assert.equal(events[0]?.journalId, deposited.journalId);
-    assert.equal((await (await fetch(recon(deposit.id), admin)).json()).captureEvidence, 'audited_recovery');
+    const currentDeposit = await (await fetch(recon(deposit.id), admin)).json();
+    assert.equal(currentDeposit.captureEvidence, 'audited_recovery');
+    assert.equal(currentDeposit.recoveryCaptureVerified, true);
+    assert.equal(currentDeposit.localStatus, 'review');
+    assert.equal(currentDeposit.assessment, 'needs_review');
+    assert.doesNotMatch(JSON.stringify(currentDeposit), /320025071278/);
+
+    payHerePaymentId = '320025071279';
+    const mismatchedDeposit = await (await fetch(recon(deposit.id), admin)).json();
+    assert.equal(mismatchedDeposit.captureEvidence, 'audited_recovery');
+    assert.equal(mismatchedDeposit.recoveryCaptureVerified, false);
+    payHerePaymentId = '320025071278';
+    payHereStatus = 'REFUNDED';
+    const refundedDeposit = await (await fetch(recon(deposit.id), admin)).json();
+    assert.equal(refundedDeposit.providerStatus, 'refunded');
+    assert.equal(refundedDeposit.recoveryCaptureVerified, false);
 
     const balance = await order('balance');
     await stripe(balance.id, false);
     const expired = await recover(balance.id, { ...capture, expectedOutcome: 'expired' });
     assert.equal(expired.status, 200);
     assert.equal((await expired.json()).journalId, null);
+
+    if (blockedCause === 'partial refund') {
+      // Start a new request window in this fixture's isolated rate-limit namespace.
+      const stripeLimit = createHmac('sha256', Buffer.from(config.AUTH_JWT_SECRET, 'hex')).update('stripe').digest('hex');
+      await deps.redis.del(`${config.AUTH_RATE_PREFIX}:reconciliation-gateway:${stripeLimit}`);
+      const currentAdvance = await (await fetch(recon(advance.id), admin)).json();
+      assert.equal(currentAdvance.captureEvidence, 'audited_recovery');
+      assert.equal(currentAdvance.recoveryCaptureVerified, true);
+      assert.equal(currentAdvance.localStatus, 'review');
+      cleanEvidence = false;
+      const refundedAdvance = await (await fetch(recon(advance.id), admin)).json();
+      assert.equal(refundedAdvance.providerStatus, 'mismatch');
+      assert.equal(refundedAdvance.recoveryCaptureVerified, false);
+    }
     const recoveredOrders = await deps.db.paymentOrder.findMany({ where: { bookingId: booking.id } });
     const states = new Map(recoveredOrders.map(item => [item.purpose, item.status]));
     assert.deepEqual(states, new Map([['advance', 'review'], ['deposit', 'review'], ['balance', 'cancelled']]));

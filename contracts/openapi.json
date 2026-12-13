@@ -53289,6 +53289,9 @@
                         "unverified"
                       ]
                     },
+                    "recoveryCaptureVerified": {
+                      "type": "boolean"
+                    },
                     "providerStatus": {
                       "type": "string",
                       "enum": [
@@ -53325,6 +53328,7 @@
                     "localStatus",
                     "localCaptureRecorded",
                     "captureEvidence",
+                    "recoveryCaptureVerified",
                     "providerStatus",
                     "assessment",
                     "checkedAt"

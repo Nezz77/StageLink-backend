@@ -19,7 +19,7 @@ const outcome = z.enum(['captured', 'expired']);
 const reason = z.string().trim().min(10).max(500);
 const result = z.object({
   orderId: uuid, gateway: gateway.nullable(), localStatus: status, localCaptureRecorded: z.boolean(),
-  captureEvidence: captureEvidence.nullable(),
+  captureEvidence: captureEvidence.nullable(), recoveryCaptureVerified: z.boolean(),
   providerStatus, assessment: z.enum(['consistent', 'needs_review', 'inconclusive']), checkedAt: z.iso.datetime(),
 });
 const recoveryCommand = z.object({ requestKey: uuid, expectedOutcome: outcome, reason }).strict();
@@ -31,7 +31,7 @@ const recoveryResult = z.object({
 const journal = { select: {
   ...capturePostingSelect,
   stripeCaptureEvent: { select: { attemptId: true, eventType: true } },
-  paymentRecovery: { select: { orderId: true, attemptId: true, gateway: true, outcome: true } },
+  paymentRecovery: { select: { orderId: true, attemptId: true, gateway: true, outcome: true, providerReference: true } },
 } } as const;
 const relations = {
   stripeAttempt: { select: { id: true, sessionId: true, expiresAt: true, chargeCurrency: true, chargeAmountMinor: true, journalId: true, journal } },
@@ -66,8 +66,9 @@ function recordedCaptureEvidence(order: Order): z.infer<typeof captureEvidence> 
   if (!matchesCapturePosting(order, gateway, reference ?? null, posting, true)) return 'unverified';
 
   const recovery = posting.paymentRecovery;
+  const providerReference = stripe?.sessionId ?? callback?.reportedPaymentId;
   if (recovery) return recovery.outcome === 'captured' && recovery.orderId === order.id && recovery.gateway === gateway &&
-    recovery.attemptId === attemptId ? 'audited_recovery' : 'unverified';
+    recovery.attemptId === attemptId && recovery.providerReference === providerReference ? 'audited_recovery' : 'unverified';
   if (callback?.source === 'webhook') return 'signed_callback';
   const event = posting.stripeCaptureEvent;
   const stripeCallback = stripe && event?.attemptId === stripe.id &&
@@ -184,9 +185,14 @@ export function makePaymentReconciliationController(auth: AuthService) {
           evidence = unmatchedStripeRefund(charge.amount_refunded, charge.amount_captured);
         }
       }
+      const capture = recordedCaptureEvidence(current);
+      const recoveryCaptureVerified = capture === 'audited_recovery' && localCaptureRecorded && current.status === 'review' &&
+        evidence.status === 'captured' && (current.stripeAttempt
+          ? 'charge' in observed && observed.charge.amount_refunded === 0
+          : localPayHere?.reportedPaymentId != null && evidence.paymentReference === localPayHere.reportedPaymentId);
       return {
         orderId, gateway: gatewayFor(current), localStatus: current.status, localCaptureRecorded,
-        captureEvidence: recordedCaptureEvidence(current),
+        captureEvidence: capture, recoveryCaptureVerified,
         providerStatus: evidence.status,
         assessment: assessPayment(current.status, localCaptureRecorded, localPayHere?.reportedPaymentId ?? null, evidence),
         checkedAt: new Date().toISOString(),
