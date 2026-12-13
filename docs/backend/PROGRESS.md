@@ -2,6 +2,10 @@
 
 Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 13 December PayHere partial refund evidence
+
+The sandbox probe now saves its request and normalized outcome in the same exclusive local attempt record. A follow-up observation verifies that the payment, capture and requested refund match the original fixture. Legacy and interrupted records keep the duplicate-submission guard. Simulated provider tests verified exact amounts, response loss, concurrent submissions and the read-only repeat check. The Mac preview stayed ready on its existing fingerprint because the update only changes the verification command. No PayHere call was made for this rehearsal. The documented payment status alone cannot verify the exact settled partial amount, so P14 and P16 still need the sandbox merchant evidence. [PayHere Retrieval API](https://support.payhere.lk/api-%26-mobile-sdk/retrieval-api).
+
 ## 13 December current release financial rehearsal
 
 The exact Mac preview image with fingerprint `0077950c751dab695488c3f2901c5ea11356289f16dbb410e81650d2feb06616` ran in a disposable private HTTPS stack. A synthetic LKR 6,000 Stripe capture funded an arbitration reserve of LKR 5,875 for the customer and LKR 125 in fees. The ledger and administrator and provider reports agreed for the posting day and the entire period. A second provider saw zero amounts for that booking. The live report withheld all financial totals and preserved the operational booking counts, both for each day and for the full period. The payment capabilities response kept live money movement, production documents and manual bank payouts disabled.
