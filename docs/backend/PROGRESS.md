@@ -2,6 +2,12 @@
 
 Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 13 December recipient-specific email delivery evidence
+
+The reminder and campaign workers save the exact Message-ID when SMTP accepts the message. The staging checker compares original inbox headers against the saved IDs and the same member's reminder and campaign delivery records. Earlier accepted records keep their status but require fresh messages to supply evidence. The migration and generated API contracts passed locally. The isolated suite passed 133 unit and 58 integration tests, including matches against Mailpit headers, denial for a wrong member, and rejection of a fabricated sender domain or a legacy record without a saved ID.
+
+The Mac preview restored its database into a fresh copy and applied schema `20261213234000_email_delivery_message_ids`. The migration preserved existing values and sequences, left both new columns empty on earlier records, and was a no-op on repeat. The previous image and database remain available for rollback. After correcting the gateway configuration path, all eleven release checks passed on fingerprint `3982a5845c2472af0caff198e3dc1cf7978e8865a409aaeb731406a46abc4731`. The new administrator delivery route returned HTTP 401 with `private, no-store` without authentication. Signed-in Vercel verification for this build, external inbox delivery and handset delivery remain open.
+
 ## 13 December release restore and provider evidence
 
 The exact Mac build `6c34b10e0ebb1e844c1e69726d065bf27431f9395095ff2e0cbfc61482d96474` restored one PostgreSQL snapshot and the corresponding private object archive into fresh volumes. The current API and worker, the preceding build `d554c56c5126c5882959566e23bb4d1c2148d180bcb1f3a9b015965f575f1845`, and the reapplied update all served the same two booking receipts byte for byte with the original sessions. The rehearsal also checked verified administrator access rules, three synthetic SMS delivery records and the member's private campaign receipt. Cleanup removed the test stack and archives. The regular preview's readiness response matched before and after.

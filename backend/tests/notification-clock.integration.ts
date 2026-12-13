@@ -75,7 +75,7 @@ test('booking reminders and verification use database time with fast/slow server
    // Recent claims survive a fast host clock; genuinely interrupted claims recover on a slow one.
    const sentAt=new ActualDate(ActualDate.now()-(skew>0?0:120000));
    await deps.db.bookingSmsReminder.update({where:{id:sms.id},data:{status:'sending',sendingAt:sentAt,providerId:null}});
-   await deps.db.bookingReminder.update({where:{id:email.id},data:{status:'sending',sendingAt:sentAt,acceptedAt:null}});
+   await deps.db.bookingReminder.update({where:{id:email.id},data:{status:'sending',sendingAt:sentAt,acceptedAt:null,smtpMessageId:null}});
    await serverClock(skew,async()=>{await processBookingSmsReminders(deps.db,{...config,BOOKING_SMS_REMINDERS:'false'},transport);await processBookingReminders(deps.db,{...config,BOOKING_EMAIL_REMINDERS:'false'},mailer);});
    assert.equal((await deps.db.bookingSmsReminder.findUniqueOrThrow({where:{id:sms.id}})).status,skew>0?'sending':'unknown');
    assert.equal((await deps.db.bookingReminder.findUniqueOrThrow({where:{id:email.id}})).status,skew>0?'sending':'unknown');

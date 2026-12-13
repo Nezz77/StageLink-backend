@@ -65,6 +65,7 @@ export async function processPromotionalEmail(db: PrismaClient, config: Config, 
 
   let deliveryStatus: 'accepted' | 'failed' | 'unknown';
   let deliveryCode: string | null;
+  const smtpMessageId = `campaign-${message.campaignId}-${message.userId}@${config.SMTP_FROM.split('@')[1]}`;
   try {
     const result = await mailer.sendMail({
       from: config.SMTP_FROM,
@@ -73,7 +74,7 @@ export async function processPromotionalEmail(db: PrismaClient, config: Config, 
       headers: promotionalUnsubscribeHeaders(config, {
         userId: message.userId, email: message.email, consentRevision: message.consentRevision,
       }),
-      messageId: `<campaign-${message.campaignId}-${message.userId}@${config.SMTP_FROM.split('@')[1]}>`,
+      messageId: '<' + smtpMessageId + '>',
       text: [message.body, 'Manage promotional email preferences in your StageLink account: ' + config.WEB_ORIGIN].join('\n\n'),
     });
     deliveryStatus = result.accepted?.length ? 'accepted' : 'failed';
@@ -85,6 +86,7 @@ export async function processPromotionalEmail(db: PrismaClient, config: Config, 
   await db.$executeRaw`
     UPDATE promotional_campaign_recipients
     SET delivery_status=${deliveryStatus}::"CampaignDeliveryStatus", delivery_code=${deliveryCode},
+      smtp_message_id=${deliveryStatus === 'accepted' ? smtpMessageId : null},
       resolved_at=GREATEST(claimed_at, clock_timestamp())
     WHERE campaign_id=${message.campaignId}::uuid AND user_id=${message.userId}::uuid
       AND delivery_status='sending'`;

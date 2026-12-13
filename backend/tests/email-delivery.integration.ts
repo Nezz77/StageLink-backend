@@ -117,6 +117,7 @@ test('booking reminders and campaigns reach the local inbox and agree with admin
       await customer.request(path, 'GET', undefined, 403);
       const message = reminderMessages.find(item => item.MessageID === 'booking-reminder-' + row.id + '@' + senderDomain);
       assert.ok(message, 'An accepted reminder is present in the recipient inbox');
+      assert.equal(record.smtpMessageId, message.MessageID);
       assert.equal(message.Subject, 'Upcoming StageLink booking');
       const detail = await (await mailRequest('message/' + message.ID)).json() as { Text: string };
       assert.ok(detail.Text.includes(row.bookingId));
@@ -152,6 +153,13 @@ test('booking reminders and campaigns reach the local inbox and agree with admin
     assert.equal(sent.length, 1, 'A scheduled campaign is delivered exactly once');
     const [message] = sent;
     assert.equal(message!.MessageID, 'campaign-' + campaignId + '-' + customer.id + '@' + senderDomain);
+    const deliveryPath = 'admin/campaigns/' + campaignId + '/deliveries/';
+    const delivery = await admin.request(deliveryPath + customer.id);
+    assert.equal(delivery.smtpMessageId, message!.MessageID);
+    assert.ok(delivery.resolvedAt);
+    assert.deepEqual(Object.keys(delivery).sort(), ['campaignId', 'recipientId', 'resolvedAt', 'smtpMessageId', 'status']);
+    await customer.request(deliveryPath + customer.id, 'GET', undefined, 403);
+    await admin.request(deliveryPath + artist.id, 'GET', undefined, 404);
     const reminderId = accepted[0]!.id;
     const reminderMessage = reminderMessages.find(item => item.MessageID === 'booking-reminder-' + reminderId + '@' + senderDomain)!;
     const smoke = {
@@ -177,10 +185,21 @@ test('booking reminders and campaigns reach the local inbox and agree with admin
       assert.ok(!JSON.stringify(report).includes(value));
     }
     const wrong = await runCommunicationsSmoke({
-      ...smoke, emailReceipts: { ...smoke.emailReceipts, reminderMessageId: message!.MessageID,
+      ...smoke, emailReceipts: { ...smoke.emailReceipts, senderDomain: 'other.stagelink.test',
+        reminderMessageId: reminderMessage.MessageID.replace(senderDomain!, 'other.stagelink.test'),
         campaignMessageId: message!.MessageID.replace(senderDomain!, 'other.stagelink.test') },
     }, transport);
     assert.ok(wrong.checks.slice(-2).every(check => !check.passed));
+    const wrongRecipient = await runCommunicationsSmoke({
+      ...smoke, emailReceipts: { ...smoke.emailReceipts, recipientId: artist.id,
+        campaignMessageId: 'campaign-' + campaignId + '-' + artist.id + '@' + senderDomain },
+    }, transport);
+    assert.deepEqual(wrongRecipient.checks.at(-1), {
+      check: 'email_campaign_matches_inbox_message_id', passed: false, status: 404,
+    });
+    await deps.db.bookingReminder.update({ where: { id: reminderId }, data: { smtpMessageId: null } });
+    const legacy = await runCommunicationsSmoke(smoke, transport);
+    assert.equal(legacy.checks.find(check => check.check === 'email_reminder_matches_inbox_message_id')?.passed, false);
     const detail = await (await mailRequest('message/' + message!.ID)).json() as { Text: string };
     assert.ok(detail.Text.includes(campaignBody));
     const raw = await (await mailRequest('message/' + message!.ID + '/raw')).text();
