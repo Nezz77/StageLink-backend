@@ -289,6 +289,25 @@ test('account email retries and expiry use PostgreSQL time', async () => {
       assert.equal(row.leaseOwner, null);
       assert.equal(row.lockedUntil, null);
     }
+
+    const first = await mailbox.create({ data: { ...data, createdAt: initial } });
+    const next = await mailbox.create({ data: { ...data, createdAt: new Date(initial.getTime() + 1) } });
+    reject = false;
+    await deliverAuthMail(deps, config, {
+      async sendMail(mail) {
+        if (mail.messageId?.startsWith('<' + first.id + '@')) {
+          const queuedNext = await mailbox.findUniqueOrThrow({ where: { id: next.id } });
+          assert.equal(queuedNext.attempts, 0);
+          assert.equal(queuedNext.lockedUntil, null);
+        }
+        return relay.sendMail();
+      },
+    });
+    for (const { id } of [first, next]) {
+      const row = await mailbox.findUniqueOrThrow({ where: { id } });
+      assert.equal(row.status, 'delivered');
+      assert.equal(row.attempts, 1);
+    }
   } finally {
     try {
       await deps.db.authUser.delete({ where: { id: user.id } });

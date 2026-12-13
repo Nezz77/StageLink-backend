@@ -15,10 +15,11 @@ export function smtpSecurity(config: Config) {
 
 export function createMailer(config: Config) {
   const security = smtpSecurity(config);
+  const requiresTls = security !== 'development';
   return nodemailer.createTransport({ host: config.SMTP_HOST, port: config.SMTP_PORT,
     secure: security === 'implicit_tls', requireTLS: security === 'starttls_required',
     ...(config.SMTP_USER ? { auth: { user: config.SMTP_USER, pass: config.SMTP_PASSWORD } } : {}),
-    connectionTimeout: 3000, greetingTimeout: 3000, socketTimeout: 5000,
+    connectionTimeout: requiresTls ? 8000 : 3000, greetingTimeout: requiresTls ? 5000 : 3000, socketTimeout: 5000,
   });
 }
 export async function deliverAuthMail(deps: Resources, config: Config, transport: Pick<ReturnType<typeof createMailer>, 'sendMail'>) {
@@ -31,14 +32,16 @@ export async function deliverAuthMail(deps: Resources, config: Config, transport
     FROM sweep WHERE m.status = 'pending'
       AND (m.expires_at <= sweep.checked_at OR m.attempts >= ${maxAttempts})
       AND (m.locked_until IS NULL OR m.locked_until <= sweep.checked_at)`;
-  const jobs = await deps.db.$queryRaw<Array<{ id: string; sealed_payload: string; attempts: number }>>`
-    WITH selected AS (
-      SELECT id FROM auth_mail_outbox WHERE status = 'pending' AND expires_at > NOW()
-        AND available_at <= NOW() AND attempts < ${maxAttempts} AND (locked_until IS NULL OR locked_until <= NOW())
-      ORDER BY created_at LIMIT 5 FOR UPDATE SKIP LOCKED
-    ) UPDATE auth_mail_outbox m SET locked_until = clock_timestamp() + INTERVAL '60 seconds', lease_owner = ${owner}::uuid,
-      attempts = attempts + 1 FROM selected WHERE m.id = selected.id RETURNING m.id, m.sealed_payload, m.attempts`;
-  for (const job of jobs) {
+  for (let sent = 0; sent < 5; sent++) {
+    // Start the lease just before handling this job so earlier SMTP attempts cannot spend its lease.
+    const [job] = await deps.db.$queryRaw<Array<{ id: string; sealed_payload: string; attempts: number }>>`
+      WITH selected AS (
+        SELECT id FROM auth_mail_outbox WHERE status = 'pending' AND expires_at > NOW()
+          AND available_at <= NOW() AND attempts < ${maxAttempts} AND (locked_until IS NULL OR locked_until <= NOW())
+        ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED
+      ) UPDATE auth_mail_outbox m SET locked_until = clock_timestamp() + INTERVAL '60 seconds', lease_owner = ${owner}::uuid,
+        attempts = attempts + 1 FROM selected WHERE m.id = selected.id RETURNING m.id, m.sealed_payload, m.attempts`;
+    if (!job) break;
     try {
       const data = payloadSchema.parse(unseal(config.AUTH_MAIL_KEY, job.sealed_payload));
       const token = await deps.db.authToken.findUnique({ where: { digest: digest(data.token) }, include: { user: true } });
