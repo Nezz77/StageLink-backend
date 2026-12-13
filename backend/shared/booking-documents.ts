@@ -85,7 +85,9 @@ export function renderBookingDocument(record: Pick<BookingDocument, 'id' | 'kind
   const pdf = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
   pdf.setFileId(record.id.replaceAll('-', ''));
   pdf.setCreationDate(new Date(snapshot.issuedAt));
-  pdf.setProperties({ title, author: 'StageLink', subject: 'Sandbox record' });
+  pdf.setProperties({ title: 'StageLink ' + title, author: 'StageLink', subject: 'Sandbox record' });
+  pdf.setLanguage('en');
+  pdf.viewerPreferences({ DisplayDocTitle: true });
   pdf.setFillColor(255, 255, 255);
   pdf.rect(0, 0, 210, 297, 'F');
   pdf.setFillColor(25, 18, 44);

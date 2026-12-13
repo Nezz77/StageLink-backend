@@ -349,6 +349,8 @@ List documents at `GET /api/v1/bookings/:id/documents`, preview a snapshot at `G
 
 Booking participants can see the invoice. The customer can see capture and refund receipts. The provider can see their payout reservation, bank settlement and settlement reversal statements. Administrators need an active administrator session and a verified email to list, open, download or retry rendering any of these documents.
 
+Newly rendered booking PDFs declare English as their document language and ask compatible viewers to display a title that identifies the document type. Existing downloads keep their stored bytes. Five synthetic documents had identical rendered pages and extracted text before and after the metadata update. Tagged structure and an assistive-technology reading-order check remain open. [PDF language](https://www.w3.org/WAI/WCAG22/Techniques/pdf/PDF16) · [PDF document title](https://www.w3.org/WAI/WCAG22/Techniques/pdf/PDF18).
+
 Use `BOOKING_DOCUMENT_ISSUER` to rehearse the registered issuer on new invoices and capture receipts. Set a single JSON object with `legalName` and `registeredAddress`. Supply `registrationNumber` and `taxRegistration` only when the issuer has approved those values. Use the registered Latin-script versions for the PDF font. The API saves these fields with each document. A later configuration change applies to future documents, while retries render the original snapshot. Older records remain readable.
 
 The PDFs in this flow carry the sandbox watermark. Production issuance requires an authorized issuer and a document tied to a confirmed live financial record.

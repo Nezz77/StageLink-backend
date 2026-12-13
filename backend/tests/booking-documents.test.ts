@@ -31,11 +31,20 @@ test('server renders each sandbox booking document from its stable snapshot', ()
       orderId: id, disposition: 'refunded', refundContext: 'deposit_claim', refundExecutionId: id, journalId: reference.journalId,
       stripeAmount: { currency: 'USD', amountMinor: 425 } },
   ] as const;
-  for (const snapshot of snapshots) {
+  const expectedTitles = [
+    'Booking invoice', 'Payment receipt', 'Refund receipt', 'Provider settlement statement',
+    'Bank payout settlement', 'Bank payout settlement reversal',
+    'Manual payout settlement', 'Manual payout settlement reversal', 'Payment receipt', 'Refund receipt',
+  ];
+  for (const [index, snapshot] of snapshots.entries()) {
     const record = { id, bookingId, kind: snapshot.kind, snapshot };
     const pdf = renderBookingDocument(record);
-    assert.match(pdf.toString('latin1'), /^%PDF-/);
-    assert.match(pdf.toString('latin1'), /%%EOF$/);
+    const source = pdf.toString('latin1');
+    assert.match(source, /^%PDF-/);
+    assert.match(source, /%%EOF$/);
+    assert.ok(source.includes('/Title (StageLink ' + expectedTitles[index] + ')'));
+    assert.match(source, /\/Lang \(en\)/);
+    assert.match(source, /\/DisplayDocTitle true/);
     assert.deepEqual(renderBookingDocument(record), pdf);
     if ('stripeAmount' in snapshot) {
       const stream = '\nstream\n';
