@@ -2,6 +2,10 @@
 
 Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 13 December current booking PDF accessibility
+
+The exact running worker image, fingerprint `0077950c751dab695488c3f2901c5ea11356289f16dbb410e81650d2feb06616`, generated all twelve synthetic booking PDFs with networking disabled. All twelve passed the automated veraPDF 1.30.4 PDF/UA-1 profile and matched the files from the preceding Safari accessibility tree review byte for byte. This includes the two-currency Stripe charge and refund receipts, rental and manual refund receipts, and bank and manual settlement reversals. The Mac denied native screen capture, so VoiceOver output remains unverified. [VoiceOver text navigation](https://support.apple.com/guide/voiceover/vo2706/mac) · [Earlier Safari review](#13-december-booking-pdf-reader-verification).
+
 ## 13 December protected preview access verification
 
 The signed-in Chrome session reached the protected Vercel readiness route. It returned `ready`, with PostgreSQL and Redis up, schema `20261213120000_stripe_receipt_currency` and build fingerprint `0077950c751dab695488c3f2901c5ea11356289f16dbb410e81650d2feb06616`. All four values matched the public Mac relay. An unsigned request to the Vercel readiness route returned HTTP 302.
