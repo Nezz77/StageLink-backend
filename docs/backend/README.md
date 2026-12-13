@@ -596,7 +596,9 @@ Verified administrators use `GET /api/v1/admin/communications` for delivery-enab
 
 After building the backend, set `STAGELINK_SMOKE_ORIGIN` and `STAGELINK_SMOKE_WEB_ORIGIN` to the staging HTTPS origins, then run `npm --prefix backend run --silent communications:check` with a recently signed-in administrator `{accessToken, csrfToken}` JSON object piped from a protected source to stdin. Do not put tokens in shell arguments. The command checks API readiness, secure SMTP connection and the email/SMS reminder queue APIs. It returns sanitized check names/results and sets a failing exit status for missing access, connection failure, plaintext development SMTP, malformed responses or inconsistent queue flags.
 
-This checks connection readiness, not sender authorization or recipient deliverability. See [Nodemailer SMTP verification](https://nodemailer.com/smtp). SMS provider delivery, actual email delivery, TLS/authentication against the hosted relay, and frontend/Figma controls still need staging verification. No live messages are sent by this command.
+For P17 email delivery evidence, prepare a booking reminder and a one-recipient campaign for the same controlled external inbox. Open each received message's original headers and add `emailReceipts` to the input JSON. This object contains `reminderId`, `campaignId`, the controlled member's `recipientId`, the configured SMTP `senderDomain`, and the received `reminderMessageId` and `campaignMessageId`. Copy the header values without the `Message-ID:` label. The command matches them to accepted records from the administrator APIs and checks that the campaign had exactly one accepted recipient.
+
+The command sends no messages. With no inbox evidence supplied, it verifies the SMTP connection and queue state. [Nodemailer SMTP verification](https://nodemailer.com/smtp).
 
 ## Promotional email
 
