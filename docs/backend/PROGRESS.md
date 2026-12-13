@@ -2,6 +2,12 @@
 
 Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 13 December protected preview access verification
+
+The signed-in Chrome session reached the protected Vercel readiness route. It returned `ready`, with PostgreSQL and Redis up, schema `20261213120000_stripe_receipt_currency` and build fingerprint `0077950c751dab695488c3f2901c5ea11356289f16dbb410e81650d2feb06616`. All four values matched the public Mac relay. An unsigned request to the Vercel readiness route returned HTTP 302.
+
+With Vercel access and no StageLink session, Chrome received StageLink's 401 response from administrator analytics and the member campaign receipt route. The direct Mac receipt request returned HTTP 401 with `Cache-Control: private, no-store`. The verified Vercel connection supports the current release. External inbox and handset delivery and production sign-off remain open. [Protected preview readiness](https://stagelink-git-frontend-nezz77.vercel.app/api/v1/health/ready).
+
 ## 13 December current preview restore and rollback
 
 An isolated Mac rehearsal upgraded from fingerprint `5b65f99524f3838892607456eadaf810336ae91a32bd5d57df45105f935fa7df` to the current preview fingerprint `0077950c751dab695488c3f2901c5ea11356289f16dbb410e81650d2feb06616`. Restoring PostgreSQL and private object storage into fresh volumes preserved a synthetic LKR payment receipt and a synthetic receipt for an SGD charge on an LKR booking byte for byte. Both releases served the PDFs to the original customer and verified administrator sessions, denied anonymous and unauthorized actors, and marked authorized responses `private, no-store`.
@@ -43,7 +49,7 @@ The rehearsal verified private dispute evidence, rejected unauthorized, stale an
 
 The staging SMS check now matches the controlled member's campaign receipt to the administrator's campaign, schedule and delivery totals. The member API returns only that account's delivery status and timestamps. Isolated PostgreSQL and simulated provider responses verified queued, delivered and skipped states, access denial for accounts outside the audience, and continued access to past delivery after opt-out. The exact image for `72ffc72` passed 127 unit tests, 58 integration tests and both migration runs. [Backend PR #183](https://github.com/Nezz77/StageLink-backend/pull/183).
 
-The active preview database passed its restore drill. The Mac API and worker passed all nine release checks on fingerprint `0077950c751dab695488c3f2901c5ea11356289f16dbb410e81650d2feb06616`. An anonymous campaign receipt request returned HTTP 401 with `private, no-store`. The previous image is retained as `stagelink-backend:rollback-before-member-campaign-delivery`. Vercel redirected unsigned requests to sign-in. The signed-in check for this build and delivery to a controlled external handset and inbox remain open.
+The active preview database passed its restore drill. The Mac API and worker passed all nine release checks on fingerprint `0077950c751dab695488c3f2901c5ea11356289f16dbb410e81650d2feb06616`. An anonymous campaign receipt request returned HTTP 401 with `private, no-store`. The previous image is retained as `stagelink-backend:rollback-before-member-campaign-delivery`. The signed-in Vercel readiness route matched this image and rejected a campaign receipt request without a StageLink session. Delivery to a controlled external handset and inbox remains open. [Protected preview evidence](#13-december-protected-preview-access-verification).
 
 ## 13 December booking PDF reader verification
 
