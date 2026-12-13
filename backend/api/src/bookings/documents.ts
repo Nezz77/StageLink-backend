@@ -30,9 +30,15 @@ export function makeDocumentsController(auth: AuthService, store: MediaStore) {
   const profiles = new ProfileService(auth);
   const identity = (req: Request) => auth.authenticate(req.get('Authorization'));
 
+  function administratorAccess(actor: Identity) {
+    const admin = actor.session.activeRole === 'admin' && actor.user.roles.includes('admin');
+    if (admin) profiles.verified(actor);
+    return admin;
+  }
+
   async function read(tx: Prisma.TransactionClient, id: string, actor: Identity) {
     const userId = actor.user.id;
-    const admin = actor.session.activeRole === 'admin' && actor.user.roles.includes('admin');
+    const admin = administratorAccess(actor);
     const row = await tx.bookingDocument.findFirst({
       where: {
         id,
@@ -59,7 +65,7 @@ export function makeDocumentsController(auth: AuthService, store: MediaStore) {
       const actor = await identity(req);
       const bookingId = parse(uuid, id);
       const cursor = raw === undefined ? undefined : parse(uuid, raw);
-      const admin = actor.session.activeRole === 'admin' && actor.user.roles.includes('admin');
+      const admin = administratorAccess(actor);
       const booking = admin ? await db.booking.findUnique({ where: { id: bookingId } })
         : await member(db, bookingId, actor.user.id);
       if (!booking) throw new PublicError(404, 'BOOKING_NOT_FOUND', 'This booking is unavailable.');

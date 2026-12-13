@@ -50,6 +50,14 @@ The retained image issued a fictional LKR receipt through the worker. The receip
 
 Both older services returned HTTP 503 on the newer schema. Restoring their original database and object archive brought both services back to readiness and preserved the original PDF and access rules. The rehearsal used fictional sandbox records on private networks and made no provider calls. Its containers, volumes and temporary archives were removed. The active Mac preview kept fingerprint `a087ccbaeb6b7b1e3887ed333cbb630e9b45dfe5c227e5c2af4f1e3273fe9895`.
 
+### 13 December financial document administrator access
+
+The booking document list, detail, PDF download and render retry now apply the same verified-email requirement as payment administration when a session acts as an administrator. The integration suite verified that an active verified administrator received the same private invoice bytes as the customer. The same administrator session received HTTP 403 on all four routes after the test removed email verification. Both booking participants retained invoice access.
+
+The change passed 119 unit tests and 13 targeted PostgreSQL integration tests across the rental, refund and payout suites. Regenerating the API contracts produced no diff. The disposable database was removed. Production document issuance still requires an authorized issuer and a confirmed live financial record. [Booking document access](README.md#booking-documents).
+
+The exact Mac image built from `fa6756c` passed the same 13 integration tests on a separate PostgreSQL database. The preview then replaced the API and worker using the existing schema `20261213120000_stripe_receipt_currency`. The API, worker and FastAPI each passed readiness. The public relay briefly returned HTTP 503 during the restart, then reported fingerprint `cfa90f0eb8be2402a7f4c3f5f978ff4e182f3e2b363cccf18fe6101131ce589d`. A signed-in browser confirmed the same fingerprint through protected Vercel. An anonymous download request through the Mac relay returned HTTP 401 with `Cache-Control: private, no-store`. The previous image is retained as `stagelink-backend:rollback-before-document-admin-fa6756c`. [Protected preview readiness](https://stagelink-git-frontend-nezz77.vercel.app/api/v1/health/ready).
+
 ## 12 December hosted Gemini verification
 
 The Mac HTTPS preview returned build fingerprint `acc570924a65c24ebbc14b854f4a95e901c1800f059d75a69f6ff4e45469aa26` on schema `20261210111500_event_brief_details`. The hosted administrator smoke generated a fictional artist biography with `gemini-3.1-flash-lite` and recorded successful usage on the first attempt. The test used the owner-confirmed Free tier. [Gemini pricing](https://aistudio.google.com/docs/pricing).
