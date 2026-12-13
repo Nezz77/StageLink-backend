@@ -2,6 +2,16 @@
 
 Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 13 December receipt recovery on the current Mac build
+
+An isolated rehearsal restored PostgreSQL and private object storage to fresh volumes. The running Mac image `7a12277fe37539ee6b6f211aebe4177c202f351bdd52be22f64caa2f87f3cab1` and its rollback image `a26d6fd5671815ee9d6c19e53e66211e74cfed376150ca30be6340b405cd5a95` used schema `20261213160000_refund_receipt_issuer`. Both served the original LKR receipt and the two-currency receipt byte for byte to the original customer and verified administrator sessions. The regional receipt preserved the fictional issuer snapshot, the LKR ledger amount and the SGD charge. Anonymous, unrelated and unverified viewers were denied as expected.
+
+The restored SMS verification, reminder and campaign records retained their receipt identifiers and timestamps. The member campaign receipt stayed private on both images. Reapplying the current image passed all eight SMS audit checks with simulated provider responses. The original Mac preview returned identical readiness before and after the rehearsal. Cleanup removed the temporary services, volumes and archives.
+
+The current Mac worker generated twelve synthetic PDFs in a network-isolated container. All twelve passed veraPDF 1.30.4's PDF/UA-1 profile and the Poppler heading and field order check. The files matched the earlier Safari accessibility-tree samples byte for byte. Actual screen-reader output still needs a manual walkthrough. The combined review's Node and Python jobs passed at runtime commit `ff7bf21`. [GitHub checks](https://github.com/Nezz77/StageLink-backend/actions/runs/49131287509).
+
+A read-only inventory of the running Mac API, worker and database confirmed Stripe test checkout configuration, no PayHere checkout or retrieval configuration, no registered document issuer and no confirmed SMS, payment or settlement fixtures in the active preview. Email still goes to Mailpit. Text.lk still uses the demo sender and all SMS sending flags are disabled. The rehearsal contacted no payment or SMS provider. The protected Vercel route still redirects unsigned requests to sign-in. Signed-in verification of this build, real provider settlement evidence and final P18 sign-off remain open. [Combined backend review](https://github.com/Nezz77/StageLink-backend/pull/197).
+
 ## 13 December Text.lk receipt audit
 
 The staging worker can check existing Text.lk receipts for a controlled member's completed OTP verification, booking reminder and promotional campaign. The audit requires locally delivered records for the same recipient and three distinct provider IDs before requesting any receipts. It uses GET requests, works with delivery disabled and returns check results without recipient or provider identifiers.

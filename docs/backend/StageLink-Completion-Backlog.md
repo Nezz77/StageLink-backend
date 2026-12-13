@@ -6,7 +6,7 @@ Updated 13 December 2026. Scope comes from the final proposal, sections 4, 5 and
 
 **119 of 127 backend build checklist items are complete (93.7%).** The count uses the checkboxes in [Backend build order](#backend-build-order), excluding four frontend-only entries. Each item counts once. Hosted and release gates retain their own acceptance criteria.
 
-The current Mac preview runs the manual payout ledger audit and refund receipt issuer update. The API, worker, AI service and public HTTPS relay passed readiness. Signed-in Vercel verification for this exact release remains open. An earlier protected release verified the Mac connection and private route denials. [Current Mac candidate](PROGRESS.md#13-december-manual-payout-ledger-audit) · [Earlier protected preview check](PROGRESS.md#13-december-protected-preview-access-verification).
+The current Mac preview runs the manual payout ledger audit, refund receipt issuer update and Text.lk receipt audit. The API, worker, AI service and public HTTPS relay passed readiness. The current and rollback images recovered both private PDFs, the original sessions and SMS receipt evidence in an isolated rehearsal. Signed-in Vercel verification for this exact build remains open. [Current Mac recovery](PROGRESS.md#13-december-receipt-recovery-on-the-current-mac-build) · [Earlier protected preview check](PROGRESS.md#13-december-protected-preview-access-verification).
 
 Full PayHere sandbox arbitration refunds and audited recovery are on `main`. Recovery covers uncertain full card refunds for cancellations, rental deposits and arbitration. It checks fresh payment evidence, settles the original reservation once, and records the administrator and journal. Hosted verification and partial PayHere refunds remain open.
 
@@ -46,7 +46,7 @@ The Mac-hosted API and worker pass readiness. An earlier protected Vercel previe
 
 ### Provider requirements checked against the Mac candidate
 
-- The [current provider inventory](PROGRESS.md#13-december-current-provider-gate-inventory) verifies the running API and worker configuration, current Stripe test account capabilities and active preview evidence. Use the inventory to select the next provider rehearsal.
+- The [current Mac inventory](PROGRESS.md#13-december-receipt-recovery-on-the-current-mac-build) verifies the running API and worker configuration and active preview evidence. The [earlier provider inventory](PROGRESS.md#13-december-current-provider-gate-inventory) also checked Stripe test account capabilities.
 - The earlier Mac candidate used a private Mailpit inbox. Stripe test, PayHere checkout and retrieval, and Text.lk were unconfigured during that audit. The preview then had no paid orders or posted journals to reconcile. [Read-only candidate audit](PROGRESS.md#provider-and-settlement-evidence-on-the-mac).
 - The current Mac candidate has Stripe test checkout enabled. Stripe test transfers, PayHere checkout and retrieval, and the registered document issuer are unavailable on this preview. Its current email transport is Mailpit. The earlier audit also found no settlements or documents in the preview database. [Current preview configuration](PROGRESS.md#13-december-communications-preview-and-recovery) · [Earlier settlement audit](PROGRESS.md#12-december-financial-reporting-and-release-checks).
 - PayHere Sandbox simulates card payments. Checkout requires its own sandbox merchant configuration, and retrieved payment and refund evidence must belong to the same sandbox merchant. [PayHere Sandbox](https://support.payhere.lk/sandbox-and-testing).
