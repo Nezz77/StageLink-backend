@@ -126,7 +126,7 @@ The currency selector branch had no Vercel backend settings. Its branch-specific
 
 A separate check sent customer requests directly to the Mac HTTPS API with the exact currency preview origin temporarily configured. Sign-in issued a `Secure`, `HttpOnly`, `SameSite=Strict` refresh cookie. The LKR 6,000 order offered LKR, SGD and USD. A changed SGD amount returned HTTP 409. The accepted quote opened an unpaid SGD 23.36 Stripe test checkout. Stripe's retrieval API confirmed the amount and the currency branch return origin. Reopening the quote returned the locked SGD amount. The session was expired unpaid, the disposable booking and accounts were removed, and the regular frontend origin was restored.
 
-The follow-up rehearsal verified the deployed selector and authenticated checkout creation through the Vercel rewrite. The protected stable frontend then passed the paid return and private receipt check. The Mac requires the exact configured web origin. [Checkout follow-up](#13-december-hosted-stripe-checkout-link-fix) · [Protected payment and refund](#13-december-protected-stripe-test-payment-and-refund) · [Currency preview](https://stagelink-git-integration-stripe-checkout-currencies-nezz77.vercel.app).
+The follow-up rehearsal verified the deployed selector and authenticated checkout creation through the Vercel rewrite. The protected stable frontend then passed the paid return and private receipt check. The Mac requires the exact configured web origin. [Checkout follow-up](#13-december-hosted-stripe-checkout-link-fix) · [Protected payment and refund](#13-december-protected-stripe-test-payment-and-refund) · [Original currency deployment](https://vercel.com/nezz77/stagelink/8P6Hy51fwksMjHuiFw8qLYUtdif1).
 
 ## 11 December stable Mac HTTPS relay
 
