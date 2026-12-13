@@ -150,6 +150,11 @@ export async function renderBookingDocument(record: Pick<BookingDocument, 'id' |
     size: 'A4', margin: 0, pdfVersion: '1.7', tagged: true, lang: 'en', displayTitle: true, font: regularFont,
     info: { Title: 'StageLink ' + title, Author: 'StageLink', Subject: 'Sandbox record ' + number, CreationDate: new Date(snapshot.issuedAt) },
   });
+  // PDFKit's PDF/UA subset writes a CIDSet that can omit component glyphs of accented letters.
+  // PDF/UA-1 permits leaving the CIDSet out, so add the identification through the XMP metadata API.
+  pdf.appendXML(`<rdf:Description xmlns:pdfuaid="http://www.aiim.org/pdfua/ns/id/" rdf:about="">
+    <pdfuaid:part>1</pdfuaid:part>
+  </rdf:Description>`);
   const left = points(17);
   pdf.markContent('Artifact', { type: 'Layout' });
   pdf.rect(0, 0, pdf.page.width, points(34)).fill('#19122c');
