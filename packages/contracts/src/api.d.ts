@@ -24278,6 +24278,7 @@ export interface operations {
                             approvedRefund: boolean;
                             originalReservation: boolean;
                             settlementPosted: boolean;
+                            receiptLinked: boolean;
                         };
                     };
                 };

@@ -4,15 +4,18 @@ import type { Request } from 'express';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import type { Prisma } from '../../../generated/prisma/client.js';
+import { documentSnapshot } from '../../../shared/booking-documents.js';
 import { databaseNow } from '../../../shared/database-clock.js';
-import { makePayHereSandboxClient } from '../../../shared/payments/reconciliation.js';
+import { makePayHereSandboxClient, observeStripe } from '../../../shared/payments/reconciliation.js';
 import { processStripeRefund } from '../../../shared/payments/stripe-refunds.js';
+import { stripeCharge } from '../../../shared/payments/stripe.js';
+import { readStripeCapturedCharge } from '../../../shared/payments/stripe-transfers.js';
 import { PublicError } from '../auth/errors.js';
 import type { AuthService } from '../auth/service.js';
 import { ProfileService } from '../profiles/service.js';
-import { captureGateways } from './capture.js';
+import { captureGateways, capturePostingSelect, matchesCapturePosting } from './capture.js';
 import { parse, schema, uuid } from './orders.js';
-import { payHereRefundCapture, refundReservationAccount, refundTarget } from './refund-reservations.js';
+import { payHereRefundCapture, refundReservationAccount, refundTarget, settledStripeRefundTotals } from './refund-reservations.js';
 
 const gateways = z.enum(['stripe', 'payhere']);
 type Gateway = z.infer<typeof gateways>;
@@ -21,7 +24,7 @@ const view = z.object({
   executionId: uuid, gateway: gateways, environment: z.literal('sandbox'), currency: z.literal('LKR'),
   amountMinor: z.number().int().positive(), source: z.enum(['provider', 'audited_recovery']).nullable(),
   providerStatus: providerStates, passed: z.boolean(),
-  checks: z.object({ approvedRefund: z.boolean(), originalReservation: z.boolean(), settlementPosted: z.boolean() }),
+  checks: z.object({ approvedRefund: z.boolean(), originalReservation: z.boolean(), settlementPosted: z.boolean(), receiptLinked: z.boolean() }),
 });
 
 async function localEvidence(tx: Prisma.TransactionClient, gateway: Gateway, executionId: string) {
@@ -34,23 +37,31 @@ async function localEvidence(tx: Prisma.TransactionClient, gateway: Gateway, exe
   const order = target.order;
   const attempt = order?.stripeAttempt;
   const payHereCapture = payhere ? payHereRefundCapture(target) : null;
-  const captureMatches = stripe
-    ? Boolean(!order?.payhereAttempt && attempt?.sessionId && attempt.journal?.postedAt &&
-      attempt.journal.source === captureGateways.stripe.journalSource && attempt.journal.reference === attempt.sessionId)
-    : Boolean(payHereCapture && payHereCapture.paymentId === payhere?.paymentId && order?.amountMinor === row.amountMinor);
-  const approvedRefund = Boolean(target.approved && order?.id === row.orderId && target.amountMinor === row.amountMinor &&
-    captureMatches && (stripe ? target.stripeExecution?.id === row.id && !target.payHereExecution
-      : target.payHereExecution?.id === row.id && !target.stripeExecution));
+  const captureId = stripe ? attempt?.journalId : order?.payhereAttempt?.events[0]?.journalId;
 
   const recovery = payhere && !payhere.providerRefundId ? await tx.payHereRefundRecovery.findUnique({ where: { executionId } }) : null;
   const recovered = Boolean(recovery && payHereCapture && recovery.attemptId === payHereCapture.attemptId &&
     recovery.paymentId === payHereCapture.paymentId && recovery.amountMinor === row.amountMinor && recovery.journalId === row.settlementId);
   const reference = row.providerRefundId ?? (recovered ? 'recovery:' + row.id : null);
-  const [reserveAccount, journal] = await Promise.all([
+  const [reserveAccount, journal, capture, receipt, stripeTotals] = await Promise.all([
     target.reservationId ? refundReservationAccount(tx, target.reservationId, target.reserve, target.reserveAmountMinor) : null,
     row.settlementId ? tx.journalTransaction.findUnique({ where: { id: row.settlementId },
       include: { entries: { include: { account: { select: { scope: true, kind: true } } } } } }) : null,
+    captureId ? tx.journalTransaction.findUnique({ where: { id: captureId }, select: capturePostingSelect }) : null,
+    row.settlementId ? tx.bookingDocument.findUnique({
+      where: { bookingId_kind_sourceId: { bookingId: target.booking.id, kind: 'receipt', sourceId: row.settlementId } },
+      select: { snapshot: true },
+    }) : null,
+    stripe ? settledStripeRefundTotals(tx, row.orderId, stripe.paymentIntentId, stripe.providerCurrency) : null,
   ]);
+  const captureReference = stripe ? attempt?.sessionId : payHereCapture?.attemptId;
+  const captureMatches = Boolean(order && matchesCapturePosting(order, gateway, captureReference ?? null, capture) &&
+    (stripe ? !order.payhereAttempt && attempt &&
+      stripe.providerCurrency === stripeCharge({ amountMinor: order.amountMinor, ...attempt }).currency
+      : payHereCapture?.paymentId === payhere?.paymentId && order.amountMinor === row.amountMinor));
+  const approvedRefund = Boolean(target.approved && order?.id === row.orderId && target.amountMinor === row.amountMinor &&
+    captureMatches && (stripe ? target.stripeExecution?.id === row.id && !target.payHereExecution
+      : target.payHereExecution?.id === row.id && !target.stripeExecution));
   const amount = BigInt(row.amountMinor);
   const expectedSource = gateway === 'stripe' ? 'stripe.test.refund.settle' : 'payhere.sandbox.refund.settle';
   const settlementPosted = Boolean(row.status === 'succeeded' && reference && journal?.postedAt && journal.source === expectedSource &&
@@ -58,14 +69,25 @@ async function localEvidence(tx: Prisma.TransactionClient, gateway: Gateway, exe
     journal.entries.length === 2 && journal.entries.some(entry => entry.accountId === reserveAccount && entry.amountMinor === -amount) &&
     journal.entries.some(entry => entry.account.scope === captureGateways[gateway].clearingScope &&
       entry.account.kind === 'clearing' && entry.amountMinor === amount));
+  const snapshot = documentSnapshot.safeParse(receipt?.snapshot).data;
+  const context = row.arbitrationId ? 'arbitration' : row.damageClaimId ? 'deposit_claim' : 'cancellation';
+  const receiptLinked = Boolean(snapshot?.kind === 'receipt' && snapshot.version === 2 && snapshot.refundMethod === undefined &&
+    snapshot.gateway === captureGateways[gateway].label && snapshot.orderId === row.orderId && snapshot.purpose === order?.purpose &&
+    snapshot.refundContext === context && snapshot.refundExecutionId === row.id && snapshot.journalId === row.settlementId &&
+    snapshot.issuedAt === journal?.postedAt?.toISOString() && snapshot.amountMinor === row.amountMinor &&
+    (!snapshot.stripeAmount || (snapshot.stripeAmount.currency === stripe?.providerCurrency &&
+      snapshot.stripeAmount.amountMinor === stripe?.providerAmountMinor)));
   const source: z.infer<typeof view>['source'] = row.providerRefundId ? 'provider' : recovered ? 'audited_recovery' : null;
   return {
-    amountMinor: row.amountMinor, updatedAt: row.updatedAt, settlementId: row.settlementId, reservationId: target.reservationId,
+    amountMinor: row.amountMinor, updatedAt: row.updatedAt, settlementId: row.settlementId, reservationId: target.reservationId, captureId,
     source,
-    checks: { approvedRefund, originalReservation: reserveAccount !== null, settlementPosted },
+    checks: { approvedRefund, originalReservation: reserveAccount !== null, settlementPosted, receiptLinked },
     stripe: stripe && { id: stripe.id, providerRefundId: stripe.providerRefundId, paymentIntentId: stripe.paymentIntentId,
       amountMinor: stripe.amountMinor, providerCurrency: stripe.providerCurrency, providerAmountMinor: stripe.providerAmountMinor,
       createdAt: stripe.createdAt, leaseUntil: stripe.leaseUntil },
+    stripeCapture: stripe && attempt && order && { id: attempt.id, sessionId: attempt.sessionId, expiresAt: attempt.expiresAt,
+      amountMinor: order.amountMinor, chargeCurrency: attempt.chargeCurrency, chargeAmountMinor: attempt.chargeAmountMinor },
+    stripeRefundedMinor: stripeTotals?.providerMinor ?? null,
     payhere: payHereCapture && { id: payHereCapture.attemptId, paymentId: payHereCapture.paymentId, amountMinor: payHereCapture.order.amountMinor },
   };
 }
@@ -104,10 +126,21 @@ export function makeRefundAuditController(auth: AuthService) {
         await auth.limits.check('reconciliation-admin', actorId, 10, 60);
         await auth.limits.check('reconciliation-gateway', gateway, 4, 10);
         providerStatus = 'unavailable';
-        if (original.stripe && config.STRIPE_TEST_SECRET_KEY) {
-          // A posted execution must have a saved refund ID. This check never submits a refund.
-          const result = await processStripeRefund(config.STRIPE_TEST_SECRET_KEY, original.stripe, false, false, () => databaseNow(db));
-          providerStatus = result?.status === 'succeeded' ? 'confirmed' : 'unconfirmed';
+        if (original.stripe && original.stripeCapture && config.STRIPE_TEST_SECRET_KEY) {
+          const key = config.STRIPE_TEST_SECRET_KEY;
+          const capture = await observeStripe(key, original.stripeCapture);
+          const intentId = original.stripe.paymentIntentId;
+          if (capture.status === 'captured' && capture.paymentIntentId === intentId) {
+            const charge = await readStripeCapturedCharge(key, original.stripeCapture, intentId);
+            if (charge) {
+              if (charge.disputed || charge.amount_refunded !== original.stripeRefundedMinor) providerStatus = 'unconfirmed';
+              else {
+                // A posted execution has a saved refund ID. This check only retrieves it.
+                const result = await processStripeRefund(key, original.stripe, false, false, () => databaseNow(db));
+                providerStatus = result?.status === 'succeeded' ? 'confirmed' : 'unconfirmed';
+              }
+            }
+          } else if (capture.status !== 'unavailable') providerStatus = 'unconfirmed';
         }
         if (original.payhere && config.PAYHERE_SANDBOX_RETRIEVAL_APP_ID) {
           const result = await payHere.observe(original.payhere);

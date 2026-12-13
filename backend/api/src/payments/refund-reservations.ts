@@ -13,7 +13,7 @@ const refundOrderInclude = {
   } },
   payhereAttempt: { select: { id: true, events: {
     where: { statusCode: '2' },
-    select: { reportedPaymentId: true, journal: { select: { source: true, reference: true, postedAt: true } } },
+    select: { reportedPaymentId: true, journalId: true, journal: { select: { source: true, reference: true, postedAt: true } } },
   } } },
 } satisfies Prisma.PaymentOrderInclude;
 

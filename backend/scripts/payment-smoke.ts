@@ -51,7 +51,7 @@ export const settledRefundAudit = z.object({
   executionId: z.uuid(), gateway: paymentGateway, currency: z.literal('LKR'), environment: z.literal('sandbox'),
   amountMinor: z.number().int().positive(), source: z.enum(['provider', 'audited_recovery']).nullable(),
   providerStatus: z.enum(['confirmed', 'unconfirmed', 'unavailable', 'not_checked', 'changed']), passed: z.boolean(),
-  checks: z.object({ approvedRefund: z.boolean(), originalReservation: z.boolean(), settlementPosted: z.boolean() }),
+  checks: z.object({ approvedRefund: z.boolean(), originalReservation: z.boolean(), settlementPosted: z.boolean(), receiptLinked: z.boolean() }),
 });
 const bankPayoutCheck = stripeBankPayoutEvidence.extend({ transferId: z.uuid(), bankPayoutId: stripeBankPayoutId });
 const bankSettlements = z.object({ settlements: z.array(z.object({

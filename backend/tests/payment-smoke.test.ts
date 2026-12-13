@@ -145,10 +145,11 @@ test('payment smoke checks settled refunds against the exact fixture and require
   }, token);
   const actual = { executionId, gateway: 'stripe', currency: 'LKR', environment: 'sandbox', amountMinor: 150001,
     source: 'provider', providerStatus: 'confirmed', passed: true,
-    checks: { approvedRefund: true, originalReservation: true, settlementPosted: true } };
+    checks: { approvedRefund: true, originalReservation: true, settlementPosted: true, receiptLinked: true } };
   for (const [override, expected] of [
     [{}, true], [{ amountMinor: 150002 }, false], [{ providerStatus: 'unconfirmed' }, false],
     [{ checks: { ...actual.checks, settlementPosted: false } }, false],
+    [{ checks: { ...actual.checks, receiptLinked: false } }, false],
   ] as const) {
     const report = await runPaymentSmoke(withRefund, async (input, init) => {
       const path = new URL(String(input)).pathname;
