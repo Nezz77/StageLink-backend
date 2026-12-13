@@ -2,11 +2,17 @@
 
 Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 13 December protected Vercel booking invoice verification
+
+Signed-in Chrome reached the protected Vercel readiness route and reported fingerprint `0ea17dedac96cf246d9558563421fc41ec5948009ae737d1307e1584446d608a`, schema `20261213160000_refund_receipt_issuer`, and PostgreSQL and Redis available. The response matched the direct Mac relay. An unsigned request to Vercel returned HTTP 302. With access to Vercel but no StageLink session, Chrome received StageLink's HTTP 401 from the arbitration route.
+
+A disposable customer signed in, opened a seeded unpaid rental booking and saw its LKR 12,000 invoice and LKR 6,000 advance requirement. The Mac worker rendered the private sandbox invoice, and the booking drawer displayed the PDF and download link. Reload restored the customer session. An unrelated test customer signed in and saw an empty booking list. Cleanup removed all three fixture accounts, StageLink sessions, booking records and the stored invoice. The test created no payment orders. Provider settlement, production document issuance and screen-reader sign-off remain open. [Protected Vercel preview](https://stagelink-git-frontend-nezz77.vercel.app).
+
 ## 13 December arbitration settlement status
 
 The arbitration read now uses a single database snapshot to compare the approved allocations with their posted settlement records. It verifies the exact debit and credit for each awarded customer refund and standalone fee. A provider award needs the matching payout order and a valid bank or independently reviewed manual settlement posting. Invalid or conflicting settlement evidence reports `review_required`. The read does not ask a provider to execute or reconcile a payment. [Arbitration workflow](README.md#booking-disputes).
 
-The isolated build passed 133 unit and 58 integration tests. Regressions covered a changed refund amount, the wrong bank settlement journal and a mismatched fee. Valid refund and payout fixtures remained settled, and reversed payments still required review. The active PostgreSQL preview restore passed. All eleven Mac preview checks passed on fingerprint `0ea17dedac96cf246d9558563421fc41ec5948009ae737d1307e1584446d608a` and schema `20261213160000_refund_receipt_issuer`. The public HTTPS relay returned a private, non-cacheable HTTP 401 for an anonymous arbitration read. External settlement for P16 and signed-in Vercel verification remain open.
+The isolated build passed 133 unit and 58 integration tests. Regressions covered a changed refund amount, the wrong bank settlement journal and a mismatched fee. Valid refund and payout fixtures remained settled, and reversed payments still required review. The active PostgreSQL preview restore passed. All eleven Mac preview checks passed on fingerprint `0ea17dedac96cf246d9558563421fc41ec5948009ae737d1307e1584446d608a` and schema `20261213160000_refund_receipt_issuer`. The public HTTPS relay returned a private, non-cacheable HTTP 401 for an anonymous arbitration read. External settlement for P16 remains open. [Signed-in Vercel verification for this build](#13-december-protected-vercel-booking-invoice-verification).
 
 ## 13 December gateway refund capture and receipt audit
 
