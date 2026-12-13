@@ -33,6 +33,7 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
   const captureAmounts = new Map<string, number>();
   let feeEvidenceUnavailable = false;
   let feeChargeDisputed = false;
+  let feeProviderReads = 0;
   const submissions: string[] = [];
   const damageRefundMinor = 120001;
   const usdChargeMinor = 425;
@@ -87,6 +88,7 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       return Response.json(checkoutSessions.get(url.pathname.split('/').at(-1)!));
     }
     if (url.pathname.startsWith('/v1/payment_intents/')) {
+      feeProviderReads++;
       if (feeEvidenceUnavailable) return new Response(null, { status: 503 });
       const id = url.pathname.split('/').at(-1)!;
       const amount = captureAmounts.get(id);
@@ -662,8 +664,12 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.equal(feeAward.decision.feeMinor, 10000);
     assert.equal(feeAward.decision.payoutMinor, 0);
     const feePath = base + 'admin/arbitrations/' + feeAward.decision.id + '/stripe-fee';
+    const feeAuditPath = feePath + '/audit';
     const settleFee = (actor = arbitrationAdmin) => fetch(feePath, { method: 'POST', headers: actor.headers, body: '{}' });
     assert.equal((await settleFee(customer)).status, 403);
+    assert.equal((await fetch(feeAuditPath)).status, 401);
+    assert.equal((await fetch(feeAuditPath, customer)).status, 403);
+    assert.equal((await fetch(feeAuditPath, arbitrationAdmin)).status, 404);
     assert.equal((await (await settleFee(old)).json()).code, 'RECENT_LOGIN_REQUIRED');
     assert.equal((await settleFee()).status, 409);
     const refundAdmin = await fixture('admin');
@@ -698,6 +704,25 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.equal((await dashboard(arbitrationProvider)).settled.feeRevenueMinor, '10000');
     assert.equal((await dashboard(arbitrationProvider)).settled.paidOutMinor, beforeFee.settled.paidOutMinor);
     feeEvidenceUnavailable = true;
+    const feeChecks = {
+      administratorsOutsideBooking: true, recordedCaptureAndRefunds: true, feeOnlyAllocation: true,
+      originalPosting: true, currentReserve: true, reversalPosting: null,
+    };
+    const readsBeforeAudit = feeProviderReads;
+    const audit = await fetch(feeAuditPath, arbitrationAdmin);
+    assert.equal(audit.status, 200);
+    assert.equal(audit.headers.get('Cache-Control'), 'private, no-store');
+    assert.deepEqual(await audit.json(), { environment: 'sandbox', state: 'settled', passed: true, checks: feeChecks });
+    assert.equal(feeProviderReads, readsBeforeAudit);
+    const feeRow = { where: { arbitrationId: feeAward.decision.id } };
+    await deps.db.stripeArbitrationFeeSettlement.update({ ...feeRow, data: { amountMinor: 10001 } });
+    try {
+      const mismatch = await (await fetch(feeAuditPath, arbitrationAdmin)).json();
+      assert.equal(mismatch.passed, false);
+      assert.equal(mismatch.checks.originalPosting, false);
+    } finally {
+      await deps.db.stripeArbitrationFeeSettlement.update({ ...feeRow, data: { amountMinor: 10000 } });
+    }
     assert.deepEqual(await (await settleFee()).json(), { evidence: 'unavailable', settlement: fee.settlement });
     feeEvidenceUnavailable = false;
     feeChargeDisputed = true;
@@ -710,6 +735,11 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.equal((await feeView()).execution, 'review_required');
     assert.equal((await dashboard(arbitrationProvider)).settled.feeRevenueMinor, '0');
     assert.equal(await deps.db.payoutOrder.count({ where: { arbitrationId: feeAward.decision.id } }), 0);
+    const readsBeforeReversalAudit = feeProviderReads;
+    assert.deepEqual(await (await fetch(feeAuditPath, arbitrationAdmin)).json(), {
+      environment: 'sandbox', state: 'reversed', passed: true, checks: { ...feeChecks, reversalPosting: true },
+    });
+    assert.equal(feeProviderReads, readsBeforeReversalAudit);
 
     const payHereAdmin = await fixture('admin');
     const payHereArbitrationPath = (id: string, orderId: string) => arbitrationPath(id, orderId).replace(/stripe-refund$/, 'payhere-refund');
