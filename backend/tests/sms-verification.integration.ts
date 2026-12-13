@@ -39,7 +39,10 @@ test('SMS verification, encrypted contact, explicit consent and uncertain delive
         }
         reads++;
         const id = url.pathname.split('/').at(-1)!, message = sent.get(id)!;
-        return Response.json({ status: 'success', data: { uid: id, to: mode === 'mismatch' ? '94779999999' : message.number, from: 'StageLink', status: 'Delivered' } });
+        return Response.json({ status: 'success', data: {
+            uid: id, to: mode === 'mismatch' ? '94779999999' : message.number,
+            from: 'StageLink', status: mode === 'undelivered' ? 'Undelivered' : 'Delivered',
+        } });
     })(globalThis.fetch));
     async function actor(verified = true) { const user = await deps.db.authUser.create({ data: { email: randomUUID() + '@stagelink.test', displayName: 'SMS fixture', roles: ['customer'], passwordHash: 'unused', emailVerifiedAt: verified ? new Date() : null } }); users.push(user.id); const session = await deps.db.authSession.create({ data: { userId: user.id, activeRole: 'customer', expiresAt: new Date(Date.now() + 600000) } }); const token = await new SignJWT({ sid: session.id }).setProtectedHeader({ alg: 'HS256', typ: 'JWT' }).setIssuer('stagelink-api').setAudience('stagelink-web').setSubject(user.id).setIssuedAt().setExpirationTime('10m').sign(Buffer.from(config.AUTH_JWT_SECRET, 'hex')); return { id: user.id, headers: { Authorization: 'Bearer ' + token, 'X-CSRF-Token': csrfFor(config.AUTH_JWT_SECRET, session.id), Origin: config.WEB_ORIGIN, 'Content-Type': 'application/json' } }; }
     type Actor = Awaited<ReturnType<typeof actor>>;
@@ -140,6 +143,37 @@ test('SMS verification, encrypted contact, explicit consent and uncertain delive
         await processSmsVerifications(deps.db, config);
         assert.equal(sends, afterRejection);
         assert.equal((await deps.db.smsVerification.findUniqueOrThrow({ where: { id: rejectedId } })).status, 'failed');
+        mode = 'accepted';
+        const undelivered = await actor(), undeliveredId = await request(undelivered, '0771234574');
+        const undeliveredCode = await code(undeliveredId);
+        await processSmsVerifications(deps.db, config);
+        const awaitingReceipt = await deps.db.smsVerification.update({
+            where: { id: undeliveredId }, data: { checkedAt: new Date(Date.now() - 60000) },
+        });
+        assert.equal(awaitingReceipt.status, 'accepted');
+        mode = 'undelivered';
+        const beforeReceipt = sends;
+        await processSmsVerifications(deps.db, config);
+        const failedReceipt = await deps.db.smsVerification.findUniqueOrThrow({ where: { id: undeliveredId } });
+        assert.equal(failedReceipt.status, 'failed');
+        assert.equal(failedReceipt.providerId, awaitingReceipt.providerId);
+        assert.equal(failedReceipt.codeDigest, null);
+        assert.equal(failedReceipt.sealedPayload, null);
+        assert.equal((await call(undelivered, 'me/sms-contact')).data.pending, null);
+        assert.equal((await call(undelivered, 'me/sms-verifications')).data.items[0].status, 'failed');
+        assert.equal((await call(undelivered, 'me/sms-contact/confirm', { challengeId: undeliveredId, code: undeliveredCode })).status, 400);
+
+        // Rehearse cleanup of a failed receipt saved by an older worker before its challenge expires.
+        await deps.db.smsVerification.update({ where: { id: undeliveredId }, data: {
+            codeDigest: awaitingReceipt.codeDigest, sealedPayload: awaitingReceipt.sealedPayload,
+        } });
+        await processSmsVerifications(deps.db, { ...config, SMS_VERIFICATION_ENABLED: 'false' });
+        const cleanedReceipt = await deps.db.smsVerification.findUniqueOrThrow({ where: { id: undeliveredId } });
+        assert.equal(cleanedReceipt.status, 'failed');
+        assert.equal(cleanedReceipt.codeDigest, null);
+        assert.equal(cleanedReceipt.sealedPayload, null);
+        assert.equal(sends, beforeReceipt);
+
         mode = 'accepted';
         const paused = await actor(), pausedId = await request(paused, '0771234572');
         await processSmsVerifications(deps.db, { ...config, SMS_VERIFICATION_ENABLED: 'false' });
