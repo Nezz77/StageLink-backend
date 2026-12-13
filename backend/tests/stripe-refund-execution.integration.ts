@@ -730,17 +730,21 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     const completedAllocation = () => fetch(base + 'arbitrations/' + complete.decision.id, customer).then(response => response.json());
     assert.equal((await completedAllocation()).execution, 'settled');
     const mismatchedRefund = await deps.db.stripeRefundExecution.findFirstOrThrow({ where: { arbitrationId: complete.decision.id } });
+    const beforeMismatch = BigInt((await dashboard(arbitrationProvider)).settled.refundedMinor);
     try {
       await deps.db.stripeRefundExecution.update({
         where: { id: mismatchedRefund.id }, data: { amountMinor: mismatchedRefund.amountMinor - 1 },
       });
       assert.equal((await completedAllocation()).execution, 'review_required');
+      assert.equal(BigInt((await dashboard(arbitrationProvider)).settled.refundedMinor),
+        beforeMismatch - BigInt(mismatchedRefund.amountMinor));
     } finally {
       await deps.db.stripeRefundExecution.update({
         where: { id: mismatchedRefund.id }, data: { amountMinor: mismatchedRefund.amountMinor },
       });
     }
     assert.equal((await completedAllocation()).execution, 'settled');
+    assert.equal(BigInt((await dashboard(arbitrationProvider)).settled.refundedMinor), beforeMismatch);
     const providerOnly = await arbitration(0);
     const countBeforeZero = submissions.length;
     for (const order of providerOnly.orders) {
@@ -958,6 +962,7 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     }
     await resetPayHereLimit();
     payHereStatus = 'REFUNDED';
+    const beforePayHereRecovery = BigInt((await dashboard(arbitrationProvider)).settled.refundedMinor);
     const beforeRecovery = await databaseNow(deps.db);
     const recoveredResponses = await serverClock(-120_000, () =>
       Promise.all([recoverPayHere(uncertain.id), recoverPayHere(uncertain.id)]));
@@ -981,6 +986,8 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.equal(recoveredExecution.settlementId, recovery.journalId);
     assert.equal(recoveredExecution.updatedAt.toISOString(), recovery.createdAt);
     assert.equal(recoveredExecution.settlement?.reference, 'recovery:' + uncertain.id);
+    assert.equal(BigInt((await dashboard(arbitrationProvider)).settled.refundedMinor),
+      beforePayHereRecovery + BigInt(recoveredExecution.amountMinor));
     await resetPayHereLimit();
     assert.deepEqual(await (await audited('payhere', uncertain.id)).json(), {
       ...payHereEvidence, executionId: uncertain.id, source: 'audited_recovery',

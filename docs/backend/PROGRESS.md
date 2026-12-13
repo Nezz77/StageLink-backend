@@ -2,6 +2,12 @@
 
 Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 13 December refund reporting journal reconciliation
+
+Administrator and provider analytics count a gateway refund when the posted journal matches its provider reference or audited PayHere recovery, the original refund reserve debit and the corresponding gateway clearing credit. A regression shows that an execution amount that differs from the posting is excluded and that restoring the match restores the total. A valid recovery contributed its exact LKR amount. All 133 unit tests and 58 PostgreSQL integration tests passed in an isolated stack.
+
+The Mac API and worker passed all eleven readiness and gateway checks on fingerprint `d554c56c5126c5882959566e23bb4d1c2148d180bcb1f3a9b015965f575f1845` and schema `20261213160000_refund_receipt_issuer`. The signed-in Vercel readiness page matched the build. The preceding worker build's twelve PDF samples passed PDF/UA-1 and matched the earlier Safari accessibility samples byte for byte. Native viewer access was unavailable for the manual screen-reader walkthrough. Live settlement evidence and manual accessibility sign-off remain open.
+
 ## 13 December protected Vercel booking invoice verification
 
 Signed-in Chrome reached the protected Vercel readiness route and reported fingerprint `0ea17dedac96cf246d9558563421fc41ec5948009ae737d1307e1584446d608a`, schema `20261213160000_refund_receipt_issuer`, and PostgreSQL and Redis available. The response matched the direct Mac relay. An unsigned request to Vercel returned HTTP 302. With access to Vercel but no StageLink session, Chrome received StageLink's HTTP 401 from the arbitration route.
