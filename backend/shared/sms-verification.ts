@@ -8,7 +8,13 @@ export const payloadContext = (id: string) => 'stagelink-sms-payload-v1:' + id;
 export const contactContext = (userId: string) => 'stagelink-sms-contact-v1:' + userId;
 export async function processSmsVerifications(db: PrismaClient, config: Config, transport: Pick<TextLk, 'send' | 'read'> = new TextLk(config)) {
     await db.$executeRaw `UPDATE sms_verifications SET status='unknown',last_code='SEND_INTERRUPTED' WHERE status='sending' AND sending_at<clock_timestamp()-interval '30 seconds'`;
-    await db.$executeRaw `UPDATE sms_verifications SET code_digest=NULL,sealed_payload=NULL,status=CASE WHEN status='queued' THEN 'cancelled' ELSE status END WHERE expires_at<=clock_timestamp() AND (code_digest IS NOT NULL OR sealed_payload IS NOT NULL)`;
+    await db.$executeRaw`
+        UPDATE sms_verifications
+        SET code_digest = NULL, sealed_payload = NULL,
+            status = CASE WHEN status = 'queued' THEN 'cancelled' ELSE status END
+        WHERE (expires_at <= clock_timestamp() OR status = 'failed')
+          AND (code_digest IS NOT NULL OR sealed_payload IS NOT NULL)
+    `;
     if (config.SMS_VERIFICATION_ENABLED !== 'true')
         return;
     const candidate = await db.smsVerification.findFirst({ where: { status: 'queued', expiresAt: { gt: await databaseNow(db) } }, orderBy: { createdAt: 'asc' } });
@@ -48,10 +54,15 @@ export async function processSmsVerifications(db: PrismaClient, config: Config, 
     if (pending) {
         const result = await transport.read(pending.providerId!, pending.targetDigest);
         // A temporary retrieval failure does not overwrite a previously accepted status.
-        if (result.status !== 'unknown')
-            await db.smsVerification.updateMany({ where: { id: pending.id, providerId: pending.providerId, status: { in: ['accepted', 'unknown'] } }, data: { status: result.status, lastCode: result.code, checkedAt: await databaseNow(db) } });
-        else
-            await db.smsVerification.updateMany({ where: { id: pending.id, status: { in: ['accepted', 'unknown'] } }, data: { lastCode: result.code, checkedAt: await databaseNow(db) } });
+        await db.smsVerification.updateMany({
+            where: { id: pending.id, providerId: pending.providerId, status: { in: ['accepted', 'unknown'] } },
+            data: {
+                lastCode: result.code,
+                checkedAt: await databaseNow(db),
+                ...(result.status !== 'unknown' ? { status: result.status } : {}),
+                ...(result.status === 'failed' ? { codeDigest: null, sealedPayload: null } : {}),
+            },
+        });
     }
 }
 export const verifiedNumber = z.object({ number: z.string().regex(/^947\d{8}$/) }).strict();
