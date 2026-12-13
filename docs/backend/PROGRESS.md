@@ -2,6 +2,12 @@
 
 Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 13 December arbitration settlement status
+
+The arbitration read now uses a single database snapshot to compare the approved allocations with their posted settlement records. It verifies the exact debit and credit for each awarded customer refund and standalone fee. A provider award needs the matching payout order and a valid bank or independently reviewed manual settlement posting. Invalid or conflicting settlement evidence reports `review_required`. The read does not ask a provider to execute or reconcile a payment. [Arbitration workflow](README.md#booking-disputes).
+
+The isolated build passed 133 unit and 58 integration tests. Regressions covered a changed refund amount, the wrong bank settlement journal and a mismatched fee. Valid refund and payout fixtures remained settled, and reversed payments still required review. The active PostgreSQL preview restore passed. All eleven Mac preview checks passed on fingerprint `0ea17dedac96cf246d9558563421fc41ec5948009ae737d1307e1584446d608a` and schema `20261213160000_refund_receipt_issuer`. The public HTTPS relay returned a private, non-cacheable HTTP 401 for an anonymous arbitration read. External settlement for P16 and signed-in Vercel verification remain open.
+
 ## 13 December gateway refund capture and receipt audit
 
 The administrator audit now requires a posted capture for the original booking and a customer receipt snapshot that matches the same order, refund execution, refund amount and settlement journal. A Stripe audit checks that the original Checkout Session resolves to the saved PaymentIntent. It also compares the charge's total refunded amount with StageLink's posted refunds and checks the individual refund. The payment and payout verification commands require the new receipt check. The audit only retrieves records. [Audit requirements](README.md#sandbox-payment-reconciliation).

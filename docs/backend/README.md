@@ -4,7 +4,7 @@ Submit backend changes on a separate branch and open a pull request into `main` 
 
 ## Verified build
 
-**119 of 127 backend build checklist items are complete (93.7%)** as of 13 December 2026. The current Mac API and worker build includes the refund capture and receipt audit and passed eleven readiness and gateway checks. The active database restore passed before cutover. The signed-in Vercel check for this build is pending. Earlier signed-in tests verified rental booking, chat, quotation, private invoice and Stripe test payment and refund. Hosted Gemini generation and ranking also passed. Eight provider and production checks remain. [Current Mac release](PROGRESS.md#13-december-gateway-refund-capture-and-receipt-audit) · [Private PDF recovery and routing](PROGRESS.md#release-candidate-rollback-and-production-profile-routing) · [Protected Stripe test](PROGRESS.md#13-december-protected-stripe-test-payment-and-refund) · [Completion checklist](StageLink-Completion-Backlog.md).
+**119 of 127 backend build checklist items are complete (93.7%)** as of 13 December 2026. The current Mac API and worker build verifies arbitration settlement postings and passed eleven readiness and gateway checks. The active database restore passed before cutover. The signed-in Vercel check for this build is pending. Earlier signed-in tests verified rental booking, chat, quotation, private invoice and Stripe test payment and refund. Hosted Gemini generation and ranking also passed. Eight provider and production checks remain. [Current Mac release](PROGRESS.md#13-december-arbitration-settlement-status) · [Private PDF recovery and routing](PROGRESS.md#release-candidate-rollback-and-production-profile-routing) · [Protected Stripe test](PROGRESS.md#13-december-protected-stripe-test-payment-and-refund) · [Completion checklist](StageLink-Completion-Backlog.md).
 
 The 4 December local checks covered mail relay readiness, member email preferences, and administrator email and SMS campaigns. [Communication evidence](PROGRESS.md#4-december-communication-operations)
 
@@ -543,6 +543,8 @@ The check writes three synthetic messages to the fixture conversation. It opens 
 ## Booking disputes
 
 Booking participants can open a dispute at `POST /api/v1/bookings/:id/disputes` and attach private images uploaded with purpose `evidence`. Administrators review the case and eligible service balance under `/api/v1/admin/disputes`. A dismissal releases the dispute hold. A financial decision requires the reviewed balance and reserves the sandbox refund, fee and provider amounts atomically. `GET /api/v1/arbitrations/:id` reports execution as `awaiting_gateway`, `settled` or `review_required`, with the related `payoutId` when reserved.
+
+The arbitration read reports `settled` after the approved allocations match the posted refund, payout and fee records for the applicable routes. A mismatched refund amount, invalid settlement reference or reversed payment moves the execution to `review_required`. These checks use one database snapshot and make no provider requests. Use the separate provider and ledger audits to verify current external payment evidence.
 
 Review and decision require a posted capture for each service payment that matches the gateway reference, amount, currency and booking account. If a capture fails this check, the administrator must reconcile the payment before recording a decision.
 

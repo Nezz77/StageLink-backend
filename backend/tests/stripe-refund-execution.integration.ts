@@ -727,6 +727,20 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     }
     assert.equal(await reserveBalance(complete.decision.id, 'customer'), 0n);
     assert.equal(await deps.db.stripeRefundExecution.count({ where: { arbitrationId: complete.decision.id } }), 2);
+    const completedAllocation = () => fetch(base + 'arbitrations/' + complete.decision.id, customer).then(response => response.json());
+    assert.equal((await completedAllocation()).execution, 'settled');
+    const mismatchedRefund = await deps.db.stripeRefundExecution.findFirstOrThrow({ where: { arbitrationId: complete.decision.id } });
+    try {
+      await deps.db.stripeRefundExecution.update({
+        where: { id: mismatchedRefund.id }, data: { amountMinor: mismatchedRefund.amountMinor - 1 },
+      });
+      assert.equal((await completedAllocation()).execution, 'review_required');
+    } finally {
+      await deps.db.stripeRefundExecution.update({
+        where: { id: mismatchedRefund.id }, data: { amountMinor: mismatchedRefund.amountMinor },
+      });
+    }
+    assert.equal((await completedAllocation()).execution, 'settled');
     const providerOnly = await arbitration(0);
     const countBeforeZero = submissions.length;
     for (const order of providerOnly.orders) {
@@ -795,6 +809,8 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       const mismatch = await (await fetch(feeAuditPath, arbitrationAdmin)).json();
       assert.equal(mismatch.passed, false);
       assert.equal(mismatch.checks.originalPosting, false);
+      assert.equal((await feeView()).stripeFeeState, 'review_required');
+      assert.equal((await feeView()).execution, 'review_required');
     } finally {
       await deps.db.stripeArbitrationFeeSettlement.update({ ...feeRow, data: { amountMinor: 10000 } });
     }
