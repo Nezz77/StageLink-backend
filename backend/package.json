@@ -10,7 +10,7 @@
       "effect": "3.22.1"
     },
     "jspdf@4.2.1": {
-      "dompurify": "3.4.17"
+      "dompurify": "3.5.0"
     }
   },
   "scripts": {
