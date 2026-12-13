@@ -273,6 +273,8 @@ For a PayHere-funded arbitration with a platform fee and zero provider payout, a
 
 Use `GET /api/v1/admin/arbitrations/:id/manual-sandbox-fee/audit` with a verified administrator session to check a posted sandbox fee. The audit matches the original reserve and revenue entries, checks the current reserve balance and all confirmed refund sources, and detects a provider payout or a second fee settlement. A reversal passes when it offsets the original journal entries and restores the full reserve. The report contains check results without provider references or personal details. Use it alongside independent evidence of the hosted refunds.
 
+For a fee-only Stripe test arbitration, use `GET /api/v1/admin/arbitrations/:id/stripe-fee/audit` with a verified administrator session. It checks the recorded capture and refund evidence, the original fee journal, the current reserve and any compensating reversal. It also checks that the arbitration has zero provider payout and a single fee route. The report contains check results and makes no calls to Stripe. Pair it with the Stripe refund execution audit when verifying a hosted refund.
+
 ### Repair a stale payout destination
 
 A verified administrator with a recent sign-in can use `POST /api/v1/admin/bookings/:id/payout-destination-repairs` with the standard origin and CSRF headers. Send `requestKey`, the payout's `expectedDestinationRevision`, the newer approved `destinationRevision`, and a review `reason`. StageLink requires verified completion, current provider identity approval, paid service orders, the full original reserve, and clearance of booking and payment holds. An existing Stripe attempt blocks repair until a retry is authorized after a confirmed rejection or full reversal.
