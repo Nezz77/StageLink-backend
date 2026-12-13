@@ -11,7 +11,27 @@ const stamp = '2026-11-21T08:00:00.000Z';
 const deliveredReminder = { id: config.reminderId, bookingId: randomUUID(), offsetHours: 24, status: 'delivered', checkedAt: stamp };
 const adminReminderPath = '/api/v1/admin/sms-reminders/' + config.reminderId;
 const campaignPath = '/api/v1/admin/sms-campaigns/' + config.campaignId;
+const memberCampaignPath = '/api/v1/me/sms-campaign-deliveries/' + config.campaignId;
 const campaignDeliveries = { queued: 0, sending: 0, accepted: 0, delivered: 2, failed: 0, unknown: 0, skipped: 0 };
+const scheduledFor = '2026-11-21T07:55:00.000Z';
+const memberDelivery = { campaignId: config.campaignId, scheduledFor, status: 'delivered', checkedAt: stamp };
+
+test('SMS smoke rejects a delivered campaign when the controlled member was not in its audience', async () => {
+  const report = await runSmsDeliverySmoke(config, async input => {
+    const path = new URL(String(input)).pathname;
+    if (path === memberCampaignPath) return new Response(null, { status: 404 });
+    if (path === campaignPath) return Response.json({ id: config.campaignId, state: 'scheduled',
+      scheduledFor, recipientCount: 2, deliveryCounts: campaignDeliveries });
+    if (path === adminReminderPath) return Response.json(deliveredReminder);
+    if (path === '/api/v1/me/booking-sms-reminders') return Response.json({ items: [deliveredReminder] });
+    assert.equal(path, '/api/v1/me/sms-verifications');
+    return Response.json({ items: [{ id: config.verificationId, status: 'delivered', confirmedAt: stamp }] });
+  });
+  assert.equal(report.passed, false);
+  assert.deepEqual(report.checks.filter(check => !check.passed), [
+    { check: 'campaign_member_delivery_matches', status: 404, passed: false },
+  ]);
+});
 
 test('SMS smoke rejects accepted messages, other fixture IDs and an incompletely delivered campaign', async () => {
   const report = await runSmsDeliverySmoke(config, async (input, init) => {
@@ -28,16 +48,20 @@ test('SMS smoke rejects accepted messages, other fixture IDs and an incompletely
       assert.equal(auth, 'Bearer ' + config.sessions.member);
       return Response.json({ items: [{ ...deliveredReminder, id: randomUUID() }] });
     }
+    if (url.pathname === memberCampaignPath) {
+      assert.equal(auth, 'Bearer ' + config.sessions.member);
+      return Response.json({ ...memberDelivery, status: 'accepted' });
+    }
     assert.equal(auth, 'Bearer ' + config.sessions.admin);
     if (url.pathname === adminReminderPath) return Response.json(deliveredReminder);
     assert.equal(url.pathname, campaignPath);
     return Response.json({
-      id: config.campaignId, state: 'scheduled', recipientCount: 2, message: 'Private campaign text',
+      id: config.campaignId, state: 'scheduled', scheduledFor, recipientCount: 2, message: 'Private campaign text',
       deliveryCounts: { ...campaignDeliveries, accepted: 1, delivered: 1 },
     });
   });
   assert.equal(report.passed, false);
-  assert.deepEqual(report.checks.map(item => item.passed), [false, false, false, false]);
+  assert.deepEqual(report.checks.map(item => item.passed), [false, false, false, false, false]);
   assert.doesNotMatch(JSON.stringify(report), /signature|Private campaign text|staging.example.test/);
   assert.ok(!JSON.stringify(report).includes(config.verificationId));
 });
@@ -59,15 +83,16 @@ test('SMS smoke requires the administrator and member to report the same deliver
       if (path === adminReminderPath || path === campaignPath) {
         assert.equal(actor, 'Bearer ' + config.sessions.admin);
         if (path === adminReminderPath) return response;
-        return Response.json({ id: config.campaignId, state: 'scheduled', recipientCount: 2, deliveryCounts: campaignDeliveries });
+        return Response.json({ id: config.campaignId, state: 'scheduled', scheduledFor, recipientCount: 2, deliveryCounts: campaignDeliveries });
       }
       assert.equal(actor, 'Bearer ' + config.sessions.member);
+      if (path === memberCampaignPath) return Response.json(memberDelivery);
       if (path === '/api/v1/me/booking-sms-reminders') return Response.json({ items: [deliveredReminder] });
       assert.equal(path, '/api/v1/me/sms-verifications');
       return Response.json({ items: [{ id: config.verificationId, status: 'delivered', confirmedAt: stamp }] });
     });
     assert.equal(calls.filter(path => path === adminReminderPath).length, 1);
-    assert.deepEqual(report.checks.map(item => item.passed), [true, true, true, passed]);
+    assert.deepEqual(report.checks.map(item => item.passed), [true, true, true, passed, true]);
     assert.equal(report.passed, passed);
     assert.doesNotMatch(JSON.stringify(report), /private-recipient|signature/);
     assert.ok(!JSON.stringify(report).includes(config.reminderId));

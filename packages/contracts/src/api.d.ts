@@ -1157,6 +1157,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/sms-campaign-deliveries/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["SmsContactsController_campaignDelivery"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/sms-contact/verification": {
         parameters: {
             query?: never;
@@ -8626,6 +8642,36 @@ export interface operations {
                             /** Format: date-time */
                             checkedAt: string | null;
                         }[];
+                    };
+                };
+            };
+        };
+    };
+    SmsContactsController_campaignDelivery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        campaignId: string;
+                        /** Format: date-time */
+                        scheduledFor: string;
+                        /** @enum {string} */
+                        status: "queued" | "sending" | "accepted" | "delivered" | "failed" | "unknown" | "skipped";
+                        /** Format: date-time */
+                        checkedAt: string | null;
                     };
                 };
             };

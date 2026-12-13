@@ -1,8 +1,9 @@
-import { Body, Controller, Get, HttpCode, Post, Put, Req } from '@nestjs/common';
-import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Put, Req } from '@nestjs/common';
+import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiParam, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { randomInt, randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { SmsCampaignDeliveryStatus } from '../../../generated/prisma/enums.js';
 import { seal, unseal, equal } from '../auth/security.js';
 import type { AuthService } from '../auth/service.js';
 import { PublicError } from '../auth/errors.js';
@@ -24,6 +25,10 @@ const reminderHistory = z.object({ items: z.array(z.object({
     id: uuid, bookingId: uuid, startsAt: z.iso.datetime(), dueAt: z.iso.datetime(),
     offsetHours: z.union([z.literal(2), z.literal(24)]), status: smsDeliveryStatus, checkedAt: z.iso.datetime().nullable(),
 })) });
+const campaignDelivery = z.object({
+    campaignId: uuid, scheduledFor: z.iso.datetime(), status: z.enum(SmsCampaignDeliveryStatus),
+    checkedAt: z.iso.datetime().nullable(),
+});
 const conflict = () => new PublicError(409, 'SMS_REVISION_CONFLICT', 'Reload your SMS contact before changing it.');
 export function makeSmsContactsController(auth: AuthService) {
     const db = auth.deps.db, profiles = new ProfileService(auth);
@@ -54,6 +59,23 @@ export function makeSmsContactsController(auth: AuthService) {
             });
             return { items: rows.map(row => ({ ...row, startsAt: row.startsAt.toISOString(), dueAt: row.dueAt.toISOString(),
                 checkedAt: row.checkedAt?.toISOString() ?? null })) };
+        }
+        @Get('sms-campaign-deliveries/:id')
+        @Header('Cache-Control', 'private, no-store')
+        @ApiParam({ name: 'id', format: 'uuid' })
+        @ApiOkResponse({ schema: schema(campaignDelivery) })
+        async campaignDelivery(@Req() req: Request, @Param('id') rawId: string) {
+            const actor = await auth.authenticate(req.get('Authorization'));
+            const campaignId = parse(uuid, rawId).toLowerCase();
+            const row = await db.smsCampaignRecipient.findUnique({
+                where: { campaignId_userId: { campaignId, userId: actor.user.id } },
+                select: { status: true, checkedAt: true, campaign: { select: { scheduledFor: true } } },
+            });
+            if (!row?.campaign.scheduledFor) {
+                throw new PublicError(404, 'SMS_CAMPAIGN_DELIVERY_NOT_FOUND', 'This SMS campaign delivery is unavailable.');
+            }
+            return { campaignId, scheduledFor: row.campaign.scheduledFor.toISOString(), status: row.status,
+                checkedAt: row.checkedAt?.toISOString() ?? null };
         }
         @Post('sms-contact/verification')
         @HttpCode(200)

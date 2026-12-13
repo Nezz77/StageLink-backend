@@ -30,6 +30,8 @@ The worker locks user → campaign → shared SMS budget, rechecks eligibility a
 
 Accepted is distinct from delivered. A known provider ID can be retrieved every 30 seconds for up to 24 hours after submission; sender, recipient digest and message ID must match. Temporary retrieval failures preserve prior acceptance. Interrupted or ambiguous sends become unknown and are never automatically resubmitted; definite failures also have no retry endpoint. The original audience and delivery state remain recorded when a campaign is cancelled.
 
+`GET /api/v1/me/sms-campaign-deliveries/:id` returns the signed-in account's status and provider check time for the specified campaign. Accounts outside the saved audience receive HTTP 404. The response contains no phone number, provider reference or message text, and remains available for the account after opt-out.
+
 The adapter uses text.lk's documented [single-message submission](https://text.lk/docs/send-sms/) and [message retrieval](https://text.lk/docs/view-sms/) endpoints. Hosted retrieval response compatibility and actual delivery still require provider-account checks. Bulk provider contact lists are not used.
 
 ## Verification
