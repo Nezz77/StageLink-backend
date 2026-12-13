@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -83,6 +84,26 @@ test('PayHere probe submits the exact partial amount for the matching captured s
   }
 });
 
+test('PayHere probe retains the exact submission across observations without claiming partial settlement', async t => {
+  const settings = await probeState(t);
+  const submission = fixture();
+  await runPayHerePartialRefundProbe(settings, 'submit', submission.send);
+
+  const retrieval = fixture({ payment: { status: 'REFUNDED' } });
+  const observed = await runPayHerePartialRefundProbe(settings, 'observe', retrieval.send);
+  assert.equal(observed.paymentStatus, 'refunded');
+  assert.deepEqual(observed.recordedSubmission, {
+    status: 'pending', providerRefundId: '560034010257', requestedRefundMinor: 10050,
+  });
+  assert.equal(observed.evidenceStatus, 'recorded');
+  assert.equal(observed.exactPartialSettlementVerified, false);
+  const wrongAmount = await runPayHerePartialRefundProbe({ ...settings, refundMinor: 11000 }, 'observe', retrieval.send);
+  assert.equal(wrongAmount.passed, false);
+  assert.equal(wrongAmount.evidenceStatus, 'fixture_mismatch');
+  assert.equal(wrongAmount.recordedSubmission, null);
+  assert.equal(retrieval.calls.filter(call => call.endsWith('/payment/refund')).length, 0);
+});
+
 test('concurrent PayHere probes reserve one local submission for the payment', async t => {
   const settings = await probeState(t);
   const { calls, send } = fixture();
@@ -98,10 +119,38 @@ test('concurrent PayHere probes reserve one local submission for the payment', a
   assert.equal(markers.length, 1);
   assert.match(markers[0]!, /^[a-f0-9]{64}\.attempt$/);
   const marker = await readFile(join(settings.stateDir, markers[0]!), 'utf8');
-  assert.match(marker, /^[a-f0-9-]{36}\n$/);
+  const [header, submission] = marker.trimEnd().split('\n').map(line => JSON.parse(line));
+  assert.match(header.requestId, /^[a-f0-9-]{36}$/);
+  assert.match(header.fixture, /^[a-f0-9]{64}$/);
+  assert.equal(header.requestedRefundMinor, 10050);
+  assert.deepEqual(submission, { status: 'pending', providerRefundId: '560034010257' });
   assert.doesNotMatch(marker, /test-app-secret|538015026987/);
 });
 
+test('PayHere probe preserves the duplicate guard for legacy and incomplete evidence', async t => {
+  const settings = await probeState(t);
+  const { calls, send } = fixture();
+  const key = createHash('sha256').update(settings.paymentId).digest('hex');
+  const path = join(settings.stateDir, key + '.attempt');
+  await writeFile(path, randomUUID() + '\n');
+  const legacy = await runPayHerePartialRefundProbe(settings, 'observe', send);
+  assert.equal(legacy.evidenceStatus, 'legacy_attempt');
+  assert.equal(legacy.recordedSubmission, null);
+  const legacyRetry = await runPayHerePartialRefundProbe(settings, 'submit', send);
+  assert.ok('submissionBlocked' in legacyRetry);
+  assert.equal(legacyRetry.submissionBlocked, 'previous_attempt');
+  const fixtureKey = createHash('sha256').update(JSON.stringify([
+    settings.orderId, settings.paymentId, settings.captureMinor, settings.refundMinor,
+  ])).digest('hex');
+  await writeFile(path, JSON.stringify({ requestId: randomUUID(), fixture: fixtureKey, requestedRefundMinor: 10050 }) + '\n');
+  const incomplete = await runPayHerePartialRefundProbe(settings, 'observe', send);
+  assert.equal(incomplete.evidenceStatus, 'outcome_unrecorded');
+  assert.equal(incomplete.exactPartialSettlementVerified, false);
+  const incompleteRetry = await runPayHerePartialRefundProbe(settings, 'submit', send);
+  assert.ok('submissionBlocked' in incompleteRetry);
+  assert.equal(incompleteRetry.submissionBlocked, 'previous_attempt');
+  assert.ok(!calls.some(call => call.endsWith('/payment/refund')));
+});
 test('PayHere probe requires a saved submission marker before sending a refund', async t => {
   const settings = await probeState(t);
   const file = join(settings.stateDir, 'not-a-directory');

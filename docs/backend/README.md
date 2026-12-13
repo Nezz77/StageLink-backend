@@ -257,7 +257,9 @@ Create a dedicated test card capture in the PayHere sandbox. Set the sandbox Ret
 
 After building, run `npm run --silent payhere:partial-refund-probe` from `backend/` to record the initial payment state. Run it with `-- --submit` to send the exact partial amount. The command saves an exclusive local marker for that test payment before contacting the refund endpoint. It uses `~/.stagelink/payhere-sandbox-probes` by default or `STAGELINK_PROBE_STATE_DIR` if set. Keep that directory across runs, including container restarts. A repeat from the same directory returns `submissionBlocked: "previous_attempt"`, including after a timeout. Use a fresh sandbox capture for another submission.
 
-Record the returned sandbox refund number and run without flags to observe the payment again. If the response was lost, use the merchant record for reconciliation. Compare the exact refunded amount and refund number against the intended amount. The probe reports payment-level status and the names of refund-related fields. The release check requires evidence of the exact partial settlement.
+Run without flags to observe the payment again with the same capture and refund amounts. The saved marker binds the original order, payment and amounts. If a submission response was recorded, the observation returns its status, refund number and requested amount. A different fixture fails the check. Existing markers that store only the request ID still block a second submission. An incomplete marker means the outcome must be reconciled with the merchant before any further action.
+
+The observation reports payment-level status and the names of refund-related fields. Its `passed` result indicates a matching observation. The `exactPartialSettlementVerified` field stays false because the documented retrieval response does not identify the exact amount of a partial refund. For release sign-off, match the exact settled amount and refund number against the sandbox merchant record. [PayHere Retrieval API](https://support.payhere.lk/api-%26-mobile-sdk/retrieval-api) · [PayHere Refund API](https://support.payhere.lk/api-%26-mobile-sdk/refund-api).
 
 ## Payout reservations
 
