@@ -27,7 +27,8 @@ test('Stripe capability evidence keeps payment currencies, balances and payout s
   });
   assert.deepEqual(report, {
     status: 'checked',
-    platform: { country: 'US', chargesEnabled: true, lkrChargeCurrencyListed: true, availableLkrMinor: null },
+    platform: { country: 'US', chargesEnabled: true, lkrChargeCurrencyListed: true,
+      availableLkrMinor: null, availableLkrCardMinor: null },
     connectedAccount: {
       id: 'acct_provider', country: 'LK', platformControlsAccount: true, transfersCapability: 'pending',
       payoutsEnabled: false, lkrBankCurrencyListed: true, destinationCountryListed: true,
@@ -50,6 +51,7 @@ test('Stripe capabilities require test-mode balance and an exact connected accou
     return new Response(null, { status: 404 });
   });
   assert.equal(mismatch.platform?.availableLkrMinor, '0');
+  assert.equal(mismatch.platform?.availableLkrCardMinor, null);
   assert.equal(mismatch.platform?.lkrChargeCurrencyListed, null);
   assert.equal(mismatch.connectedAccount, null);
 });

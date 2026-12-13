@@ -23187,6 +23187,7 @@ export interface operations {
                             chargesEnabled: boolean;
                             lkrChargeCurrencyListed: boolean | null;
                             availableLkrMinor: string | null;
+                            availableLkrCardMinor?: string | null;
                         } | null;
                         connectedAccount: {
                             id: string;

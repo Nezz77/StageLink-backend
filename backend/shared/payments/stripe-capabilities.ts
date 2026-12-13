@@ -28,6 +28,7 @@ export const stripeCapabilities = z.object({
   platform: z.object({
     country, chargesEnabled: z.boolean(), lkrChargeCurrencyListed: z.boolean().nullable(),
     availableLkrMinor: z.string().regex(/^-?\d+$/).nullable(),
+    availableLkrCardMinor: z.string().regex(/^-?\d+$/).nullable().optional(),
   }).nullable(),
   connectedAccount: z.object({
     id: stripeAccountId, country, platformControlsAccount: z.boolean().nullable(),
@@ -90,12 +91,14 @@ export async function checkStripeCapabilities(key: string | undefined, destinati
   ]);
   const originSpec = origin?.id === platform.country ? origin : null;
   const destinationSpec = location?.id === destination?.country ? location : null;
+  const lkr = funds.available.find(row => row.currency === 'lkr');
   return {
     status: 'checked' as const,
     platform: {
       country: platform.country, chargesEnabled: platform.charges_enabled,
       lkrChargeCurrencyListed: originSpec?.supported_payment_currencies.includes('lkr') ?? null,
-      availableLkrMinor: funds.available.find(row => row.currency === 'lkr')?.amount.toString() ?? null,
+      availableLkrMinor: lkr?.amount.toString() ?? null,
+      availableLkrCardMinor: lkr?.source_types?.card?.toString() ?? null,
     },
     connectedAccount: destination ? {
       id: destination.id, country: destination.country,

@@ -21,7 +21,8 @@ const order = (orderId: string, gateway: 'stripe' | 'payhere') => ({
 });
 const capabilities = {
   status: 'checked', checkedAt,
-  platform: { country: 'US', chargesEnabled: true, lkrChargeCurrencyListed: true, availableLkrMinor: '123456' },
+  platform: { country: 'US', chargesEnabled: true, lkrChargeCurrencyListed: true, availableLkrMinor: '123456',
+    availableLkrCardMinor: '120000' },
   connectedAccount: {
     id: config.connectedAccountId, country: 'US', platformControlsAccount: true, transfersCapability: 'active',
     payoutsEnabled: true, lkrBankCurrencyListed: true, destinationCountryListed: true,
@@ -77,6 +78,29 @@ test('payment smoke flags mismatched orders, missing country evidence and invali
   assert.deepEqual(report.checks[2], { check: 'payhere_capture_reconciliation', status: 'unavailable', failure: 'http_error', httpStatus: 403 });
   assert.deepEqual(report.checks[4], { check: 'checkout_capture_recovery_audit', status: 'unavailable', failure: 'invalid_response' });
   assert.doesNotMatch(JSON.stringify(report), /withheld/);
+});
+
+test('Connect preflight requires available LKR card funds, even when the aggregate LKR balance is positive', async () => {
+  const scope = paymentSmokeConfig({ ...env, STAGELINK_SMOKE_GATEWAY: 'stripe', STAGELINK_SMOKE_RECOVERY_ORDER_ID: undefined }, token);
+  for (const cardFunds of [undefined, null, '0', '-25', '150'] as const) {
+    const report = await runPaymentSmoke(scope, async input => {
+      const { pathname } = new URL(String(input));
+      if (pathname.endsWith('/health/ready')) return Response.json(readiness);
+      if (pathname.endsWith('/stripe-capabilities')) return Response.json({
+        ...capabilities, platform: { ...capabilities.platform, availableLkrCardMinor: cardFunds },
+      });
+      assert.ok(pathname.endsWith(stripeOrder + '/reconciliation'));
+      return Response.json(order(stripeOrder, 'stripe'));
+    });
+    const funded = cardFunds === '150';
+    assert.equal(report.passed, funded);
+    const connect = report.checks.find(check => check.check === 'stripe_lkr_and_connect_evidence');
+    assert.equal(connect?.status, funded ? 'pass' : 'review');
+    if (connect?.status === 'pass' || connect?.status === 'review') {
+      assert.equal(connect.evidence?.hasAvailableLkr, true);
+      assert.equal(connect.evidence?.hasAvailableLkrCardBalance, cardFunds == null ? null : funded);
+    }
+  }
 });
 
 test('a failed readiness request stops before sending credentials', async () => {
@@ -206,6 +230,18 @@ test('payment smoke matches a PayHere refund audit and a fresh bank payout with 
     } },
   ]);
   assert.doesNotMatch(JSON.stringify(report), /signature|private operator|provider_payment|245000|po_settlement|txn_settlement|18ff5d5f|ce00230d/);
+});
+
+test('an independently verified settled payout does not need leftover card funds', async () => {
+  const send = settlementFixture(bankEvidence, bankSettlement, refundAudit);
+  const report = await runPaymentSmoke(settlementConfig, async (input, init) => {
+    if (new URL(String(input)).pathname.endsWith('/stripe-capabilities')) return Response.json({
+      ...capabilities, platform: { ...capabilities.platform, availableLkrMinor: '0', availableLkrCardMinor: '0' },
+    });
+    return send(input, init);
+  });
+  assert.equal(report.passed, true);
+  assert.equal(report.checks.find(check => check.check === 'stripe_bank_payout_settlement')?.status, 'pass');
 });
 
 test('payment smoke flags missing or mismatched refund evidence and reversed or stale bank settlements', async () => {
