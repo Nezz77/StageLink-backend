@@ -1281,6 +1281,21 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
         return localFetch(new URL(url.pathname, base), init);
       });
       assert.equal(report.passed, true, JSON.stringify(report));
+      const wrongAmount = await runPayoutStatementSmoke(smoke, async (input, init) => {
+        const url = new URL(String(input));
+        const response = await localFetch(new URL(url.pathname, base), init);
+        if (!url.pathname.endsWith('/audit')) return response;
+        const actual = await response.json();
+        return Response.json({ ...actual, amountMinor: actual.amountMinor + 1, transferReference: 'private-audit-fixture' }, {
+          headers: { 'Cache-Control': 'private, no-store' },
+        });
+      });
+      assert.equal(wrongAmount.passed, false);
+      assert.deepEqual(wrongAmount.checks.filter(check => !check.passed),
+        [{ check: 'manual_payhere_refunds_match_allocation', passed: false }]);
+      assert.doesNotMatch(JSON.stringify(wrongAmount), /private-audit-fixture/);
+      assert.deepEqual(report.checks.find(check => check.check === 'manual_payhere_refunds_match_allocation'),
+        { check: 'manual_payhere_refunds_match_allocation', passed: true });
     }
 
     const mixed = await arbitration(0, 'mixed');

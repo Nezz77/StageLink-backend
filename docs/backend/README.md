@@ -373,6 +373,8 @@ Use a dedicated sandbox booking with a posted manual payout. Wait until its PDF 
 
 Set `STAGELINK_SMOKE_PAYOUT_ORDER_ID` to compare the PDF with the current independently reviewed payout evidence. For a rental deduction, also set `STAGELINK_SMOKE_DAMAGE_CLAIM_ID`. For a dispute award, set `STAGELINK_SMOKE_ARBITRATION_ID` instead. Those modes compare the provider amount, retained fee and confirmed refunds with the booking's approved allocation. The command checks journal references and role-restricted PDF downloads without sending a payment or printing private evidence. Use independently obtained provider evidence for hosted sign-off.
 
+When the allocation includes a manual PayHere refund, the command finds the payment order and checks its latest refund review against the [manual refund audit](#reconcile-a-manual-payhere-sandbox-refund). Use a recently signed-in verified administrator. The audit must match the booking, allocation, payment order and amount, and must confirm the reserve debit, clearing credit and receipt. Each manual refund on an arbitration award is checked separately.
+
 The command reads the linked records, checks that the administrator and booked provider receive identical private bytes for each PDF, and verifies that the customer and anonymous requests receive the expected denials. It exits nonzero on any failure. The report contains check names, outcomes and HTTP status codes.
 
 ## Verified reviews

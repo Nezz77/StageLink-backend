@@ -25,6 +25,22 @@ const document = z.object({
 });
 const minor = z.number().int().nonnegative().max(2_147_483_647);
 const positive = minor.positive();
+const manualRefundState = z.enum(['awaiting_review', 'review_required', 'settled']).nullable();
+const paymentOrders = z.object({ items: z.array(z.object({
+  id, bookingId: id, purpose: z.enum(['advance', 'balance', 'deposit']), amountMinor: positive,
+  currency: z.literal('LKR'), status: z.enum(['open', 'pending', 'failed', 'cancelled', 'paid', 'review']),
+})).max(3) });
+const manualRefundHistory = z.object({ items: z.array(z.object({
+  id, orderId: id, claimId: id.nullable(), arbitrationId: id.nullable(), amountMinor: positive, state: manualRefundState,
+})).max(30) });
+const manualRefundAudit = z.object({
+  evidenceId: id, bookingId: id, orderId: id, claimId: id.nullable(), arbitrationId: id.nullable(),
+  currency: z.literal('LKR'), mode: z.literal('sandbox'), amountMinor: positive, passed: z.boolean(),
+  checks: z.object({
+    approvedAllocation: z.boolean(), independentReview: z.boolean(), originalReservation: z.boolean(),
+    settlementPosted: z.boolean(), receiptLinked: z.boolean(),
+  }),
+});
 const payoutEvidence = z.object({ settlement: z.object({
   id, payoutId: id, journalId: id, revision: positive, amountMinor: positive, destinationRevision: positive,
   currency: z.literal('LKR'), environment: z.literal('sandbox'), state: z.enum(['settled', 'reversed']),
@@ -34,7 +50,7 @@ const payoutEvidence = z.object({ settlement: z.object({
 const claimEvidence = z.object({ claim: z.object({
   id, bookingId: id, status: z.literal('reserved'), currency: z.literal('LKR'),
   depositMinor: positive, deductionMinor: positive, refundMinor: minor,
-  payHereRefundState: z.string().nullable(), manualPayHereRefundState: z.string().nullable(),
+  payHereRefundState: z.string().nullable(), manualPayHereRefundState: manualRefundState,
 }) });
 const arbitrationEvidence = z.object({
   id, disputeId: id, payoutId: id, currency: z.literal('LKR'), execution: z.enum(['settled', 'review_required']),
@@ -42,7 +58,7 @@ const arbitrationEvidence = z.object({
   payoutMinor: positive, feeMinor: minor, refundMinor: minor,
   refundItems: z.array(z.object({
     orderId: id, capturedMinor: positive, refundMinor: minor,
-    stripeRefundState: z.string().nullable(), payHereRefundState: z.string().nullable(), manualPayHereRefundState: z.string().nullable(),
+    stripeRefundState: z.string().nullable(), payHereRefundState: z.string().nullable(), manualPayHereRefundState: manualRefundState,
   })),
 });
 const disputeEvidence = z.object({ id, bookingId: id, decision: z.object({ id }) });
@@ -109,6 +125,20 @@ export async function runPayoutStatementSmoke(config: Config, send = fetch) {
     return snapshot;
   }
 
+  async function verifyManualRefund(orderId: string, amountMinor: number) {
+    const path = `/api/v1/admin/payment-orders/${orderId}/manual-payhere-refunds`;
+    const history = await readJson(path, config.admin, manualRefundHistory);
+    const latest = history?.items[0];
+    const claimId = config.damageClaimId ?? null;
+    const arbitrationId = config.arbitrationId ?? null;
+    if (!latest || latest.state !== 'settled' || latest.orderId !== orderId || latest.amountMinor !== amountMinor ||
+      latest.claimId !== claimId || latest.arbitrationId !== arbitrationId) return false;
+    const audit = await readJson(path + '/' + latest.id + '/audit', config.admin, manualRefundAudit);
+    return Boolean(audit?.passed && audit.evidenceId === latest.id && audit.orderId === orderId && audit.bookingId === config.bookingId &&
+      audit.amountMinor === amountMinor && audit.claimId === claimId && audit.arbitrationId === arbitrationId &&
+      Object.values(audit.checks).every(Boolean));
+  }
+
   async function download(check: string, documentId: string, accessToken: string) {
     const response = await request(statementPath(documentId) + '/download', accessToken, 'application/pdf');
     const cache = response?.headers.get('Cache-Control')?.toLowerCase().split(',').map(part => part.trim());
@@ -162,6 +192,15 @@ export async function runPayoutStatementSmoke(config: Config, send = fetch) {
       claim.depositMinor === claim.refundMinor + claim.deductionMinor &&
       (claim.refundMinor === 0 || claim.manualPayHereRefundState === 'settled' || claim.payHereRefundState === 'succeeded')),
     });
+    if (claim?.manualPayHereRefundState != null) {
+      const orders = await readJson(`/api/v1/bookings/${config.bookingId}/payment-orders`, config.customer, paymentOrders);
+      const deposits = orders?.items.filter(order => order.purpose === 'deposit');
+      const deposit = deposits?.length === 1 ? deposits[0] : undefined;
+      const passed = claim.manualPayHereRefundState === 'settled' && claim.payHereRefundState === null &&
+        claim.refundMinor > 0 && deposit?.bookingId === config.bookingId && deposit.status === 'paid' &&
+        deposit.amountMinor === claim.depositMinor && await verifyManualRefund(deposit.id, claim.refundMinor);
+      checks.push({ check: 'manual_payhere_refunds_match_allocation', passed });
+    }
   }
   if (config.arbitrationId) {
     const decision = await readJson(`/api/v1/arbitrations/${config.arbitrationId}`, config.customer, arbitrationEvidence);
@@ -176,6 +215,13 @@ export async function runPayoutStatementSmoke(config: Config, send = fetch) {
       decision.refundItems.every(item => item.refundMinor <= item.capturedMinor && (item.refundMinor === 0 ||
         item.stripeRefundState === 'succeeded' || item.payHereRefundState === 'succeeded' || item.manualPayHereRefundState === 'settled'))),
     });
+    const manual = decision?.refundItems.filter(item => item.manualPayHereRefundState !== null) ?? [];
+    if (manual.length) {
+      const audits = await Promise.all(manual.map(async item => item.manualPayHereRefundState === 'settled' &&
+        item.payHereRefundState === null && item.stripeRefundState === null && item.refundMinor > 0 &&
+        await verifyManualRefund(item.orderId, item.refundMinor)));
+      checks.push({ check: 'manual_payhere_refunds_match_allocation', passed: audits.every(Boolean) });
+    }
   }
   const providerDigests = new Map<string, string>();
   const documents = [['settlement', config.settlementId], ...(config.reversalId ? [['reversal', config.reversalId] as const] : [])] as const;
