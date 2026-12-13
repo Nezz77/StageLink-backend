@@ -49,9 +49,21 @@ type Check = { service: Service } & (
   { passed: false; reason: 'request_failed' | 'not_ready' | 'invalid_health_response' | 'schema_mismatch' | 'build_mismatch'; httpStatus?: number } |
   { passed: false; reason: 'missing_ai_capabilities'; httpStatus: 200; missingCapabilities: AiCapability[] }
 );
-type AccessCheck = { service: 'ingress-admin' } & (
-  { passed: true; httpStatus: 401 } |
-  { passed: false; reason: 'request_failed' | 'unexpected_admin_response' | 'unsafe_cache_policy'; httpStatus?: number }
+const privateRoutes = {
+  'ingress-admin': '/api/v1/admin/analytics',
+  'ingress-document-download': '/api/v1/documents/00000000-0000-4000-8000-000000000000/download',
+} as const;
+const internalRoutes = {
+  'ingress-internal-readiness': '/health/ready',
+  'ingress-api-docs': '/api/docs',
+  'ingress-openapi': '/api/docs-json',
+} as const;
+type PrivateRoute = keyof typeof privateRoutes;
+type InternalRoute = keyof typeof internalRoutes;
+type AccessCheck = { service: PrivateRoute | InternalRoute } & (
+  { passed: true; httpStatus: 401 | 404 } |
+  { passed: false; reason: 'request_failed' | 'unexpected_admin_response' | 'unexpected_document_response' |
+    'unsafe_cache_policy' | 'unexpected_internal_response'; httpStatus?: number }
 );
 
 function request(send: typeof fetch, origin: string, path: string) {
@@ -61,16 +73,16 @@ function request(send: typeof fetch, origin: string, path: string) {
   });
 }
 
-async function checkIngressAccess(origin: string, send: typeof fetch): Promise<AccessCheck> {
-  const service = 'ingress-admin';
+async function checkIngressAccess(service: PrivateRoute, origin: string, send: typeof fetch): Promise<AccessCheck> {
+  const unexpectedResponse = service === 'ingress-admin' ? 'unexpected_admin_response' : 'unexpected_document_response';
   let response: Response;
   try {
-    response = await request(send, origin, '/api/v1/admin/analytics');
+    response = await request(send, origin, privateRoutes[service]);
   } catch { return { service, passed: false, reason: 'request_failed' }; }
   const httpStatus = response.status;
   if (httpStatus !== 401) {
     await response.body?.cancel().catch(() => undefined);
-    return { service, passed: false, reason: 'unexpected_admin_response', httpStatus };
+    return { service, passed: false, reason: unexpectedResponse, httpStatus };
   }
   const cache = (response.headers.get('Cache-Control') ?? '').toLowerCase().split(',').map(value => value.trim());
   if (!cache.includes('private') || !cache.includes('no-store') || cache.includes('public')) {
@@ -79,8 +91,20 @@ async function checkIngressAccess(origin: string, send: typeof fetch): Promise<A
   }
   const body: unknown = await response.json().catch(() => null);
   const denied = z.object({ statusCode: z.literal(401), code: z.literal('UNAUTHORIZED') }).safeParse(body);
-  if (!denied.success) return { service, passed: false, reason: 'unexpected_admin_response', httpStatus };
+  if (!denied.success) return { service, passed: false, reason: unexpectedResponse, httpStatus };
   return { service, passed: true, httpStatus };
+}
+
+async function checkInternalRoute(service: InternalRoute, origin: string, send: typeof fetch): Promise<AccessCheck> {
+  let response: Response;
+  try {
+    response = await request(send, origin, internalRoutes[service]);
+  } catch { return { service, passed: false, reason: 'request_failed' }; }
+  await response.body?.cancel().catch(() => undefined);
+  const httpStatus = response.status;
+  return httpStatus === 404
+    ? { service, passed: true, httpStatus }
+    : { service, passed: false, reason: 'unexpected_internal_response', httpStatus };
 }
 
 export async function checkReleaseReadiness(config: ReturnType<typeof releaseReadinessConfig>, send = fetch) {
@@ -113,7 +137,15 @@ export async function checkReleaseReadiness(config: ReturnType<typeof releaseRea
   ];
   if (config.aiOrigin) pending.push(check('ai', '/health/ready', config.aiOrigin));
   if (config.ingressOrigin) {
-    pending.push(check('ingress', '/api/v1/health/ready', config.ingressOrigin), checkIngressAccess(config.ingressOrigin, send));
+    const origin = config.ingressOrigin;
+    pending.push(
+      check('ingress', '/api/v1/health/ready', origin),
+      checkIngressAccess('ingress-admin', origin, send),
+      checkIngressAccess('ingress-document-download', origin, send),
+      checkInternalRoute('ingress-internal-readiness', origin, send),
+      checkInternalRoute('ingress-api-docs', origin, send),
+      checkInternalRoute('ingress-openapi', origin, send),
+    );
   }
   const checks = await Promise.all(pending);
   return { passed: checks.every(row => row.passed), expectedSchemaVersion: MIGRATION, expectedBuildFingerprint: BUILD_FINGERPRINT, checks };
