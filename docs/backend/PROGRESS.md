@@ -2,6 +2,10 @@
 
 Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 13 December booking PDF reader verification
+
+The exact running Mac worker build, fingerprint `5b65f99524f3838892607456eadaf810336ae91a32bd5d57df45105f935fa7df`, generated twelve synthetic booking PDFs. All passed veraPDF 1.30.4's PDF/UA-1 profile and Poppler's heading and label/value order check. Safari exposed the heading, ordered financial fields and final sandbox label in its accessibility tree for all twelve. The capture and refund examples exposed the LKR ledger and foreign-currency amounts separately. The rendered maximum-length issuer invoice and manual refund receipt had legible fields with no overlap. The reproducible exporter shares fixtures with the unit test. A manual screen-reader walkthrough and live financial sign-off are still open. [Reading order technique](https://www.w3.org/WAI/WCAG22/Techniques/pdf/PDF3).
+
 ## 13 December payout release check
 
 The payout statement smoke check reads the latest manual PayHere refund review for each rental deduction or arbitration refund. It matches the audit to the same order, booking, allocation and amount before accepting the settlement. The isolated StageLink API verified both allocation types and rejected an audit that reported the wrong amount while the provider and administrator still received matching private payout PDFs. The check uses existing staging credentials. The Mac readiness fingerprint still matches the [manual refund audit release](#13-december-manual-payhere-refund-audit). External bank settlement evidence remains open.
