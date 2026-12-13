@@ -9,7 +9,8 @@ const payloadSchema = z.object({ to: z.string().email(), token: z.string().regex
 const maxAttempts = 5;
 export function smtpSecurity(config: Config) {
   if (config.SMTP_SECURE === 'true') return 'implicit_tls';
-  return config.NODE_ENV === 'production' || config.SMTP_REQUIRE_TLS === 'true' ? 'starttls_required' : 'development';
+  return config.SMTP_USER || config.NODE_ENV === 'production' || config.SMTP_REQUIRE_TLS === 'true'
+    ? 'starttls_required' : 'development';
 }
 
 export function createMailer(config: Config) {
