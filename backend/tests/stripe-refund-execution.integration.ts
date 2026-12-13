@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash, createHmac, randomInt, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { SignJWT } from 'jose';
@@ -363,7 +364,15 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.equal(pdf.status, 200);
     assert.equal(pdf.headers.get('content-type'), 'application/pdf');
     assert.equal(pdf.headers.get('cache-control'), 'private, no-store');
-    assert.match(Buffer.from(await pdf.arrayBuffer()).toString('latin1'), /^%PDF-/);
+    const receiptBytes = Buffer.from(await pdf.arrayBuffer());
+    assert.match(receiptBytes.toString('latin1'), /^%PDF-/);
+    const receiptStructure = execFileSync('pdfinfo', ['-struct-text', '-'], { input: receiptBytes, encoding: 'utf8' });
+    assert.match(receiptStructure, /H1 \(block\)\s+"Refund receipt\s*"/);
+    const ledgerRow = /Lbl \(block\)\s+"Ledger amount\s*"\s+LBody \(block\)\s+"LKR 1500\.01\s*"/;
+    const stripeRowText = new RegExp('Lbl \\(block\\)\\s+"Stripe refund amount\\s*"\\s+LBody \\(block\\)\\s+"USD ' +
+      (usdChargeMinor / 100).toFixed(2).replace('.', '\\.') + '\\s*"');
+    const ledgerOffset = receiptStructure.search(ledgerRow);
+    assert.ok(ledgerOffset >= 0 && receiptStructure.search(stripeRowText) > ledgerOffset);
     const customerRefund = await (await fetch(base + 'bookings/' + booking.id + '/refund-requests', customer)).json();
     assert.ok(customerRefund.request.items.every((item: { stripeExecutionStatus: string }) => item.stripeExecutionStatus === 'succeeded'));
 
@@ -1110,7 +1119,7 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       orderId: depositOrderId, disposition: 'refunded', refundExecutionId: evidence.id, journalId: settledManual.settlementId,
       refundContext: 'deposit_claim', refundMethod: 'manual_bank',
     });
-    assert.match(renderBookingDocument(manualReceipt).toString('latin1'), /^%PDF-/);
+    assert.match((await renderBookingDocument(manualReceipt)).toString('latin1'), /^%PDF-/);
     const manualDepositView = await (await fetch(base + 'bookings/' + partial.bookingId + '/damage-claim', customer)).json();
     assert.equal(manualDepositView.claim.manualPayHereRefundState, 'settled');
     assert.equal(manualDepositView.claim.payHereRefundState, null);
