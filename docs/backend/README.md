@@ -247,6 +247,8 @@ A verified administrator with a recent sign-in can record a fictional transfer a
 
 A second verified administrator with a recent sign-in posts `{evidenceId, decision, reason}` to the same path with `/review` appended. Use `flagged` to request corrected evidence or `confirmed` after independently checking the reference, recipient and amount. The confirmation retrieves the current PayHere sandbox capture before posting the matching reservation to the sandbox manual refund ledger and issuing a private receipt. This workflow records a transfer for reconciliation. PayHere and the banking network receive zero refund or transfer submissions from this route.
 
+Use `GET /api/v1/admin/payment-orders/:orderId/manual-payhere-refunds/:evidenceId/audit` with a recently signed-in verified administrator to verify a recorded rental or arbitration refund. The audit checks the approved allocation, independent review, original reservation, exact debit and clearing credit, and the linked receipt snapshot. The response omits bank references and review notes. Use the private document download to verify PDF availability, and use independent bank evidence to verify a real transfer.
+
 An identical repeated record or review returns the saved outcome. A flagged record stays in the audit history and allows a new evidence revision. Administrators with a recent sign-in can page through the history using the same `GET` route and its `beforeRevision` parameter. Booking participants receive only `manualPayHereRefundState`, with staff and transfer references hidden. Production banking authorization and independently confirmed hosted receipts remain release gates.
 
 ### Collect PayHere partial-refund sandbox evidence

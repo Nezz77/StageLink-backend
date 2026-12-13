@@ -3861,6 +3861,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/payment-orders/{orderId}/manual-payhere-refunds/{evidenceId}/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ManualPayHereRefundController_audit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/payment-orders/{orderId}/manual-payhere-refunds/review": {
         parameters: {
             query?: never;
@@ -23014,6 +23030,52 @@ export interface operations {
                         reviewReason: string | null;
                         /** Format: uuid */
                         settlementId: string | null;
+                    };
+                };
+            };
+        };
+    };
+    ManualPayHereRefundController_audit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+                evidenceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        evidenceId: string;
+                        /** Format: uuid */
+                        orderId: string;
+                        /** Format: uuid */
+                        bookingId: string;
+                        /** Format: uuid */
+                        claimId: string | null;
+                        /** Format: uuid */
+                        arbitrationId: string | null;
+                        amountMinor: number;
+                        /** @enum {string} */
+                        currency: "LKR";
+                        /** @enum {string} */
+                        mode: "sandbox";
+                        passed: boolean;
+                        checks: {
+                            approvedAllocation: boolean;
+                            independentReview: boolean;
+                            originalReservation: boolean;
+                            settlementPosted: boolean;
+                            receiptLinked: boolean;
+                        };
                     };
                 };
             };
