@@ -2,6 +2,12 @@
 
 Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 13 December member campaign delivery verification
+
+The staging SMS check now matches the controlled member's campaign receipt to the administrator's campaign, schedule and delivery totals. The member API returns only that account's delivery status and timestamps. Isolated PostgreSQL and simulated provider responses verified queued, delivered and skipped states, access denial for accounts outside the audience, and continued access to past delivery after opt-out. The exact image for `72ffc72` passed 127 unit tests, 58 integration tests and both migration runs. [Backend PR #183](https://github.com/Nezz77/StageLink-backend/pull/183).
+
+The active preview database passed its restore drill. The Mac API and worker passed all nine release checks on fingerprint `0077950c751dab695488c3f2901c5ea11356289f16dbb410e81650d2feb06616`. An anonymous campaign receipt request returned HTTP 401 with `private, no-store`. The previous image is retained as `stagelink-backend:rollback-before-member-campaign-delivery`. Vercel redirected unsigned requests to sign-in. The signed-in check for this build and delivery to a controlled external handset and inbox remain open.
+
 ## 13 December booking PDF reader verification
 
 The exact running Mac worker build, fingerprint `5b65f99524f3838892607456eadaf810336ae91a32bd5d57df45105f935fa7df`, generated twelve synthetic booking PDFs. All passed veraPDF 1.30.4's PDF/UA-1 profile and Poppler's heading and label/value order check. Safari exposed the heading, ordered financial fields and final sandbox label in its accessibility tree for all twelve. The capture and refund examples exposed the LKR ledger and foreign-currency amounts separately. The rendered maximum-length issuer invoice and manual refund receipt had legible fields with no overlap. The reproducible exporter shares fixtures with the unit test. A manual screen-reader walkthrough and live financial sign-off are still open. [Reading order technique](https://www.w3.org/WAI/WCAG22/Techniques/pdf/PDF3).
