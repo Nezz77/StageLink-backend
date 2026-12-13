@@ -169,13 +169,16 @@ export async function runPaymentSmoke(config: ReturnType<typeof paymentSmokeConf
       chargesEnabled: platform?.chargesEnabled ?? null,
       lkrChargeCurrencyListed: platform?.lkrChargeCurrencyListed ?? null,
       hasAvailableLkr: platform?.availableLkrMinor == null ? null : BigInt(platform.availableLkrMinor) > 0n,
+      hasAvailableLkrCardBalance: platform?.availableLkrCardMinor == null ? null : BigInt(platform.availableLkrCardMinor) > 0n,
       platformControlsAccount: connectedAccount?.platformControlsAccount ?? null,
       transfersActive: connectedAccount?.transfersCapability == null ? null : connectedAccount.transfersCapability === 'active',
       payoutsEnabled: connectedAccount?.payoutsEnabled ?? null,
       lkrBankCurrencyListed: connectedAccount?.lkrBankCurrencyListed ?? null,
       destinationCountryListed: connectedAccount?.destinationCountryListed ?? null,
     };
-    const passed = status === 'checked' && matchesAccount && evidence.chargesEnabled === true &&
+    // The separate bank payout check verifies a historical settlement even if that payout consumed the prior balance.
+    const fundingReady = config.stripeBankPayout !== undefined || evidence.hasAvailableLkrCardBalance === true;
+    const passed = status === 'checked' && matchesAccount && fundingReady && evidence.chargesEnabled === true &&
       evidence.lkrChargeCurrencyListed === true && evidence.platformControlsAccount === true &&
       evidence.transfersActive === true && evidence.payoutsEnabled === true &&
       evidence.lkrBankCurrencyListed === true && evidence.destinationCountryListed === true;

@@ -53,7 +53,7 @@ for (const currency of ['LKR', 'SGD'] as const) test(`administrator reconciliati
         object: 'account', id: 'acct_platform', country: 'US', charges_enabled: true, payouts_enabled: true,
       }));
       if (input.endsWith('/balance')) return Promise.resolve(Response.json({
-        object: 'balance', livemode: false, available: [{ currency: 'lkr', amount: 250000 }],
+        object: 'balance', livemode: false, available: [{ currency: 'lkr', amount: 250000, source_types: { card: 175000 } }],
       }));
       if (input.endsWith('/country_specs/US')) return Promise.resolve(Response.json({
         object: 'country_spec', id: 'US', supported_payment_currencies: ['lkr'], supported_bank_account_currencies: {},
@@ -107,7 +107,7 @@ for (const currency of ['LKR', 'SGD'] as const) test(`administrator reconciliati
     const evidence = await capabilities.json();
     assert.equal(evidence.status, 'checked');
     assert.deepEqual(evidence.platform, {
-      country: 'US', chargesEnabled: true, lkrChargeCurrencyListed: true, availableLkrMinor: '250000',
+      country: 'US', chargesEnabled: true, lkrChargeCurrencyListed: true, availableLkrMinor: '250000', availableLkrCardMinor: '175000',
     });
     assert.equal(evidence.connectedAccount, null);
     assert.equal(capabilitiesReads, 3);
