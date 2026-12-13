@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { documentNumber, documentSnapshot } from '../shared/booking-documents.js';
 import { pdfBodyDigest } from './pdf-smoke-body.js';
+import { settledRefundAudit } from './payment-smoke.js';
 
 const httpsOrigin = z.url({ protocol: /^https$/ }).refine(raw => {
   const { origin } = new URL(raw);
@@ -26,6 +27,10 @@ const document = z.object({
 const minor = z.number().int().nonnegative().max(2_147_483_647);
 const positive = minor.positive();
 const manualRefundState = z.enum(['awaiting_review', 'review_required', 'settled']).nullable();
+const gatewayRefundState = z.enum(['processing', 'pending', 'uncertain', 'failed', 'succeeded']).nullable();
+const gatewayRefundExecution = z.object({ execution: z.object({
+  id, orderId: id, amountMinor: positive, state: z.literal('succeeded'), claimId: id.optional(), arbitrationId: id.optional(),
+}).nullable() });
 const paymentOrders = z.object({ items: z.array(z.object({
   id, bookingId: id, purpose: z.enum(['advance', 'balance', 'deposit']), amountMinor: positive,
   currency: z.literal('LKR'), status: z.enum(['open', 'pending', 'failed', 'cancelled', 'paid', 'review']),
@@ -50,7 +55,7 @@ const payoutEvidence = z.object({ settlement: z.object({
 const claimEvidence = z.object({ claim: z.object({
   id, bookingId: id, status: z.literal('reserved'), currency: z.literal('LKR'),
   depositMinor: positive, deductionMinor: positive, refundMinor: minor,
-  payHereRefundState: z.string().nullable(), manualPayHereRefundState: manualRefundState,
+  stripeRefundState: gatewayRefundState, payHereRefundState: gatewayRefundState, manualPayHereRefundState: manualRefundState,
 }) });
 const arbitrationEvidence = z.object({
   id, disputeId: id, payoutId: id, currency: z.literal('LKR'), execution: z.enum(['settled', 'review_required']),
@@ -58,7 +63,7 @@ const arbitrationEvidence = z.object({
   payoutMinor: positive, feeMinor: minor, refundMinor: minor,
   refundItems: z.array(z.object({
     orderId: id, capturedMinor: positive, refundMinor: minor,
-    stripeRefundState: z.string().nullable(), payHereRefundState: z.string().nullable(), manualPayHereRefundState: manualRefundState,
+    stripeRefundState: gatewayRefundState, payHereRefundState: gatewayRefundState, manualPayHereRefundState: manualRefundState,
   })),
 });
 const disputeEvidence = z.object({ id, bookingId: id, decision: z.object({ id }) });
@@ -139,6 +144,19 @@ export async function runPayoutStatementSmoke(config: Config, send = fetch) {
       Object.values(audit.checks).every(Boolean));
   }
 
+  async function verifyGatewayRefund(gateway: 'stripe' | 'payhere', orderId: string, amountMinor: number) {
+    const allocation = config.damageClaimId ? `damage-claims/${config.damageClaimId}`
+      : `arbitrations/${config.arbitrationId}/items/${orderId}`;
+    const result = await readJson(`/api/v1/admin/${allocation}/${gateway}-refund`, config.admin, gatewayRefundExecution);
+    const execution = result?.execution;
+    if (!execution || execution.orderId !== orderId || execution.amountMinor !== amountMinor ||
+      execution.claimId !== config.damageClaimId || execution.arbitrationId !== config.arbitrationId) return false;
+    const audit = await readJson(`/api/v1/admin/refund-executions/${gateway}/${execution.id}/audit`, config.admin, settledRefundAudit);
+    return Boolean(audit?.passed && audit.executionId === execution.id && audit.gateway === gateway &&
+      audit.amountMinor === amountMinor && audit.providerStatus === 'confirmed' && audit.source !== null &&
+      Object.values(audit.checks).every(Boolean));
+  }
+
   async function download(check: string, documentId: string, accessToken: string) {
     const response = await request(statementPath(documentId) + '/download', accessToken, 'application/pdf');
     const cache = response?.headers.get('Cache-Control')?.toLowerCase().split(',').map(part => part.trim());
@@ -190,16 +208,26 @@ export async function runPayoutStatementSmoke(config: Config, send = fetch) {
     checks.push({ check: 'rental_claim_matches_reviewed_payout', passed: Boolean(claim && claim.id === config.damageClaimId &&
       claim.bookingId === config.bookingId && claim.deductionMinor === settled.netMinor && settled.platformFeeMinor === 0 &&
       claim.depositMinor === claim.refundMinor + claim.deductionMinor &&
-      (claim.refundMinor === 0 || claim.manualPayHereRefundState === 'settled' || claim.payHereRefundState === 'succeeded')),
+      (claim.refundMinor === 0 || claim.manualPayHereRefundState === 'settled' ||
+        claim.payHereRefundState === 'succeeded' || claim.stripeRefundState === 'succeeded')),
     });
-    if (claim?.manualPayHereRefundState != null) {
-      const orders = await readJson(`/api/v1/bookings/${config.bookingId}/payment-orders`, config.customer, paymentOrders);
-      const deposits = orders?.items.filter(order => order.purpose === 'deposit');
-      const deposit = deposits?.length === 1 ? deposits[0] : undefined;
-      const passed = claim.manualPayHereRefundState === 'settled' && claim.payHereRefundState === null &&
-        claim.refundMinor > 0 && deposit?.bookingId === config.bookingId && deposit.status === 'paid' &&
-        deposit.amountMinor === claim.depositMinor && await verifyManualRefund(deposit.id, claim.refundMinor);
-      checks.push({ check: 'manual_payhere_refunds_match_allocation', passed });
+    if (claim) {
+      const depositRefundStates = [claim.manualPayHereRefundState, claim.payHereRefundState, claim.stripeRefundState];
+      const requiresRefund = claim.refundMinor > 0 || depositRefundStates.some(refundState => refundState !== null);
+      if (requiresRefund) {
+        const orders = await readJson(`/api/v1/bookings/${config.bookingId}/payment-orders`, config.customer, paymentOrders);
+        const deposits = orders?.items.filter(order => order.purpose === 'deposit');
+        const deposit = deposits?.length === 1 ? deposits[0] : undefined;
+        const manual = claim.manualPayHereRefundState !== null;
+        const gateway = claim.stripeRefundState !== null ? 'stripe' : 'payhere';
+        const matches = depositRefundStates.filter(refundState => refundState !== null).length === 1 &&
+          claim.refundMinor > 0 && deposit?.bookingId === config.bookingId && deposit.status === 'paid' &&
+          deposit.amountMinor === claim.depositMinor;
+        const passed = matches && (manual
+          ? claim.manualPayHereRefundState === 'settled' && await verifyManualRefund(deposit.id, claim.refundMinor)
+          : await verifyGatewayRefund(gateway, deposit.id, claim.refundMinor));
+        checks.push({ check: manual ? 'manual_payhere_refunds_match_allocation' : 'gateway_refunds_match_allocation', passed });
+      }
     }
   }
   if (config.arbitrationId) {
@@ -212,8 +240,11 @@ export async function runPayoutStatementSmoke(config: Config, send = fetch) {
       decision.feeMinor === settled.platformFeeMinor && decision.heldMinor === decision.refundMinor + settled.grossMinor &&
       decision.refundItems.reduce((sum, item) => sum + item.refundMinor, 0) === decision.refundMinor &&
       new Set(decision.refundItems.map(item => item.orderId)).size === decision.refundItems.length &&
-      decision.refundItems.every(item => item.refundMinor <= item.capturedMinor && (item.refundMinor === 0 ||
-        item.stripeRefundState === 'succeeded' || item.payHereRefundState === 'succeeded' || item.manualPayHereRefundState === 'settled'))),
+      decision.refundItems.every(item => {
+        const states = [item.stripeRefundState, item.payHereRefundState, item.manualPayHereRefundState].filter(value => value !== null);
+        return item.refundMinor <= item.capturedMinor && (item.refundMinor === 0 ? states.length === 0
+          : states.length === 1 && (states[0] === 'succeeded' || states[0] === 'settled'));
+      })),
     });
     const manual = decision?.refundItems.filter(item => item.manualPayHereRefundState !== null) ?? [];
     if (manual.length) {
@@ -221,6 +252,13 @@ export async function runPayoutStatementSmoke(config: Config, send = fetch) {
         item.payHereRefundState === null && item.stripeRefundState === null && item.refundMinor > 0 &&
         await verifyManualRefund(item.orderId, item.refundMinor)));
       checks.push({ check: 'manual_payhere_refunds_match_allocation', passed: audits.every(Boolean) });
+    }
+    const gatewayRefunds = decision?.refundItems.filter(item => item.stripeRefundState !== null || item.payHereRefundState !== null) ?? [];
+    if (gatewayRefunds.length) {
+      const audits = await Promise.all(gatewayRefunds.map(item => verifyGatewayRefund(
+        item.stripeRefundState !== null ? 'stripe' : 'payhere', item.orderId, item.refundMinor,
+      )));
+      checks.push({ check: 'gateway_refunds_match_allocation', passed: audits.every(Boolean) });
     }
   }
   const providerDigests = new Map<string, string>();

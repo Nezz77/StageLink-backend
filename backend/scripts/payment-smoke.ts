@@ -44,7 +44,7 @@ const recoveries = z.object({ items: z.array(z.object({
 const payHereRefundAudit = z.object({ recovery: z.object({
   executionId: z.uuid(), amountMinor: z.number().int().positive(), journalId: z.uuid(), observedAt: z.iso.datetime(),
 }).nullable() });
-const settledRefundAudit = z.object({
+export const settledRefundAudit = z.object({
   executionId: z.uuid(), gateway: paymentGateway, currency: z.literal('LKR'), environment: z.literal('sandbox'),
   amountMinor: z.number().int().positive(), source: z.enum(['provider', 'audited_recovery']).nullable(),
   providerStatus: z.enum(['confirmed', 'unconfirmed', 'unavailable', 'not_checked', 'changed']), passed: z.boolean(),

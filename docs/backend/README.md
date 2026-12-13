@@ -377,6 +377,8 @@ Set `STAGELINK_SMOKE_PAYOUT_ORDER_ID` to compare the PDF with the current indepe
 
 When the allocation includes a manual PayHere refund, the command finds the payment order and checks its latest refund review against the [manual refund audit](#reconcile-a-manual-payhere-sandbox-refund). Use a recently signed-in verified administrator. The audit must match the booking, allocation, payment order and amount, and must confirm the reserve debit, clearing credit and receipt. Each manual refund on an arbitration award is checked separately.
 
+When a refund went through Stripe test or PayHere sandbox, the checker first matches its execution to the claim or arbitration item, order and approved amount. It then requires the [provider and ledger audit](#sandbox-payment-reconciliation) to confirm that execution. A saved success status alone cannot pass. These checks retrieve provider evidence without submitting refunds.
+
 The command reads the linked records, checks that the administrator and booked provider receive identical private bytes for each PDF, and verifies that the customer and anonymous requests receive the expected denials. It exits nonzero on any failure. The report contains check names, outcomes and HTTP status codes.
 
 ## Verified reviews

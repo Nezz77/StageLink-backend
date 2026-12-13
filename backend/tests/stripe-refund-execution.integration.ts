@@ -1257,6 +1257,7 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     const reversalStatement = await statementFor(reversedAward.reversal.journalId);
     const pendingDocuments = await deps.db.bookingDocument.count({ where: { status: 'pending' } });
     for (let index = 0; index < Math.ceil(pendingDocuments / 4); index++) await processBookingDocuments(deps.db, store);
+    await deps.redis.del(`${config.AUTH_RATE_PREFIX}:reconciliation-gateway:${gatewayKey}`);
     for (const item of [
       {
         bookingId: partial.bookingId, payoutId: deductionPayout.id, documentId: deductionStatement.id, provider: renter,
@@ -1273,18 +1274,19 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
         STAGELINK_SMOKE_PAYOUT_ORDER_ID: item.payoutId, STAGELINK_SMOKE_PAYOUT_SETTLEMENT_DOCUMENT_ID: item.documentId,
         ...item.settings,
       }, { admin: accessToken(manualReviewer), customer: accessToken(customer), provider: accessToken(item.provider) });
-      const report = await runPayoutStatementSmoke(smoke, (input, init) => {
+      const checkTransport: typeof fetch = (input, init) => {
         const url = new URL(String(input));
         assert.equal(url.origin, smoke.origin);
         assert.equal(init?.method, 'GET');
         assert.equal(init?.redirect, 'error');
         return localFetch(new URL(url.pathname, base), init);
-      });
+      };
+      const report = await runPayoutStatementSmoke(smoke, checkTransport);
       assert.equal(report.passed, true, JSON.stringify(report));
       const wrongAmount = await runPayoutStatementSmoke(smoke, async (input, init) => {
         const url = new URL(String(input));
         const response = await localFetch(new URL(url.pathname, base), init);
-        if (!url.pathname.endsWith('/audit')) return response;
+        if (!url.pathname.includes('/manual-payhere-refunds/') || !url.pathname.endsWith('/audit')) return response;
         const actual = await response.json();
         return Response.json({ ...actual, amountMinor: actual.amountMinor + 1, transferReference: 'private-audit-fixture' }, {
           headers: { 'Cache-Control': 'private, no-store' },
@@ -1296,6 +1298,20 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       assert.doesNotMatch(JSON.stringify(wrongAmount), /private-audit-fixture/);
       assert.deepEqual(report.checks.find(check => check.check === 'manual_payhere_refunds_match_allocation'),
         { check: 'manual_payhere_refunds_match_allocation', passed: true });
+      if (item.payoutId === awardPayout.id) {
+        assert.deepEqual(report.checks.find(check => check.check === 'gateway_refunds_match_allocation'),
+          { check: 'gateway_refunds_match_allocation', passed: true });
+        payHereStatus = 'REFUND PROCESSING';
+        try {
+          const staleGateway = await runPayoutStatementSmoke(smoke, checkTransport);
+          assert.equal(staleGateway.passed, false);
+          assert.deepEqual(staleGateway.checks.filter(check => !check.passed), [
+            { check: 'gateway_refunds_match_allocation', passed: false },
+          ]);
+        } finally {
+          payHereStatus = 'REFUNDED';
+        }
+      }
     }
 
     const mixed = await arbitration(0, 'mixed');

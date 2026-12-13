@@ -17,7 +17,7 @@ const env = {
 const credentials = { admin: 'staging.admin.signature', provider: 'staging.provider.signature', customer: 'staging.customer.signature' };
 const config = payoutStatementSmokeConfig(env, credentials);
 
-function transport(fault?: 'link' | 'cache' | 'access' | 'storage' | 'same_pdf' | 'size'): typeof fetch {
+function transport(fault?: 'link' | 'cache' | 'access' | 'storage' | 'same_pdf' | 'size', claimId?: string): typeof fetch {
   return async (input, init) => {
     const url = new URL(String(input));
     const parts = url.pathname.split('/');
@@ -38,7 +38,8 @@ function transport(fault?: 'link' | 'cache' | 'access' | 'storage' | 'same_pdf' 
         id, bookingId, number, status: 'ready', currency: 'LKR', environment: 'sandbox',
         snapshot: {
           kind: 'settlement', version: 3, issuedAt: '2026-11-27T08:00:00.000Z',
-          grossMinor: 1000, platformFeeMinor: 50, netMinor: 950, destinationRevision: 1,
+          grossMinor: claimId ? 950 : 1000, platformFeeMinor: claimId ? 0 : 50, netMinor: 950, destinationRevision: 1,
+          damageClaimId: claimId,
           manualSettlement: reversing ? { ...reference, state: 'reversed', journalId: reversalJournalId,
             originalJournalId: fault === 'link' ? reversalJournalId : originalJournalId } :
             { ...reference, state: 'settled', journalId: originalJournalId },
@@ -120,5 +121,54 @@ test('matching PDFs alone cannot pass an explicitly requested payout evidence ch
     assert.equal(result.passed, false);
     assert.deepEqual(result.checks.filter(check => !check.passed), [{ check: 'reviewed_payout_matches_document', passed: false }]);
     assert.doesNotMatch(JSON.stringify(result), /private evidence|6fe98539|668bc5c4/);
+  }
+});
+
+test('a Stripe rental refund requires a current audit matching the approved deposit allocation', async () => {
+  const payoutId = '6fe98539-d97a-4c73-905e-db0b965042b3';
+  const claimId = '04bb5598-ac02-4db3-bfd6-31ab7ecfdd18';
+  const orderId = '08566aa6-16ff-4f38-b463-d1950367e38a';
+  const executionId = 'b32122b3-fb10-4e02-943e-ad9a6a664e12';
+  const fixture = payoutStatementSmokeConfig({
+    ...env, STAGELINK_SMOKE_PAYOUT_REVERSAL_DOCUMENT_ID: undefined, STAGELINK_SMOKE_PAYOUT_ORDER_ID: payoutId,
+    STAGELINK_SMOKE_DAMAGE_CLAIM_ID: claimId,
+  }, credentials);
+  const original = transport(undefined, claimId);
+  for (const [change, passed] of [[{}, true], [{ providerStatus: 'unconfirmed' }, false], [{ amountMinor: 51 }, false]] as const) {
+    const report = await runPayoutStatementSmoke(fixture, (input, init) => {
+      const { pathname } = new URL(String(input));
+      const actor = new Headers(init?.headers).get('Authorization');
+      if (pathname.startsWith('/api/v1/documents/')) return original(input, init);
+      if (pathname.startsWith('/api/v1/bookings/')) {
+        assert.equal(actor, 'Bearer ' + credentials.customer);
+        if (pathname.endsWith('/payment-orders')) return Promise.resolve(Response.json({ items: [
+          { id: orderId, bookingId, purpose: 'deposit', amountMinor: 1000, currency: 'LKR', status: 'paid' },
+        ] }));
+        assert.equal(pathname, `/api/v1/bookings/${bookingId}/damage-claim`);
+        return Promise.resolve(Response.json({ claim: { id: claimId, bookingId, status: 'reserved', currency: 'LKR',
+          depositMinor: 1000, deductionMinor: 950, refundMinor: 50, stripeRefundState: 'succeeded',
+          payHereRefundState: null, manualPayHereRefundState: null } }));
+      }
+      assert.equal(init?.method, 'GET');
+      assert.equal(actor, 'Bearer ' + credentials.admin);
+      if (pathname === `/api/v1/admin/payouts/${payoutId}/manual-sandbox-settlement`) {
+        return Promise.resolve(Response.json({ settlement: {
+          id: settlementId, payoutId, journalId: originalJournalId, revision: 2, amountMinor: 950, destinationRevision: 1,
+          currency: 'LKR', environment: 'sandbox', state: 'settled', recordedBy: settlementId, reviewedBy: reversalId,
+          reviewedAt: '2026-11-27T08:02:00.000Z', reversal: null,
+        } }));
+      }
+      if (pathname === `/api/v1/admin/damage-claims/${claimId}/stripe-refund`) {
+        return Promise.resolve(Response.json({ execution: { id: executionId, orderId, claimId, amountMinor: 50, state: 'succeeded' } }));
+      }
+      assert.equal(pathname, `/api/v1/admin/refund-executions/stripe/${executionId}/audit`);
+      return Promise.resolve(Response.json({ executionId, gateway: 'stripe', currency: 'LKR', environment: 'sandbox',
+        amountMinor: 50, source: 'provider', providerStatus: 'confirmed', passed: true, ...change,
+        checks: { approvedRefund: true, originalReservation: true, settlementPosted: true } }));
+    });
+    assert.equal(report.passed, passed);
+    assert.deepEqual(report.checks.find(check => check.check === 'gateway_refunds_match_allocation'),
+      { check: 'gateway_refunds_match_allocation', passed });
+    assert.doesNotMatch(JSON.stringify(report), new RegExp(executionId));
   }
 });
