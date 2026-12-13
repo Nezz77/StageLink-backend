@@ -30,3 +30,48 @@ test('text.lk uses a fixed HTTPS endpoint and never retries an uncertain send', 
     assert.equal((await new TextLk({ ...config, SMS_VERIFICATION_ENABLED: 'false' }).send({ number: '94771234567', message: 'Synthetic fixture' }, 'unused')).code, 'SMS_DISABLED');
     assert.equal(calls, 1);
 });
+
+test('Text.lk queued submissions retain the message ID until a bound receipt confirms delivery', async (t) => {
+    const number = '94771234567';
+    const providerId = 'queued-fixture';
+    const target = smsDigest(config, number);
+    const queued = { status: true, data: { sms_id: providerId, recipient: number } };
+    const delivered = { status: true, data: { uid: providerId, to: number, from: 'StageLink', status: 'Delivered' } };
+    const transport = new TextLk(config);
+    const calls: Array<[string, string]> = [];
+    let response = Response.json(queued);
+    t.mock.method(globalThis, 'fetch', async (input: unknown, init?: RequestInit) => {
+        calls.push([String(input), init?.method ?? 'GET']);
+        return response;
+    });
+
+    assert.deepEqual(await transport.send({ number, message: 'Synthetic fixture' }, target),
+        { status: 'accepted', providerId, code: null });
+    response = Response.json(queued);
+    assert.equal((await transport.read(providerId, target)).status, 'unknown');
+    response = Response.json({ ...delivered, data: { ...delivered.data, from: 'Other' } });
+    assert.equal((await transport.read(providerId, target)).code, 'PROVIDER_EVIDENCE_MISMATCH');
+    response = Response.json(delivered);
+    assert.deepEqual(await transport.read(providerId, target), { status: 'delivered', providerId, code: null });
+    assert.deepEqual(calls, [
+        ['https://app.text.lk/api/v3/sms/send', 'POST'],
+        ...Array.from({ length: 3 }, () => ['https://app.text.lk/api/v3/sms/queued-fixture', 'GET']),
+    ]);
+});
+
+test('Text.lk queued responses must match the submitted recipient and contain a valid lookup ID', async (t) => {
+    const number = '94771234567';
+    const target = smsDigest(config, number);
+    const transport = new TextLk(config);
+    const send = () => transport.send({ number, message: 'Synthetic fixture' }, target);
+    let response = Response.json({ status: true, data: { sms_id: 'queued-fixture', recipient: '94771234568' } });
+    t.mock.method(globalThis, 'fetch', async () => response);
+
+    assert.deepEqual(await send(), { status: 'unknown', providerId: null, code: 'PROVIDER_EVIDENCE_MISMATCH' });
+    response = Response.json({ status: true, data: { sms_id: 'invalid/fixture', recipient: number } });
+    assert.deepEqual(await send(), { status: 'unknown', providerId: null, code: 'INVALID_PROVIDER_RESPONSE' });
+    response = Response.json({ status: false }, { status: 422 });
+    assert.deepEqual(await send(), { status: 'failed', providerId: null, code: 'PROVIDER_REJECTED' });
+    response = Response.json({ status: false }, { status: 503 });
+    assert.deepEqual(await send(), { status: 'unknown', providerId: null, code: 'PROVIDER_OUTCOME_UNKNOWN' });
+});

@@ -20,7 +20,13 @@ export async function reserveSmsSubmission(tx: Prisma.TransactionClient, config:
 }
 
 const smsEnabled = (config: Config) => config.SMS_VERIFICATION_ENABLED === 'true' || config.BOOKING_SMS_REMINDERS === 'true' || config.PROMOTIONAL_SMS_DELIVERY === 'true';
-const receipt = z.object({ status: z.literal('success'), data: z.object({ uid: z.string().regex(/^[A-Za-z0-9_-]{1,120}$/), to: z.string(), from: z.string(), status: z.string() }) });
+const providerMessageId = z.string().regex(/^[A-Za-z0-9_-]{1,120}$/);
+const receipt = z.object({ status: z.literal(['success', true]), data: z.object({ uid: providerMessageId, to: z.string(), from: z.string(), status: z.string() }) });
+const queuedSubmission = z.object({
+    status: z.literal(true),
+    data: z.object({ sms_id: providerMessageId, recipient: z.string() }).strict(),
+});
+const rejectedSubmission = z.object({ status: z.literal(['error', false]) });
 export type SmsResult = {
     status: 'accepted' | 'delivered' | 'failed' | 'unknown';
     providerId: string | null;
@@ -47,10 +53,16 @@ export class TextLk {
             if (text.length > 16384)
                 throw Error();
             const raw: unknown = JSON.parse(text);
-            if (response.status >= 400 && response.status < 500 && z.object({ status: z.literal('error') }).safeParse(raw).success)
+            if (response.status >= 400 && response.status < 500 && rejectedSubmission.safeParse(raw).success)
                 return { status: 'failed', providerId: null, code: 'PROVIDER_REJECTED' };
             if (!response.ok)
                 return { status: 'unknown', providerId: null, code: 'PROVIDER_OUTCOME_UNKNOWN' };
+            const queued = queuedSubmission.safeParse(raw);
+            if (queued.success) {
+                if (smsDigest(this.config, queued.data.data.recipient) !== targetDigest)
+                    return { status: 'unknown', providerId: null, code: 'PROVIDER_EVIDENCE_MISMATCH' };
+                return { status: 'accepted', providerId: queued.data.data.sms_id, code: null };
+            }
             return checkedSmsReceipt(raw, this.config, targetDigest);
         }
         catch {
@@ -61,7 +73,7 @@ export class TextLk {
         if (!smsEnabled(this.config) || !this.config.TEXTLK_TOKEN)
             return { status: 'unknown', providerId, code: 'SMS_DISABLED' };
         try {
-            if (!/^[A-Za-z0-9_-]{1,120}$/.test(providerId))
+            if (!providerMessageId.safeParse(providerId).success)
                 throw Error();
             const response = await fetch('https://app.text.lk/api/v3/sms/' + encodeURIComponent(providerId), { redirect: 'error', signal: AbortSignal.timeout(8000), headers: { Authorization: 'Bearer ' + this.config.TEXTLK_TOKEN, Accept: 'application/json' } });
             const text = await response.text();

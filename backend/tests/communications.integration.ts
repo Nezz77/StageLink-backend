@@ -10,7 +10,7 @@ import { readConfig } from '../shared/config.js';
 import { resources, ensureRedis } from '../shared/resources.js';
 test('communication readiness requires recent verified administrators and verifies SMTP without sending mail', async () => {
     const sockets = new Set<Socket>(), commands: string[] = [];
-    let reject = false;
+    let reject = false, advertiseAuth = false;
     const server = createServer(socket => {
         sockets.add(socket);
         socket.on('error', () => { });
@@ -29,7 +29,7 @@ test('communication readiness requires recent verified administrators and verifi
                     continue;
                 }
                 if (/^(EHLO|HELO)\b/.test(line))
-                    socket.write('250 fixture\r\n');
+                    socket.write(advertiseAuth ? '250-fixture\r\n250 AUTH PLAIN LOGIN\r\n' : '250 fixture\r\n');
                 else if (line === 'QUIT')
                     socket.end('221 bye\r\n');
                 else
@@ -93,9 +93,8 @@ test('communication readiness requires recent verified administrators and verifi
         assert.equal((await call(disabled, {})).status, 401);
         assert.ok(!commands.some(row => ['MAIL', 'RCPT', 'DATA'].includes(row)));
 
-        const relay = await checkSmtp({
-            ...config, SMTP_REQUIRE_TLS: 'true', SMTP_USER: 'fixture', SMTP_PASSWORD: 'fixture-only',
-        });
+        advertiseAuth = true;
+        const relay = await checkSmtp({ ...config, SMTP_USER: 'fixture', SMTP_PASSWORD: 'fixture-only' });
         assert.equal(relay.security, 'starttls_required');
         assert.equal(relay.connection, 'unavailable');
         assert.ok(commands.slice(before).includes('STARTTLS'));

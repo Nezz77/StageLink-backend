@@ -35,7 +35,7 @@ test('SMS verification, encrypted contact, explicit consent and uncertain delive
                 throw Error('Possible accepted message');
             if (mode === 'reject')
                 return Response.json({ status: 'error', message: 'Rejected' }, { status: 422 });
-            return Response.json({ status: 'success', data: { uid: id, to: body.recipient, from: 'StageLink', status: 'Queued' } });
+            return Response.json({ status: true, data: { sms_id: id, recipient: body.recipient } });
         }
         reads++;
         const id = url.pathname.split('/').at(-1)!, message = sent.get(id)!;
@@ -63,7 +63,9 @@ test('SMS verification, encrypted contact, explicit consent and uncertain delive
         assert.equal((await call(a, 'me/sms-contact/confirm', { challengeId: id, code: otp })).status, 400, 'Queued challenges cannot verify before sending');
         await Promise.all([processSmsVerifications(deps.db, config), processSmsVerifications(deps.db, config)]);
         assert.equal(sends, 1);
-        assert.equal((await deps.db.smsVerification.findUniqueOrThrow({ where: { id } })).status, 'accepted');
+        const accepted = await deps.db.smsVerification.findUniqueOrThrow({ where: { id } });
+        assert.equal(accepted.status, 'accepted');
+        assert.equal(accepted.providerId, 'fixture-1');
         assert.equal((await call(b, 'me/sms-contact/confirm', { challengeId: id, code: otp })).status, 400);
         assert.equal((await call(b, 'me/sms-verifications')).data.items.length, 0);
         assert.equal((await call(a, 'me/sms-contact/confirm', { challengeId: id, code: otp === '000000' ? '000001' : '000000' })).status, 400);

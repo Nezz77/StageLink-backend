@@ -59,15 +59,23 @@ async function main() {
   let stopping = false;
   let running = false;
   let lastScan = 0;
+  let authMailRunning = false;
   let remindersRunning = false;
+  async function scanAuthMail() {
+    if (stopping || authMailRunning) return;
+    authMailRunning = true;
+    try { await deliverAuthMail(deps, config, mailer); }
+    catch { log('auth_mail.scan_failed', { code: 'AUTH_MAIL_PROCESSING_UNAVAILABLE' }); }
+    finally { authMailRunning = false; }
+  }
   async function scan() {
     if (running || stopping) return;
     running = true;
     try {
       if (!await schemaReady() || stopping) return;
       await dispatchBatch(deps.db, queue);
-      await deliverAuthMail(deps, config, mailer);
       lastScan = Date.now();
+      void scanAuthMail();
     }
     catch { log('outbox.scan_failed', { code: 'DATABASE_OR_QUEUE_UNAVAILABLE' }); }
     finally { running = false; }
@@ -116,7 +124,9 @@ async function main() {
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => {
     stopping = true; mediaStopping=true; clearInterval(mediaTimer); clearInterval(timer); clearInterval(reminderTimer); clearInterval(campaignTimer); server.close();
     void (async () => {
-      while (running || mediaRunning || remindersRunning || campaignsRunning) await new Promise(resolve => setTimeout(resolve, 50));
+      while (running || authMailRunning || mediaRunning || remindersRunning || campaignsRunning) {
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
       await worker.close(); await queue.close(); mailer.close(); mediaStore.close();
       await Promise.allSettled([publisher.quit(), subscriber.quit(), closeResources(deps)]);
     })().catch(() => { process.exitCode = 1; });

@@ -10,23 +10,26 @@ import { resources } from '../shared/resources.js';
 import { serverClock } from './fixtures/server-clock.js';
 
 const issuer = { legalName: 'StageLink Recovery Test Issuer', registeredAddress: 'Example Road, Colombo' };
-const config = readConfig({
-  ...process.env, AUTH_RATE_PREFIX: 'payment-recovery-test-' + randomUUID(),
+const fixtureConfig = readConfig({
+  ...process.env,
   BOOKING_DOCUMENT_ISSUER: JSON.stringify(issuer),
   STRIPE_TEST_SECRET_KEY: 'sk_test_recovery', STRIPE_TEST_WEBHOOK_SECRET: 'whsec_recovery',
   PAYHERE_SANDBOX_MERCHANT_ID: '1210000', PAYHERE_SANDBOX_MERCHANT_SECRET: 'fixture-secret',
   PAYHERE_SANDBOX_NOTIFY_URL: 'https://staging.test/api/v1/payments/webhooks/payhere',
   PAYHERE_SANDBOX_RETRIEVAL_APP_ID: 'fixture-app', PAYHERE_SANDBOX_RETRIEVAL_APP_SECRET: 'fixture-secret',
 });
-if (config.NODE_ENV !== 'test' || !new URL(config.DATABASE_URL).pathname.endsWith('_test')) {
+if (fixtureConfig.NODE_ENV !== 'test' || !new URL(fixtureConfig.DATABASE_URL).pathname.endsWith('_test')) {
   throw new Error('Payment recovery requires an isolated *_test database.');
 }
 
-test('confirmed sandbox recovery is audited, quarantined and idempotent against delayed callbacks', async t => {
+for (const blockedCause of ['session amount mismatch', 'partial refund', 'disputed charge', 'unavailable charge'] as const)
+test(`sandbox recovery rejects ${blockedCause} and remains idempotent once evidence is confirmed`, async t => {
+  const config = { ...fixtureConfig, AUTH_RATE_PREFIX: 'payment-recovery-test-' + randomUUID() };
   const localFetch = globalThis.fetch;
   const stripeSessions = new Map<string, Record<string, unknown>>();
+  const stripeCharges = new Map<string, { currency: string; amount: number }>();
   const payHereAmounts = new Map<string, string>();
-  let amountMatches = false;
+  let cleanEvidence = false;
   let stripeReads = 0;
   const deps = resources(config);
   const ids: string[] = [];
@@ -34,11 +37,26 @@ test('confirmed sandbox recovery is audited, quarantined and idempotent against 
   t.mock.method(globalThis, 'fetch', (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : input);
     if (url.hostname === 'api.stripe.com') {
-      const session = stripeSessions.get(url.pathname.split('/').at(-1)!);
       assert.equal(init?.method, 'GET');
+      const id = url.pathname.split('/').at(-1)!;
+      if (url.pathname.startsWith('/v1/payment_intents/')) {
+        if (!cleanEvidence && blockedCause === 'unavailable charge') return Promise.resolve(new Response(null, { status: 503 }));
+        const charge = stripeCharges.get(id);
+        assert.ok(charge);
+        return Promise.resolve(Response.json({
+          id, object: 'payment_intent', livemode: false, currency: charge.currency, amount_received: charge.amount, status: 'succeeded',
+          latest_charge: {
+            object: 'charge', payment_intent: id, livemode: false, currency: charge.currency,
+            paid: true, captured: true, disputed: !cleanEvidence && blockedCause === 'disputed charge',
+            amount_captured: charge.amount, amount_refunded: !cleanEvidence && blockedCause === 'partial refund' ? 1 : 0,
+          },
+        }));
+      }
+      const session = stripeSessions.get(id);
       assert.ok(session);
       stripeReads++;
-      return Promise.resolve(Response.json({ ...session, amount_total: Number(session.amount_total) - (amountMatches ? 0 : 1) }));
+      const deduction = !cleanEvidence && blockedCause === 'session amount mismatch' ? 1 : 0;
+      return Promise.resolve(Response.json({ ...session, amount_total: Number(session.amount_total) - deduction }));
     }
     if (url.hostname === 'sandbox.payhere.lk') {
       if (url.pathname.endsWith('/oauth/token')) {
@@ -107,7 +125,9 @@ test('confirmed sandbox recovery is audited, quarantined and idempotent against 
         id: sessionId, client_reference_id: attempt.id, object: 'checkout.session', livemode: false,
         mode: 'payment', amount_total: attempt.chargeAmountMinor ?? 150001, currency: currency.toLowerCase(), status: paid ? 'complete' : 'expired',
         payment_status: paid ? 'paid' : 'unpaid', expires_at: expiresAt.getTime() / 1000, url: null,
+        payment_intent: paid ? 'pi_' + randomUUID().replaceAll('-', '') : null,
       };
+      if (object.payment_intent) stripeCharges.set(object.payment_intent, { currency: object.currency, amount: object.amount_total });
       stripeSessions.set(sessionId, object);
       return { attempt, object };
     }
@@ -123,8 +143,10 @@ test('confirmed sandbox recovery is audited, quarantined and idempotent against 
     assert.equal((await recover(advance.id, capture, { ...admin, headers: { ...admin.headers, 'X-CSRF-Token': 'bad' } })).status, 403);
     assert.equal((await recover(advance.id, capture)).status, 409);
     assert.equal(await deps.db.paymentRecoveryAction.count({ where: { orderId: advance.id } }), 0);
+    assert.equal((await deps.db.stripeAttempt.findUniqueOrThrow({ where: { id: checkout.attempt.id } })).journalId, null);
+    assert.equal(await deps.db.bookingDocument.count({ where: { bookingId: booking.id } }), 0);
 
-    amountMatches = true;
+    cleanEvidence = true;
     const responses = await Promise.all([recover(advance.id, capture), recover(advance.id, capture)]);
     assert.deepEqual(responses.map(response => response.status), [200, 200]);
     const actions = await Promise.all(responses.map(response => response.json()));
