@@ -2,7 +2,7 @@ import { Body, Controller, Get, Header, HttpCode, Param, Post, Req } from '@nest
 import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiParam, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { z } from 'zod';
-import type { ArbitrationDecision, ManualArbitrationFeeSettlement, Prisma } from '../../../generated/prisma/client.js';
+import type { ManualArbitrationFeeSettlement, Prisma } from '../../../generated/prisma/client.js';
 import { databaseNow } from '../../../shared/database-clock.js';
 import { notifyUsers } from '../../../shared/notifications.js';
 import { openAccount, postedBalance, postJournal } from '../../../shared/payments/journal.js';
@@ -10,6 +10,7 @@ import { PublicError } from '../auth/errors.js';
 import type { AuthService } from '../auth/service.js';
 import { lockBooking, maxMinor } from '../bookings/lifecycle.js';
 import { ProfileService } from '../profiles/service.js';
+import { arbitrationFeeReserve, confirmedFeePosting, matchesFeeReversal } from './arbitration-fee-journal.js';
 import { parse, schema, uuid } from './orders.js';
 import { approvedManualPayHereArbitration } from './payhere-payout-eligibility.js';
 import { payoutBlocked } from './payout-eligibility.js';
@@ -36,6 +37,7 @@ const fund = { currency: 'LKR', purpose: 'service' } as const;
 const feeScope = 'platform:sandbox:manual:fees';
 const settlementSource = 'arbitration.sandbox.manual.fee.settle';
 const reversalSource = 'arbitration.sandbox.manual.fee.reversal';
+const feePosting = { source: settlementSource, revenueScope: feeScope };
 const notEligible = () => new PublicError(409, 'MANUAL_ARBITRATION_FEE_NOT_ELIGIBLE', 'Review the approved fee, customer refunds and sandbox reservation.');
 const changed = () => new PublicError(409, 'MANUAL_ARBITRATION_FEE_RECORDED', 'A different command has already been recorded for this arbitration fee.');
 
@@ -43,30 +45,6 @@ function present(row: ManualArbitrationFeeSettlement) {
   const { requestKey: _requestKey, reversalRequestKey: _reversalRequestKey, ...record } = row;
   return { ...record, createdAt: row.createdAt.toISOString(), reversedAt: row.reversedAt?.toISOString() ?? null,
     currency: 'LKR' as const, environment: 'sandbox' as const, state: row.reversalJournalId ? 'review_required' : 'settled' };
-}
-
-function reservation(decision: Pick<ArbitrationDecision, 'id' | 'disputeId'>) {
-  return { ...fund, source: 'arbitration.sandbox.reserve', reference: decision.disputeId, scope: 'sandbox:arbitration:' + decision.id + ':fee' };
-}
-
-async function confirmedFeePosting(tx: Prisma.TransactionClient, decision: ArbitrationDecision, row: ManualArbitrationFeeSettlement) {
-  const value = BigInt(row.amountMinor);
-  const fundAtApproval = reservation(decision);
-  const [journal, originalReserve] = await Promise.all([
-    tx.journalTransaction.findUniqueOrThrow({ where: { id: row.journalId },
-      include: { entries: { include: { account: { select: { scope: true, kind: true } } } } } }),
-    tx.journalEntry.findFirst({ where: {
-      transactionId: decision.reservationId, amountMinor: value,
-      transaction: { source: fundAtApproval.source, reference: fundAtApproval.reference, postedAt: { not: null } },
-      account: { scope: fundAtApproval.scope, kind: 'reserved' },
-    } }),
-  ]);
-  const revenue = journal.entries.find(entry => entry.account.scope === feeScope && entry.account.kind === 'available');
-  const debit = journal.entries.find(entry => entry.accountId === originalReserve?.accountId);
-  if (!journal.postedAt || journal.source !== settlementSource || journal.reference !== decision.id ||
-    journal.currency !== fund.currency || journal.purpose !== fund.purpose || journal.entries.length !== 2 ||
-    row.amountMinor !== decision.feeMinor || revenue?.amountMinor !== value || debit?.amountMinor !== -value) return null;
-  return { entries: journal.entries, reserveAccountId: debit.accountId, revenueAccountId: revenue.accountId };
 }
 
 export function makeManualArbitrationFeesController(auth: AuthService) {
@@ -142,25 +120,20 @@ export function makeManualArbitrationFeesController(auth: AuthService) {
         if (!row) throw new PublicError(404, 'MANUAL_ARBITRATION_FEE_NOT_FOUND', 'There is no posted fee to audit.');
         const [approved, posting, payoutOrders, stripeFee] = await Promise.all([
           approvedManualPayHereArbitration(tx, arbitrationId, decision.dispute.booking.id),
-          confirmedFeePosting(tx, decision, row),
+          confirmedFeePosting(tx, decision, row, feePosting),
           tx.payoutOrder.count({ where: { arbitrationId } }),
           tx.stripeArbitrationFeeSettlement.count({ where: { arbitrationId } }),
         ]);
         const reversed = row.reversalJournalId !== null;
         const reserveBalance = posting ? await postedBalance(tx, posting.reserveAccountId) : null;
-        const reversal = row.reversalJournalId ? await tx.journalTransaction.findUnique({
-          where: { id: row.reversalJournalId }, include: { entries: true },
-        }) : null;
+        const reversalPosting = row.reversalJournalId ? await matchesFeeReversal(tx, arbitrationId, row.reversalJournalId, reversalSource, posting) : null;
         const checks = {
           independentlyReviewed: row.actorId !== decision.decidedBy && (!reversed || (row.reversedBy !== null && row.reversedBy !== row.actorId)),
           confirmedRefunds: approved !== null,
           feeOnlyAllocation: decision.payoutMinor === 0 && payoutOrders === 0 && stripeFee === 0,
           originalPosting: posting !== null,
           currentReserve: reserveBalance === (reversed ? BigInt(row.amountMinor) : 0n),
-          reversalPosting: reversed ? Boolean(posting && reversal?.postedAt && reversal.id !== row.journalId &&
-            reversal.source === reversalSource && reversal.reference === arbitrationId && reversal.currency === fund.currency &&
-            reversal.purpose === fund.purpose && reversal.entries.length === posting.entries.length && posting.entries.every(entry =>
-              reversal.entries.some(reversedEntry => reversedEntry.accountId === entry.accountId && reversedEntry.amountMinor === -entry.amountMinor))) : null,
+          reversalPosting,
         };
         return { environment: 'sandbox', state: reversed ? 'reversed' : 'settled', passed: !Object.values(checks).includes(false), checks };
       }, { isolationLevel: 'RepeatableRead' });
@@ -190,7 +163,7 @@ export function makeManualArbitrationFeesController(auth: AuthService) {
           await payoutBlocked(tx, booking.id, arbitrationId) ||
           await tx.stripeArbitrationFeeSettlement.count({ where: { arbitrationId } }) ||
           !await approvedManualPayHereArbitration(tx, arbitrationId, booking.id)) throw notEligible();
-        const reserve = await findReservedFunds(tx, decision.reservationId, reservation(decision), decision.feeMinor);
+        const reserve = await findReservedFunds(tx, decision.reservationId, arbitrationFeeReserve(decision), decision.feeMinor);
         if (!reserve) throw notEligible();
         const revenue = await openAccount(tx, { ...fund, scope: feeScope, kind: 'available' });
         const value = BigInt(decision.feeMinor);
@@ -224,7 +197,7 @@ export function makeManualArbitrationFeesController(auth: AuthService) {
         }
         if (row.actorId === actorId) throw new PublicError(403, 'MANUAL_ARBITRATION_FEE_INDEPENDENT_REVERSAL_REQUIRED',
           'A different administrator must reconcile this reversal.');
-        const posting = await confirmedFeePosting(tx, decision, row);
+        const posting = await confirmedFeePosting(tx, decision, row, feePosting);
         if (!posting || await postedBalance(tx, posting.revenueAccountId) < BigInt(row.amountMinor)) throw notEligible();
         const reversalJournalId = await postJournal(tx, { ...fund, source: reversalSource, reference: arbitrationId },
           posting.entries.map(entry => ({ accountId: entry.accountId, amountMinor: -entry.amountMinor })));

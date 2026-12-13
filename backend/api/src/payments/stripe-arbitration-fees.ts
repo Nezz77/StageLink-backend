@@ -1,15 +1,16 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiParam, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { z } from 'zod';
 import type { Prisma, StripeArbitrationFeeSettlement } from '../../../generated/prisma/client.js';
 import { notifyUsers } from '../../../shared/notifications.js';
-import { openAccount, postJournal } from '../../../shared/payments/journal.js';
+import { openAccount, postedBalance, postJournal } from '../../../shared/payments/journal.js';
 import { inspectStripeTransferCapture } from '../../../shared/payments/stripe-transfers.js';
 import { PublicError } from '../auth/errors.js';
 import type { AuthService, Identity } from '../auth/service.js';
 import { lockBooking } from '../bookings/lifecycle.js';
 import { ProfileService } from '../profiles/service.js';
+import { arbitrationFeeReserve, confirmedFeePosting, matchesFeeReversal } from './arbitration-fee-journal.js';
 import { parse, schema, uuid } from './orders.js';
 import { approvedStripeArbitration, payoutBlocked } from './payout-eligibility.js';
 import { findReservedFunds } from './refund-reservations.js';
@@ -21,7 +22,16 @@ const view = z.object({
   createdAt: z.iso.datetime(), updatedAt: z.iso.datetime(),
 });
 const result = z.object({ evidence: z.enum(['verified', 'unavailable', 'review_required']), settlement: view.nullable() });
+const auditView = z.object({
+  environment: z.literal('sandbox'), state: z.enum(['settled', 'reversed']), passed: z.boolean(),
+  checks: z.object({
+    administratorsOutsideBooking: z.boolean(), recordedCaptureAndRefunds: z.boolean(), feeOnlyAllocation: z.boolean(),
+    originalPosting: z.boolean(), currentReserve: z.boolean(), reversalPosting: z.boolean().nullable(),
+  }),
+});
 const fund = { currency: 'LKR', purpose: 'service' } as const;
+const feePosting = { source: 'stripe.test.arbitration.fee.settle', revenueScope: 'platform:stripe:test:fees' };
+const reversalSource = 'stripe.test.arbitration.fee.reversal';
 
 function present(row: StripeArbitrationFeeSettlement) {
   return { ...row, state: row.reversalJournalId ? 'review_required' : 'settled',
@@ -86,6 +96,50 @@ export function makeStripeArbitrationFeesController(auth: AuthService) {
       return { settlement: row ? present(row) : null };
     }
 
+    @Get('audit')
+    @Header('Cache-Control', 'private, no-store')
+    @ApiParam({ name: 'id', format: 'uuid' })
+    @ApiOkResponse({ schema: schema(auditView) })
+    async audit(@Req() req: Request, @Param('id') id: string) {
+      await admin(req);
+      const arbitrationId = parse(uuid, id).toLowerCase();
+      return db.$transaction(async tx => {
+        const settlement = await tx.stripeArbitrationFeeSettlement.findUnique({
+          where: { arbitrationId },
+          include: { arbitration: { include: { dispute: { select: {
+            booking: { select: { id: true, customerId: true, providerId: true } },
+          } } } } },
+        });
+        if (!settlement) throw new PublicError(404, 'STRIPE_ARBITRATION_FEE_NOT_FOUND', 'There is no posted fee to audit.');
+        const decision = settlement.arbitration;
+        const booking = decision.dispute.booking;
+        const [approved, posting, payoutOrders, manualFees] = await Promise.all([
+          approvedStripeArbitration(tx, arbitrationId, booking.id),
+          confirmedFeePosting(tx, decision, settlement, feePosting),
+          tx.payoutOrder.count({ where: { arbitrationId } }),
+          tx.manualArbitrationFeeSettlement.count({ where: { arbitrationId } }),
+        ]);
+        const participants = [booking.customerId, booking.providerId];
+        const { reversalJournalId, reviewActorId } = settlement;
+        const reversed = reversalJournalId !== null;
+        const [reserveBalance, reversalPosting] = await Promise.all([
+          posting ? postedBalance(tx, posting.reserveAccountId) : null,
+          reversalJournalId ? matchesFeeReversal(tx, arbitrationId, reversalJournalId, reversalSource, posting) : null,
+        ]);
+        const checks = {
+          administratorsOutsideBooking: !participants.includes(settlement.actorId) &&
+            (!reversed || (reviewActorId !== null && !participants.includes(reviewActorId))),
+          recordedCaptureAndRefunds: approved !== null,
+          feeOnlyAllocation: decision.payoutMinor === 0 && decision.heldMinor === decision.refundMinor + decision.feeMinor &&
+            payoutOrders === 0 && manualFees === 0,
+          originalPosting: posting !== null,
+          currentReserve: reserveBalance === (reversed ? BigInt(settlement.amountMinor) : 0n),
+          reversalPosting,
+        };
+        return { environment: 'sandbox', state: reversed ? 'reversed' : 'settled', passed: !Object.values(checks).includes(false), checks };
+      }, { isolationLevel: 'RepeatableRead' });
+    }
+
     @Post()
     @HttpCode(200)
     @ApiParam({ name: 'id', format: 'uuid' })
@@ -117,7 +171,7 @@ export function makeStripeArbitrationFeesController(auth: AuthService) {
         if (current?.reversalJournalId) return current;
         if (evidence === 'review_required' && current) {
           const journal = await tx.journalTransaction.findUniqueOrThrow({ where: { id: current.journalId }, include: { entries: true } });
-          const reversalJournalId = await postJournal(tx, { ...fund, source: 'stripe.test.arbitration.fee.reversal', reference: arbitrationId },
+          const reversalJournalId = await postJournal(tx, { ...fund, source: reversalSource, reference: arbitrationId },
             journal.entries.map(entry => ({ accountId: entry.accountId, amountMinor: -entry.amountMinor })));
           await notifyUsers(tx, [booking.customerId, booking.providerId], 'arbitration', booking.id, 'stripe-fee-reversal:' + arbitrationId);
           return tx.stripeArbitrationFeeSettlement.update({
@@ -125,14 +179,11 @@ export function makeStripeArbitrationFeesController(auth: AuthService) {
           });
         }
         if (evidence !== 'verified' || current) return current;
-        const reserved = await findReservedFunds(tx, award.decision.reservationId, {
-          ...fund, source: 'arbitration.sandbox.reserve', reference: award.decision.disputeId,
-          scope: 'sandbox:arbitration:' + arbitrationId + ':fee',
-        }, award.decision.feeMinor);
+        const reserved = await findReservedFunds(tx, award.decision.reservationId, arbitrationFeeReserve(award.decision), award.decision.feeMinor);
         if (!reserved) throw notEligible();
-        const revenue = await openAccount(tx, { ...fund, scope: 'platform:stripe:test:fees', kind: 'available' });
+        const revenue = await openAccount(tx, { ...fund, scope: feePosting.revenueScope, kind: 'available' });
         const amount = BigInt(award.decision.feeMinor);
-        const journalId = await postJournal(tx, { ...fund, source: 'stripe.test.arbitration.fee.settle', reference: arbitrationId }, [
+        const journalId = await postJournal(tx, { ...fund, source: feePosting.source, reference: arbitrationId }, [
           { accountId: reserved.accountId, amountMinor: -amount }, { accountId: revenue.id, amountMinor: amount },
         ]);
         await notifyUsers(tx, [booking.customerId, booking.providerId], 'arbitration', booking.id, 'stripe-fee:' + arbitrationId);
