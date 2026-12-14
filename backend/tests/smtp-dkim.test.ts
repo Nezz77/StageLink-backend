@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, verify } from 'node:crypto';
 import { test } from 'node:test';
 import nodemailer from 'nodemailer';
+import { maxCampaignEmailBytes, verifyCampaignDkim } from '../scripts/campaign-dkim.js';
+import { runCommunicationsSmoke } from '../scripts/communications-smoke.js';
 import { createMailer } from '../shared/auth-mail.js';
 import { readConfig } from '../shared/config.js';
 import { promotionalUnsubscribeHeaders } from '../shared/promotional-unsubscribe.js';
@@ -39,6 +41,7 @@ test('the configured mailer signs both one-click unsubscribe headers and detects
   const stream = nodemailer.createTransport({ streamTransport: true, buffer: true, dkim: smtp.options.dkim });
   const result = await stream.sendMail({
     from: config.SMTP_FROM, to: recipient, subject: 'StageLink fixture',
+    messageId: '<campaign-fixture@stagelink.example>',
     text: 'A synthetic campaign email.',
     headers: promotionalUnsubscribeHeaders(config, {
       userId: '539a85c7-012b-4567-8241-123456789abc', email: recipient, consentRevision: 1,
@@ -62,7 +65,7 @@ test('the configured mailer signs both one-click unsubscribe headers and detects
   assert.equal(tags.bh, createHash('sha256').update(body, 'latin1').digest('base64'));
   assert.ok(tags.h && tags.b);
   const fields = tags.h.split(':');
-  for (const name of ['from', 'list-unsubscribe', 'list-unsubscribe-post']) assert.ok(fields.includes(name));
+  for (const name of ['from', 'to', 'message-id', 'list-unsubscribe', 'list-unsubscribe-post']) assert.ok(fields.includes(name));
 
   const signatureBytes = Buffer.from(tags.b, 'base64');
   const verifyHeaders = (tampered?: string) => {
@@ -79,4 +82,41 @@ test('the configured mailer signs both one-click unsubscribe headers and detects
   assert.equal(verifyHeaders(), true);
   assert.equal(verifyHeaders('list-unsubscribe'), false);
   assert.equal(verifyHeaders('list-unsubscribe-post'), false);
+
+  const identity = { domain: 'stagelink.example', selector: 'email.2026', recipient };
+  const publicKeyPem = keys.publicKey.export({ type: 'spki', format: 'pem' }).toString();
+  const verifiedId = '<campaign-fixture@stagelink.example>';
+  assert.equal(verifyCampaignDkim(result.message, publicKeyPem, identity), verifiedId);
+  assert.equal(verifyCampaignDkim(Buffer.from(raw.replace(/\r\n/g, '\n'), 'latin1'), publicKeyPem, identity), verifiedId);
+  for (const altered of [
+    raw.replace('A synthetic campaign email.', 'A different campaign email.'),
+    raw.replace('campaign-fixture@', 'different-campaign@'),
+    raw.replace('To: member@example.test', 'To: different@example.test'),
+    raw.replace('List-Unsubscribe=One-Click', 'List-Unsubscribe=Other'),
+    raw.replace(/(List-Unsubscribe:(?:\r\n)?[ \t]*<https:\/\/)/i, '$1elsewhere.'),
+    raw.replace('q=dns/txt;', 'q=dns/txt; l=0;'),
+    'Message-ID: <different@example.test>\r\n' + raw,
+    'Authentication-Results: inbox.example.test; dkim=pass\r\n' +
+      raw.replace(/^DKIM-Signature:.*(?:\r\n[ \t].*)*\r\n/, ''),
+  ]) {
+    assert.ok(altered !== raw, 'The fixture must contain the field under test');
+    assert.equal(verifyCampaignDkim(Buffer.from(altered, 'latin1'), publicKeyPem, identity), null);
+  }
+  assert.equal(verifyCampaignDkim(result.message, generateKeyPairSync('rsa', { modulusLength: 2048 })
+    .publicKey.export({ type: 'spki', format: 'pem' }).toString(), identity), null);
+  assert.equal(verifyCampaignDkim(result.message, publicKeyPem, { ...identity, selector: 'another' }), null);
+  assert.equal(verifyCampaignDkim(Buffer.alloc(maxCampaignEmailBytes + 1), publicKeyPem, identity), null);
+
+  const report = await runCommunicationsSmoke({
+    origin: 'https://api.example.test', webOrigin: 'https://web.example.test',
+    session: { accessToken: 'synthetic.fixture.signature', csrfToken: 'a'.repeat(43) },
+    emailReceipts: {
+      reminderId: '539a85c7-012b-4567-8241-123456789abc', campaignId: '549a85c7-012b-4567-8241-123456789abc',
+      recipientId: '559a85c7-012b-4567-8241-123456789abc',
+      reminderMessageId: '<reminder-fixture@stagelink.example>', campaignMessageId: '<different@stagelink.example>',
+    },
+    campaignSignature: { ...identity, publicKeyPem, message: result.message },
+  }, async () => assert.fail('No network requests for a mismatched signed Message-ID'));
+  assert.equal(report.passed, false);
+  assert.deepEqual(report.checks, [{ check: 'email_campaign_signature_matches_message_id', passed: false }]);
 });
