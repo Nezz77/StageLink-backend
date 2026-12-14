@@ -24,6 +24,12 @@ The active preview database passed its restore drill. The Mac API, worker and pu
 
 An isolated rehearsal restored the database and private objects together. The current image, rollback image and reapplied release served both synthetic financial PDFs with the original authorized sessions and kept the private campaign receipt and three SMS records available. The public Mac readiness response matched before and after. The rehearsal removed the disposable services, volumes and archives.
 
+## 14 December signed campaign receipt verification
+
+The worker signs the campaign Message-ID alongside the sender, recipient and both unsubscribe headers. The communications checker can verify the original signed campaign email against an independently configured public key. It checks the full body hash and matches the authenticated ID to the accepted delivery record. The isolated test read the original email from Mailpit after actual worker delivery and matched it to the controlled member. Offline regressions rejected an altered body, Message-ID, recipient or unsubscribe header, along with an unsupported partial-body signature, a duplicate Message-ID, a wrong key and an unsigned authentication claim. [Backend PR #217](https://github.com/Nezz77/StageLink-backend/pull/217) · [Operator settings](README.md#communication-readiness).
+
+The exact build passed 136 unit tests, 58 PostgreSQL integration tests and both migration runs. An active preview database restore check passed before the image update. All eleven Mac release checks passed on fingerprint `5ad4b67d753fc68752d670f300327f57acfa1ca7d186a57f46e51113f1f7ae64` and schema `20261214033000_booking_document_integrity`. Signed-in Vercel readiness and P17 delivery to a controlled external inbox and handset remain open.
+
 ## 13 December recipient-specific email delivery evidence
 
 The reminder and campaign workers save the exact Message-ID when SMTP accepts the message. The staging checker compares original inbox headers against the saved IDs and the same member's reminder and campaign delivery records. Earlier accepted records keep their status but require fresh messages to supply evidence. The migration and generated API contracts passed locally. The isolated suite passed 133 unit and 58 integration tests, including matches against Mailpit headers, denial for a wrong member, and rejection of a fabricated sender domain or a legacy record without a saved ID.
