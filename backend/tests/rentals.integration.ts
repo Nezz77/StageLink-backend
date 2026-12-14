@@ -538,11 +538,17 @@ test('renter owns revisions and public browse only shows approved published equi
     });
     const leaseDurations: number[] = [];
     const originalPut = store.put.bind(store);
+    let lostAcknowledgement = false;
     const captureDocumentWrites = t.mock.method(store, 'put', async (key: string, bytes: Buffer, mime: string) => {
       if (key.startsWith('booking-documents/' + invoice.id + '/')) {
         renderedDocuments.push(key);
         const claim = await deps.db.bookingDocument.findUniqueOrThrow({ where: { id: invoice.id } });
         leaseDurations.push((claim.leaseUntil?.getTime() ?? 0) - (await databaseNow(deps.db)).getTime());
+        if (!lostAcknowledgement) {
+          lostAcknowledgement = true;
+          await originalPut(key, bytes, mime);
+          throw new Error('Simulated timeout while acknowledging a stored PDF.');
+        }
       }
       await originalPut(key, bytes, mime);
     });
@@ -556,11 +562,24 @@ test('renter owns revisions and public browse only shows approved published equi
       await deps.db.bookingDocument.update({
         where: { id: invoice.id }, data: { leaseUntil: new Date((await databaseNow(deps.db)).getTime() - 1_000) },
       });
+      await processBookingDocuments(deps.db, store);
+      const waitingForStorage = await deps.db.bookingDocument.findUniqueOrThrow({ where: { id: invoice.id } });
+      assert.equal(waitingForStorage.status, 'pending');
+      assert.equal(waitingForStorage.renderId, null);
+      assert.ok(waitingForStorage.leaseUntil! > await databaseNow(deps.db));
+      assert.equal((await call(documentPath + '/download', undefined, winnerCustomer)).status, 409);
+      await assert.rejects(store.get(renderedDocuments.at(-1)!));
+      await processBookingDocuments(deps.db, store);
+      assert.equal(leaseDurations.length, 1, 'a storage error is delayed until the existing lease expires');
+
+      await deps.db.bookingDocument.update({
+        where: { id: invoice.id }, data: { leaseUntil: new Date((await databaseNow(deps.db)).getTime() - 1_000) },
+      });
       await serverClock(-fastClock, () => Promise.all([
         processBookingDocuments(deps.db, store), processBookingDocuments(deps.db, store),
       ]));
-      assert.equal(leaseDurations.length, 1);
-      assert.ok(leaseDurations[0]! > 0 && leaseDurations[0]! <= 60_000, 'a replacement lease starts at PostgreSQL time');
+      assert.equal(leaseDurations.length, 2, 'only one worker retries the upload');
+      assert.ok(leaseDurations.every(duration => duration > 0 && duration <= 60_000), 'replacement leases use PostgreSQL time');
     } finally {
       captureDocumentWrites.mock.restore();
     }
