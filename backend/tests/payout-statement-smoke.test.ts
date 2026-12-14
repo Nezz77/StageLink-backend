@@ -8,6 +8,19 @@ const settlementId = '5f6fe928-b401-416b-91d0-9a0af6a11203';
 const reversalId = 'e269bb37-7a18-4809-bb0c-50e08bce915e';
 const originalJournalId = '668bc5c4-3510-4400-b69f-238d03c4d2d1';
 const reversalJournalId = '4367728b-ec8b-4e54-9a70-8062cf68d7b2';
+const payoutId = '6fe98539-d97a-4c73-905e-db0b965042b3';
+const manualPath = `/api/v1/admin/payouts/${payoutId}/manual-sandbox-settlement`;
+const ledgerAuditPath = manualPath + '/' + settlementId + '/audit';
+const reviewedPayout = {
+  id: settlementId, payoutId, journalId: originalJournalId, revision: 2, amountMinor: 950, destinationRevision: 1,
+  currency: 'LKR', environment: 'sandbox', state: 'settled', recordedBy: settlementId, reviewedBy: reversalId,
+  reviewedAt: '2026-11-27T08:02:00.000Z', reversal: null, reason: 'private evidence',
+};
+const payoutAudit = {
+  payoutId, bookingId, settlementId, journalId: originalJournalId, amountMinor: 950, currency: 'LKR', environment: 'sandbox',
+  state: 'settled', passed: true, checks: { originalReservation: true, independentReview: true, settlementPosted: true,
+    settlementStatement: true, reversalPosted: null, reversalStatement: null },
+};
 const env = {
   STAGELINK_SMOKE_ORIGIN: 'https://staging.example.test',
   STAGELINK_SMOKE_BOOKING_ID: bookingId,
@@ -101,22 +114,17 @@ test('payout statement smoke makes reversals optional and rejects ambiguous or u
 });
 
 test('matching PDFs alone cannot pass an explicitly requested payout evidence check', async () => {
-  const payoutId = '6fe98539-d97a-4c73-905e-db0b965042b3';
   const checked = payoutStatementSmokeConfig({
     ...env, STAGELINK_SMOKE_PAYOUT_REVERSAL_DOCUMENT_ID: undefined, STAGELINK_SMOKE_PAYOUT_ORDER_ID: payoutId,
   }, credentials);
   const original = transport();
-  const reviewed = {
-    id: settlementId, payoutId, journalId: originalJournalId, revision: 2, amountMinor: 950, destinationRevision: 1,
-    currency: 'LKR', environment: 'sandbox', state: 'settled', recordedBy: settlementId, reviewedBy: reversalId,
-    reviewedAt: '2026-11-27T08:02:00.000Z', reversal: null, reason: 'private evidence',
-  };
-  for (const invalid of [{ journalId: reversalJournalId }, { amountMinor: 951 }, { reviewedBy: reviewed.recordedBy }]) {
+  for (const invalid of [{ journalId: reversalJournalId }, { amountMinor: 951 }, { reviewedBy: reviewedPayout.recordedBy }]) {
     const result = await runPayoutStatementSmoke(checked, (input, init) => {
       const url = new URL(String(input));
-      if (url.pathname !== `/api/v1/admin/payouts/${payoutId}/manual-sandbox-settlement`) return original(input, init);
+      assert.notEqual(url.pathname, ledgerAuditPath);
+      if (url.pathname !== manualPath) return original(input, init);
       assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer ' + credentials.admin);
-      return Promise.resolve(Response.json({ settlement: { ...reviewed, ...invalid } }));
+      return Promise.resolve(Response.json({ settlement: { ...reviewedPayout, ...invalid } }));
     });
     assert.equal(result.passed, false);
     assert.deepEqual(result.checks.filter(check => !check.passed), [{ check: 'reviewed_payout_matches_document', passed: false }]);
@@ -124,8 +132,35 @@ test('matching PDFs alone cannot pass an explicitly requested payout evidence ch
   }
 });
 
+test('a matching manual payout statement requires exact ledger audit evidence when a payout order is supplied', async () => {
+  const checked = payoutStatementSmokeConfig({
+    ...env, STAGELINK_SMOKE_PAYOUT_REVERSAL_DOCUMENT_ID: undefined, STAGELINK_SMOKE_PAYOUT_ORDER_ID: payoutId,
+  }, credentials);
+  const sendDocument = transport();
+  const cases = [
+    [payoutAudit, true], [null, false], [{ ...payoutAudit, passed: false }, false],
+    [{ ...payoutAudit, journalId: reversalJournalId }, false], [{ ...payoutAudit, bookingId: reversalId }, false],
+    [{ ...payoutAudit, amountMinor: 951 }, false],
+    [{ ...payoutAudit, checks: { ...payoutAudit.checks, originalReservation: false } }, false],
+    [{ ...payoutAudit, checks: { ...payoutAudit.checks, reversalPosted: true } }, false],
+  ] as const;
+  for (const [audit, passed] of cases) {
+    const result = await runPayoutStatementSmoke(checked, (input, init) => {
+      const { pathname } = new URL(String(input));
+      if (pathname === manualPath) return Promise.resolve(Response.json({ settlement: reviewedPayout }));
+      if (pathname !== ledgerAuditPath) return sendDocument(input, init);
+      assert.equal(init?.method, 'GET');
+      assert.equal(new Headers(init.headers).get('Authorization'), 'Bearer ' + credentials.admin);
+      return Promise.resolve(audit ? Response.json({ ...audit, testReference: 'private audit' }) : new Response(null, { status: 404 }));
+    });
+    assert.equal(result.passed, passed);
+    assert.deepEqual(result.checks.find(check => check.check === 'payout_ledger_matches_document'),
+      { check: 'payout_ledger_matches_document', passed });
+    assert.doesNotMatch(JSON.stringify(result), /private audit|6fe98539|668bc5c4/);
+  }
+});
+
 test('a Stripe rental refund requires a current audit matching the approved deposit allocation', async () => {
-  const payoutId = '6fe98539-d97a-4c73-905e-db0b965042b3';
   const claimId = '04bb5598-ac02-4db3-bfd6-31ab7ecfdd18';
   const orderId = '08566aa6-16ff-4f38-b463-d1950367e38a';
   const executionId = 'b32122b3-fb10-4e02-943e-ad9a6a664e12';
@@ -151,13 +186,8 @@ test('a Stripe rental refund requires a current audit matching the approved depo
       }
       assert.equal(init?.method, 'GET');
       assert.equal(actor, 'Bearer ' + credentials.admin);
-      if (pathname === `/api/v1/admin/payouts/${payoutId}/manual-sandbox-settlement`) {
-        return Promise.resolve(Response.json({ settlement: {
-          id: settlementId, payoutId, journalId: originalJournalId, revision: 2, amountMinor: 950, destinationRevision: 1,
-          currency: 'LKR', environment: 'sandbox', state: 'settled', recordedBy: settlementId, reviewedBy: reversalId,
-          reviewedAt: '2026-11-27T08:02:00.000Z', reversal: null,
-        } }));
-      }
+      if (pathname === manualPath) return Promise.resolve(Response.json({ settlement: reviewedPayout }));
+      if (pathname === ledgerAuditPath) return Promise.resolve(Response.json(payoutAudit));
       if (pathname === `/api/v1/admin/damage-claims/${claimId}/stripe-refund`) {
         return Promise.resolve(Response.json({ execution: { id: executionId, orderId, claimId, amountMinor: 50, state: 'succeeded' } }));
       }

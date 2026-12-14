@@ -1291,6 +1291,8 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       };
       const report = await runPayoutStatementSmoke(smoke, checkTransport);
       assert.equal(report.passed, true, JSON.stringify(report));
+      assert.deepEqual(report.checks.find(check => check.check === 'payout_ledger_matches_document'),
+        { check: 'payout_ledger_matches_document', passed: true });
       const wrongAmount = await runPayoutStatementSmoke(smoke, async (input, init) => {
         const url = new URL(String(input));
         const response = await localFetch(new URL(url.pathname, base), init);
