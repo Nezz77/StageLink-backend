@@ -25,6 +25,9 @@ export const stripeBankPayoutEvidence = z.object({
   stripePayoutStatus: payoutStatus.nullable(),
   balanceTransactionId: transactionId.nullable(),
 });
+export const stripeBankPayoutCheck = stripeBankPayoutEvidence.extend({
+  transferId: z.uuid(), bankPayoutId: stripeBankPayoutId, stripeAccountId: stripeAccountId.optional(),
+});
 
 type Expected = Parameters<typeof retrieveStripePayoutTransferPayment>[1] & { platformAccountId: string };
 type Evidence = z.infer<typeof stripeBankPayoutEvidence> & { payoutFailed?: true };

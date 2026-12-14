@@ -23436,6 +23436,7 @@ export interface operations {
                             payoutsEnabled: boolean;
                             lkrBankCurrencyListed: boolean | null;
                             destinationCountryListed: boolean | null;
+                            automaticLkrBankPayoutReady?: boolean | null;
                         } | null;
                         /** Format: date-time */
                         checkedAt: string;
@@ -23772,6 +23773,7 @@ export interface operations {
                         /** Format: uuid */
                         transferId: string;
                         bankPayoutId: string;
+                        stripeAccountId?: string;
                     };
                 };
             };

@@ -59722,6 +59722,10 @@
                         "destinationCountryListed": {
                           "nullable": true,
                           "type": "boolean"
+                        },
+                        "automaticLkrBankPayoutReady": {
+                          "nullable": true,
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -60786,6 +60790,11 @@
                       "type": "string",
                       "maxLength": 150,
                       "pattern": "^po_[A-Za-z0-9_]+$"
+                    },
+                    "stripeAccountId": {
+                      "type": "string",
+                      "maxLength": 150,
+                      "pattern": "^acct_[A-Za-z0-9]+$"
                     }
                   },
                   "required": [

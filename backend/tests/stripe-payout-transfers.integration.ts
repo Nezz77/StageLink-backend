@@ -1315,7 +1315,7 @@ async function checkPayoutReconciliation(
       const included = await fetch(bankPath, admin);
       assert.equal(included.status, 200);
       assert.equal(included.headers.get('cache-control'), 'no-store');
-      const reference = { transferId: saved.id, bankPayoutId: 'po_fixture' };
+      const reference = { transferId: saved.id, bankPayoutId: 'po_fixture', stripeAccountId: stripeId };
       assert.deepEqual(await included.json(), {
         ...reference, status: 'included', balanceTransactionId: 'txn_fixture', stripePayoutStatus: 'paid',
       });

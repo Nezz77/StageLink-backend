@@ -31,7 +31,7 @@ test('Stripe capability evidence keeps payment currencies, balances and payout s
       availableLkrMinor: null, availableLkrCardMinor: null },
     connectedAccount: {
       id: 'acct_provider', country: 'LK', platformControlsAccount: true, transfersCapability: 'pending',
-      payoutsEnabled: false, lkrBankCurrencyListed: true, destinationCountryListed: true,
+      payoutsEnabled: false, lkrBankCurrencyListed: true, destinationCountryListed: true, automaticLkrBankPayoutReady: false,
     },
   });
 });
@@ -102,4 +102,34 @@ test('automatic LKR payouts require an allowed route and the default standard LK
   assert.equal(await supportsAutomaticLkrBankPayout('sk_test_fixture', 'US', {
     ...destination, settings: { payouts: { schedule: { interval: 'manual' } } },
   }, unexpectedRequest), false);
+});
+
+test('capability evidence checks the connected bank on a domestic route without a cross-border listing', async () => {
+  const destination = {
+    ...connected, country: 'US', payouts_enabled: true, capabilities: { transfers: 'active' },
+    settings: { payouts: { schedule: { interval: 'daily' } } },
+  };
+  const bank = {
+    id: 'ba_provider', object: 'bank_account', account: destination.id, country: 'US', currency: 'lkr',
+    default_for_currency: true, status: 'new', available_payout_methods: ['standard'],
+  };
+  for (const [bankResponse, expected] of [
+    [Response.json({ object: 'list', has_more: false, data: [bank] }), true],
+    [Response.json({ object: 'list', has_more: false, data: [{ ...bank, default_for_currency: false }] }), false],
+    [new Response(null, { status: 403 }), null],
+  ] as const) {
+    const report = await checkStripeCapabilities('sk_test_fixture', destination.id, async input => {
+      switch (new URL(String(input)).pathname) {
+        case '/v1/account': return Response.json(platform);
+        case '/v1/accounts/acct_provider': return Response.json(destination);
+        case '/v1/balance': return Response.json({ livemode: false, object: 'balance', available: [] });
+        case '/v1/country_specs/US': return Response.json({ ...spec, id: 'US', supported_bank_account_currencies: { lkr: ['US'] } });
+        case '/v1/accounts/acct_provider/external_accounts': return bankResponse;
+        default: return assert.fail('Unexpected Stripe request');
+      }
+    });
+    assert.equal(report.connectedAccount?.destinationCountryListed, true);
+    assert.equal(report.connectedAccount?.automaticLkrBankPayoutReady, expected);
+    assert.doesNotMatch(JSON.stringify(report), /ba_provider|private@example.test/);
+  }
 });

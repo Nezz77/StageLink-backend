@@ -1,6 +1,12 @@
 # StageLink backend checkpoint
 
-Updated 14 December 2026 against the refund funding branch, the pull requests below and the latest confirmed Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+Updated 14 December 2026 against the Stripe release-verification branch, the pull requests below and the latest confirmed Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+
+## 14 December Stripe connected account release evidence
+
+The release checker now uses the same bank eligibility rules as transfer submission. Preflight checks the connected account's automatic schedule and default standard LKR bank account. Historical bank payout evidence must identify the connected account under test and match the posted settlement. The regressions rejected a missing bank route, an unknown route and evidence from a different or unidentified account. A matching historical settlement could still verify after the account spent its available LKR card balance or changed bank settings.
+
+Both migration runs, 139 unit tests, 59 PostgreSQL integration tests and API contract generation passed. The active database passed the restore drill. The Mac preview passed all 11 release checks on fingerprint `8a688a4801fe90fbe2c9f6cfff358917d04ed5b40debff91ca7e6b1b2c894b99` and schema `20261214033000_booking_document_integrity`. Signed-in Vercel returned the same fingerprint and schema. Anonymous Stripe eligibility requests returned HTTP 401 with `private, no-store`. Provider-confirmed Stripe payout and settlement evidence remains open. [Release checker](README.md#sandbox-payment-reconciliation) · [Protected preview readiness](https://stagelink-git-frontend-nezz77.vercel.app/api/v1/health/ready).
 
 ## 14 December refund reservation funding
 
