@@ -2,6 +2,14 @@
 
 Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 13 December signed Stripe arbitration settlement and reversal
+
+The Mac ran the Stripe test arbitration rehearsal in an isolated deployment on fingerprint `d554c56c5126c5882959566e23bb4d1c2148d180bcb1f3a9b015965f575f1845` and schema `20261213160000_refund_receipt_issuer`. Hosted Checkout charged SGD 23.36 in test mode and returned to protected Vercel. The signed Stripe callback posted the LKR 6,000 booking advance. StageLink independently retrieved the matching capture.
+
+The customer opened a dispute and was denied access to the decision command. A verified administrator approved LKR 5,900 for the customer and LKR 100 in platform fees, with zero for the artist. Repeating the decision returned the same award. Fee settlement was denied before the refund. Stripe confirmed one SGD 22.97 refund, and the retry returned the same execution. The administrator audit matched the refund to the posting and receipt. The customer could download the private refund PDF and the artist received HTTP 404. StageLink posted and audited the LKR 100 fee, showed the award as settled and reported the refund and fee in the artist's analytics.
+
+A separate SGD 0.39 test refund at Stripe fully refunded the charge. Reconciliation detected the changed Stripe balance, reversed the fee once, restored the reserve and put the award in review. The reversal audit passed and net fee revenue returned to zero. Cleanup removed the temporary webhook, gateway route and disposable services. The regular Mac preview returned the same readiness response before and after. P16 still requires the partial PayHere refund, provider payout and fee settlement evidence. [Stripe sandbox testing](https://docs.stripe.com/testing).
+
 ## 13 December signed Stripe rental deposit capture and claim refund
 
 The Mac ran an isolated Stripe test rehearsal on fingerprint `d554c56c5126c5882959566e23bb4d1c2148d180bcb1f3a9b015965f575f1845` and schema `20261213160000_refund_receipt_issuer`. Chrome completed the LKR 1,500 rental deposit in hosted Stripe Checkout and returned to the protected Vercel site. Stripe delivered a signed capture callback to the isolated API. StageLink posted the deposit and independently retrieved the matching paid Checkout Session.
