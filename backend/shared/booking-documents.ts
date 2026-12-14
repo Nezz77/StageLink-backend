@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import PDFDocument from 'pdfkit';
 import { z } from 'zod';
@@ -67,6 +67,7 @@ export async function issueDocument(
 }
 
 export const documentKey = (id: string, renderId: string) => 'booking-documents/' + id + '/' + renderId + '.pdf';
+export const maxBookingDocumentBytes = 1024 * 1024;
 export const documentNumber = (kind: BookingDocumentKind, id: string) =>
   ({ invoice: 'INV', receipt: 'RCT', settlement: 'SET' })[kind] + '-' + id.toUpperCase();
 
@@ -224,12 +225,15 @@ export async function processBookingDocuments(db: Resources['db'], store: MediaS
     let bytes: Buffer;
     try {
       bytes = await renderBookingDocument(row);
+      if (!bytes.length || bytes.length > maxBookingDocumentBytes) throw new Error('Invalid booking PDF size');
     } catch {
       await db.bookingDocument.updateMany({
-        where: { id: row.id, leaseId }, data: { status: 'failed', leaseId: null, leaseUntil: null },
+        where: { id: row.id, leaseId },
+        data: { status: 'failed', leaseId: null, leaseUntil: null, pdfSha256: null, pdfByteLength: null },
       });
       continue;
     }
+    const pdfSha256 = createHash('sha256').update(bytes).digest('hex');
     const key = documentKey(row.id, leaseId);
     try {
       await store.put(key, bytes, 'application/pdf');
@@ -241,7 +245,8 @@ export async function processBookingDocuments(db: Resources['db'], store: MediaS
       continue;
     }
     const saved = await db.bookingDocument.updateMany({
-      where: { id: row.id, leaseId }, data: { status: 'ready', leaseId: null, leaseUntil: null, renderId: leaseId },
+      where: { id: row.id, leaseId },
+      data: { status: 'ready', leaseId: null, leaseUntil: null, renderId: leaseId, pdfSha256, pdfByteLength: bytes.length },
     });
     if (!saved.count) await store.remove(key);
   }
