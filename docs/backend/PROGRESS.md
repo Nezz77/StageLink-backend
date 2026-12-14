@@ -14,6 +14,12 @@ The last read-only check of the configured Singapore Stripe test platform listed
 
 An isolated deployment of Mac build `3982a5845c2472af0caff198e3dc1cf7978e8865a409aaeb731406a46abc4731` sent one synthetic booking reminder and one synthetic single-recipient campaign through authenticated STARTTLS to Ethereal. Both provider captures showed the expected subjects and Message-IDs. The administration check matched each captured header to the same member's accepted delivery record and passed all eight checks. Repeating the worker scans issued no duplicate messages. Cleanup removed the disposable database, Redis and local configuration. The normal Mac preview stayed ready on the same build. Production inbox and handset delivery remain open. [Ethereal test relay documentation](https://nodemailer.com/guides/testing-with-ethereal).
 
+## 14 December one-click unsubscribe signing
+
+The email worker can optionally DKIM-sign both one-click unsubscribe headers for campaign messages. It uses the domain in the configured sender address and requires a paired selector and RSA key. The default relay and Mailpit configuration keep their existing behavior. An offline test verified the signature with an ephemeral key and checked that changing either header invalidates it. No external message was sent.
+
+The isolated Mac candidate `6f331a2b80087e1bcd3f5de0bb6bd621faba0e6db9b349776532f8e3883ff328` passed both migration runs, 136 unit tests, 58 PostgreSQL integration tests and generated contract comparison. The active Mac preview remains on the payout build. P17 still requires a verified sender and controlled external inbox, plus provider and handset evidence for SMS. [Backend PR #215](https://github.com/Nezz77/StageLink-backend/pull/215) · [SMTP relay settings](HOSTING.md#use-an-smtp-relay-on-the-mac-preview).
+
 ## 13 December recipient-specific email delivery evidence
 
 The reminder and campaign workers save the exact Message-ID when SMTP accepts the message. The staging checker compares original inbox headers against the saved IDs and the same member's reminder and campaign delivery records. Earlier accepted records keep their status but require fresh messages to supply evidence. The migration and generated API contracts passed locally. The isolated suite passed 133 unit and 58 integration tests, including matches against Mailpit headers, denial for a wrong member, and rejection of a fabricated sender domain or a legacy record without a saved ID.
