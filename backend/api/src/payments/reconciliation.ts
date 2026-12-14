@@ -11,6 +11,7 @@ import { assessPayment, makePayHereSandboxClient, observeStripe, providerStatus 
 import { readStripeCapturedCharge } from '../../../shared/payments/stripe-transfers.js';
 import { capturePostingSelect, lockPaymentOrder, matchesCapturePosting, recordCapture, updatePaymentStatus } from './capture.js';
 import { parse, schema, uuid } from './orders.js';
+import { settledStripeRefundTotals } from './refund-reservations.js';
 
 const gateway = z.enum(['stripe', 'payhere']);
 const captureEvidence = z.enum(['signed_callback', 'audited_recovery', 'unverified']);
@@ -176,12 +177,8 @@ export function makePaymentReconciliationController(auth: AuthService) {
       if (current.stripeAttempt?.journalId && evidence.status === 'captured' && 'charge' in observed) {
         const { charge, paymentIntentId } = observed;
         const currency = charge.currency.toUpperCase();
-        const { _sum } = await db.stripeRefundExecution.aggregate({
-          where: { orderId, status: 'succeeded', paymentIntentId, providerCurrency: currency, settlement: { postedAt: { not: null } } },
-          _sum: { amountMinor: true, providerAmountMinor: true },
-        });
-        const settledMinor = (currency === 'LKR' ? _sum.amountMinor : _sum.providerAmountMinor) ?? 0;
-        if (charge.amount_refunded !== settledMinor) {
+        const settled = await settledStripeRefundTotals(db, orderId, paymentIntentId, currency);
+        if (charge.amount_refunded !== settled.providerMinor) {
           evidence = unmatchedStripeRefund(charge.amount_refunded, charge.amount_captured);
         }
       }

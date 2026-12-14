@@ -4,6 +4,7 @@ import { processStripeRefund } from '../shared/payments/stripe-refunds.js';
 
 const now = new Date('2026-11-28T00:00:00Z');
 const readClock = async () => now;
+const authorizeSubmission = async () => true;
 const execution = {
   id: 'e7a51ba1-3863-44b9-ac18-19f036c75d09', paymentIntentId: 'pi_fixture', amountMinor: 150001,
   providerRefundId: null, createdAt: now, leaseUntil: new Date(now.getTime() + 30_000),
@@ -22,8 +23,10 @@ test('Stripe refund submission uses a stable key and recovers a matched result w
     assert.equal(new URLSearchParams(await request.text()).get('amount'), '150001');
     return Response.json({ error: 'unknown' }, { status: 500 });
   };
-  assert.equal(await processStripeRefund('sk_test_fixture', execution, true, true, readClock, submit), null);
-  assert.deepEqual(await processStripeRefund('sk_test_fixture', execution, true, false, readClock, async (url, init) => {
+  assert.equal(await processStripeRefund('sk_test_fixture', execution, authorizeSubmission, true, readClock, submit), null);
+  assert.deepEqual(await processStripeRefund('sk_test_fixture', execution, async () => {
+    assert.fail('An existing Stripe refund is recovered without authorizing another submission');
+  }, false, readClock, async (url, init) => {
     assert.equal(new URL(String(url)).searchParams.get('payment_intent'), 'pi_fixture');
     assert.equal(init?.method, 'GET');
     return Response.json({ object: 'list', has_more: false, data: [refund] });
@@ -36,9 +39,10 @@ test('Stripe refund submission uses a stable key and recovers a matched result w
     return Response.json({ object: 'list', has_more: false, data: [] });
   };
   const expired = { ...execution, createdAt: new Date(now.getTime() - 24 * 60 * 60_000) };
-  assert.equal(await processStripeRefund('sk_test_fixture', expired, true, false, readClock, noMatch), null);
+  assert.equal(await processStripeRefund('sk_test_fixture', expired, authorizeSubmission, false, readClock, noMatch), null);
+  assert.equal(await processStripeRefund('sk_test_fixture', execution, async () => false, false, readClock, noMatch), null);
   assert.equal(await processStripeRefund('sk_test_fixture', execution, false, false, readClock, noMatch), null);
-  assert.deepEqual(requests, ['GET', 'GET']);
+  assert.deepEqual(requests, ['GET', 'GET', 'GET']);
 });
 
 test('Stripe refund submission checks the lease and replay window after reading Stripe', async () => {
@@ -50,15 +54,20 @@ test('Stripe refund submission checks the lease and replay window after reading 
     observedAt = new Date(now.getTime() + 1000);
     return Response.json({ object: 'list', has_more: false, data: [] });
   };
-  assert.equal(await processStripeRefund('sk_test_fixture', boundary, true, false, async () => observedAt, noMatch), null);
-  assert.equal(await processStripeRefund('sk_test_fixture', execution, true, true, async () => execution.leaseUntil, noMatch), null);
-  assert.equal(await processStripeRefund('sk_live_fixture', execution, true, true, readClock, noMatch), null);
+  assert.equal(await processStripeRefund('sk_test_fixture', boundary, authorizeSubmission, false, async () => observedAt, noMatch), null);
+  assert.equal(await processStripeRefund('sk_test_fixture', execution, authorizeSubmission, true, async () => execution.leaseUntil, noMatch), null);
+  observedAt = now;
+  assert.equal(await processStripeRefund('sk_test_fixture', execution, async () => {
+    observedAt = execution.leaseUntil;
+    return true;
+  }, true, async () => observedAt, noMatch), null);
+  assert.equal(await processStripeRefund('sk_live_fixture', execution, authorizeSubmission, true, readClock, noMatch), null);
   assert.deepEqual(requests, ['GET']);
 });
 
 test('Stripe refund settlement requires the exact provider ID, amount, currency, intent and metadata', async () => {
   const pending = { ...execution, providerRefundId: refund.id };
-  const retrieve = (patch: Record<string, unknown>) => processStripeRefund('sk_test_fixture', pending, true, false, readClock, async (url, init) => {
+  const retrieve = (patch: Record<string, unknown>) => processStripeRefund('sk_test_fixture', pending, false, false, readClock, async (url, init) => {
     assert.equal(url, 'https://api.stripe.com/v1/refunds/re_fixture');
     assert.equal(init?.method, 'GET');
     return Response.json({ ...refund, ...patch });
@@ -72,7 +81,7 @@ test('Stripe refund settlement requires the exact provider ID, amount, currency,
 test('a refund in the selected charge currency validates the frozen provider amount', async () => {
   const chargeShare = { ...execution, providerCurrency: 'SGD', providerAmountMinor: 630 };
   const confirmed = { ...refund, currency: 'sgd', amount: 630 };
-  assert.deepEqual(await processStripeRefund('sk_test_fixture', chargeShare, true, true, readClock, async (_url, init) => {
+  assert.deepEqual(await processStripeRefund('sk_test_fixture', chargeShare, authorizeSubmission, true, readClock, async (_url, init) => {
     assert.equal((init?.body as URLSearchParams).get('amount'), '630');
     return Response.json(confirmed);
   }), confirmed);
