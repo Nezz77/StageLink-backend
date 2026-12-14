@@ -1,9 +1,11 @@
+import { createHash } from 'node:crypto';
 import { Controller, Get, Header, HttpCode, Param, Post, Query, Req, StreamableFile } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiParam, ApiProduces, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { z } from 'zod';
 import type { BookingDocument, Prisma } from '../../../generated/prisma/client.js';
-import { documentKey, documentNumber, documentSnapshot } from '../../../shared/booking-documents.js';
+import { documentKey, documentNumber, documentSnapshot, maxBookingDocumentBytes } from '../../../shared/booking-documents.js';
+import { log } from '../../../shared/log.js';
 import type { MediaStore } from '../../../shared/media-store.js';
 import { PublicError } from '../auth/errors.js';
 import type { AuthService, Identity } from '../auth/service.js';
@@ -101,7 +103,10 @@ export function makeDocumentsController(auth: AuthService, store: MediaStore) {
         const current = await profiles.actor(tx, actor);
         const row = await read(tx, parse(uuid, id), current);
         if (row.status !== 'failed') return present(row);
-        await tx.bookingDocument.updateMany({ where: { id: row.id, status: 'failed' }, data: { status: 'pending' } });
+        await tx.bookingDocument.updateMany({
+          where: { id: row.id, status: 'failed' },
+          data: { status: 'pending', pdfSha256: null, pdfByteLength: null },
+        });
         return present(await tx.bookingDocument.findUniqueOrThrow({ where: { id: row.id } }));
       });
     }
@@ -116,9 +121,14 @@ export function makeDocumentsController(auth: AuthService, store: MediaStore) {
       if (row.status !== 'ready' || !row.renderId) throw new PublicError(409, 'DOCUMENT_NOT_READY', 'This document is awaiting a successful render.');
       let bytes: Buffer;
       try {
-        bytes = await store.get(documentKey(row.id, row.renderId), 1024 * 1024);
+        bytes = await store.get(documentKey(row.id, row.renderId), maxBookingDocumentBytes);
       } catch {
         throw new PublicError(503, 'DOCUMENT_STORAGE_UNAVAILABLE', 'The document could not be retrieved.');
+      }
+      if (row.pdfSha256 !== null &&
+          (bytes.length !== row.pdfByteLength || createHash('sha256').update(bytes).digest('hex') !== row.pdfSha256)) {
+        log('booking_document.integrity_mismatch', { code: 'DOCUMENT_INTEGRITY_MISMATCH' });
+        throw new PublicError(503, 'DOCUMENT_INTEGRITY_MISMATCH', 'The document could not be verified.');
       }
       return new StreamableFile(bytes, {
         type: 'application/pdf', disposition: 'attachment; filename="' + documentNumber(row.kind, row.id) + '.pdf"',

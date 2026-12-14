@@ -566,6 +566,8 @@ test('renter owns revisions and public browse only shows approved published equi
       const waitingForStorage = await deps.db.bookingDocument.findUniqueOrThrow({ where: { id: invoice.id } });
       assert.equal(waitingForStorage.status, 'pending');
       assert.equal(waitingForStorage.renderId, null);
+      assert.equal(waitingForStorage.pdfSha256, null);
+      assert.equal(waitingForStorage.pdfByteLength, null);
       assert.ok(waitingForStorage.leaseUntil! > await databaseNow(deps.db));
       assert.equal((await call(documentPath + '/download', undefined, winnerCustomer)).status, 409);
       await assert.rejects(store.get(renderedDocuments.at(-1)!));
@@ -596,6 +598,8 @@ test('renter owns revisions and public browse only shows approved published equi
     assert.match(pdf.headers.get('Content-Type') ?? '', /^application\/pdf\b/);
     const pdfBytes = Buffer.from(await pdf.arrayBuffer());
     assert.equal(pdfBytes.subarray(0, 5).toString(), '%PDF-');
+    assert.equal(rendered.pdfSha256, createHash('sha256').update(pdfBytes).digest('hex'));
+    assert.equal(rendered.pdfByteLength, pdfBytes.length);
     assert.deepEqual((await call(documentsPath, undefined, admin)).data.items, [
       { ...invoice, status: 'ready' },
     ]);
@@ -604,6 +608,42 @@ test('renter owns revisions and public browse only shows approved published equi
     assert.equal(adminPdf.status, 200);
     assert.equal(adminPdf.headers.get('Cache-Control'), 'private, no-store');
     assert.deepEqual(Buffer.from(await adminPdf.arrayBuffer()), pdfBytes);
+
+    const pdfKey = documentKey(rendered.id, rendered.renderId);
+    const modified = Buffer.from(pdfBytes);
+    modified[modified.length - 1] = modified[modified.length - 1]! ^ 1;
+    try {
+      for (const damaged of [modified, pdfBytes.subarray(0, -1)]) {
+        await store.put(pdfKey, damaged, 'application/pdf');
+        const rejected = await downloadInvoice(winnerCustomer);
+        assert.equal(rejected.status, 503);
+        assert.equal(rejected.headers.get('Cache-Control'), 'private, no-store');
+        assert.equal((await rejected.json()).code, 'DOCUMENT_INTEGRITY_MISMATCH');
+      }
+      assert.equal((await downloadInvoice(unrelatedCustomer)).status, 404);
+      await store.remove(pdfKey);
+      const missing = await downloadInvoice(winnerCustomer);
+      assert.equal(missing.status, 503);
+      assert.equal((await missing.json()).code, 'DOCUMENT_STORAGE_UNAVAILABLE');
+    } finally {
+      await store.put(pdfKey, pdfBytes, 'application/pdf');
+    }
+    const restored = await downloadInvoice(winnerCustomer);
+    assert.equal(restored.status, 200);
+    assert.deepEqual(Buffer.from(await restored.arrayBuffer()), pdfBytes);
+
+    await deps.db.bookingDocument.update({
+      where: { id: rendered.id }, data: { pdfSha256: null, pdfByteLength: null },
+    });
+    try {
+      const legacy = await downloadInvoice(winnerCustomer);
+      assert.equal(legacy.status, 200);
+      assert.deepEqual(Buffer.from(await legacy.arrayBuffer()), pdfBytes);
+    } finally {
+      await deps.db.bookingDocument.update({
+        where: { id: rendered.id }, data: { pdfSha256: rendered.pdfSha256, pdfByteLength: rendered.pdfByteLength },
+      });
+    }
 
     const adminUser = await deps.db.authUser.findUniqueOrThrow({ where: { id: admin.user.id } });
     await deps.db.authUser.update({ where: { id: admin.user.id }, data: { emailVerifiedAt: null } });
