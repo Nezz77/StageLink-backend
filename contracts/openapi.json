@@ -54385,6 +54385,124 @@
         ]
       }
     },
+    "/api/v1/admin/payment-orders/{id}/reconciliation/stripe-review-refund/receipt-audit": {
+      "get": {
+        "operationId": "PaymentReconciliationController_auditReviewedRefundReceipt",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "orderId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "environment": {
+                      "type": "string",
+                      "enum": [
+                        "sandbox"
+                      ]
+                    },
+                    "refund": {
+                      "nullable": true,
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "amountMinor": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true,
+                          "maximum": 9007199254740991
+                        },
+                        "currency": {
+                          "type": "string",
+                          "enum": [
+                            "LKR"
+                          ]
+                        },
+                        "chargeCurrency": {
+                          "type": "string",
+                          "pattern": "^[A-Z]{3}$"
+                        },
+                        "chargeAmountMinor": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true,
+                          "maximum": 9007199254740991
+                        },
+                        "receiptId": {
+                          "nullable": true,
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "receiptLinked": {
+                          "type": "boolean"
+                        },
+                        "pdfIntegrity": {
+                          "type": "string",
+                          "enum": [
+                            "verified",
+                            "not_ready",
+                            "unavailable",
+                            "legacy_unverified",
+                            "mismatch"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "amountMinor",
+                        "currency",
+                        "chargeCurrency",
+                        "chargeAmountMinor",
+                        "receiptId",
+                        "receiptLinked",
+                        "pdfIntegrity"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "orderId",
+                    "environment",
+                    "refund"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Payment reconciliation"
+        ]
+      }
+    },
     "/api/v1/me/earnings": {
       "get": {
         "operationId": "PayoutsController_earnings",

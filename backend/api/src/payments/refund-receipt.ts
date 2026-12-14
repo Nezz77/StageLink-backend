@@ -10,6 +10,7 @@ type RefundSnapshot = Extract<ReturnType<typeof documentSnapshot.parse>, { kind:
 export async function matchesRefundReceiptDetails(
   tx: Prisma.TransactionClient, order: Order | null, captureId: string | null | undefined, gateway: Gateway,
   refund: RefundSnapshot, expectedStripeAmount: { currency: string; amountMinor: number | null } | undefined,
+  captureDisposition: 'captured' | 'review' = 'captured',
 ) {
   if (!order || !captureId || !isDeepStrictEqual(refund.stripeAmount, expectedStripeAmount)) return false;
   const capture = await tx.bookingDocument.findUnique({
@@ -17,7 +18,7 @@ export async function matchesRefundReceiptDetails(
     select: { snapshot: true },
   });
   const snapshot = documentSnapshot.safeParse(capture?.snapshot).data;
-  return !!snapshot && snapshot.kind === 'receipt' && snapshot.version === 1 && snapshot.disposition === 'captured' &&
+  return !!snapshot && snapshot.kind === 'receipt' && snapshot.version === 1 && snapshot.disposition === captureDisposition &&
     snapshot.orderId === order.id && snapshot.gateway === captureGateways[gateway].label &&
     snapshot.amountMinor === order.amountMinor && snapshot.purpose === order.purpose &&
     isDeepStrictEqual(refund.issuer, snapshot.issuer);

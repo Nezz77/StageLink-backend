@@ -264,10 +264,14 @@ for (const currency of ['LKR', 'SGD'] as const) test(`administrator reconciliati
       const held = await deps.db.financialAccount.findFirstOrThrow({ where: { scope: 'sandbox:review:' + lateOrder.id } });
       assert.equal(await postedBalance(deps.db, held.id), 150000n);
       const url = base + lateOrder.id + '/reconciliation/stripe-review-refund';
+      const receiptAuditUrl = url + '/receipt-audit';
       const command = { refundId, reason: 'Stripe dashboard confirmed the full late capture refund.' };
       const reconcile = (actor = admin, body = command) => fetch(url, { ...actor, method: 'POST', body: JSON.stringify(body) });
       assert.equal((await reconcile(customer)).status, 403);
       assert.deepEqual(await (await fetch(url, admin)).json(), { refund: null });
+      assert.equal((await fetch(receiptAuditUrl)).status, 401);
+      assert.equal((await fetch(receiptAuditUrl, customer)).status, 403);
+      assert.deepEqual(await (await fetch(receiptAuditUrl, admin)).json(), { orderId: lateOrder.id, environment: 'sandbox', refund: null });
       const gatewayLimit = createHmac('sha256', Buffer.from(config.AUTH_JWT_SECRET, 'hex')).update('stripe').digest('hex');
       await deps.redis.del(`${config.AUTH_RATE_PREFIX}:reconciliation-gateway:${gatewayLimit}`);
       refundedMinor = expectedAmount;
@@ -316,7 +320,38 @@ for (const currency of ['LKR', 'SGD'] as const) test(`administrator reconciliati
       const receipt = await deps.db.bookingDocument.findFirstOrThrow({ where: { bookingId: lateBooking.id, sourceId: first.journalId } });
       assert.match(JSON.stringify(receipt.snapshot), /"refundContext":"capture_review"/);
       assert.match(JSON.stringify(receipt.snapshot), /StageLink Test Issuer/);
+      const readsBeforeReviewReceiptAudit = gatewayReads;
+      assert.equal((await (await fetch(receiptAuditUrl, admin)).json()).refund.pdfIntegrity, 'not_ready');
       for (const _ of [0, 1, 2]) await processBookingDocuments(deps.db, store);
+      const verifiedAudit = await fetch(receiptAuditUrl, admin);
+      assert.equal(verifiedAudit.headers.get('Cache-Control'), 'private, no-store');
+      assert.deepEqual(await verifiedAudit.json(), {
+        orderId: lateOrder.id, environment: 'sandbox', refund: {
+          id: first.id, currency: 'LKR', amountMinor: 150000, chargeCurrency: 'SGD', chargeAmountMinor: expectedAmount,
+          receiptId: receipt.id, receiptLinked: true, pdfIntegrity: 'verified',
+        },
+      });
+      const storedReceipt = await deps.db.bookingDocument.findUniqueOrThrow({ where: { id: receipt.id } });
+      const snapshot = storedReceipt.snapshot;
+      assert.ok(snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot));
+      try {
+        await deps.db.bookingDocument.update({ where: { id: receipt.id }, data: {
+          pdfSha256: '0'.repeat(64),
+        } });
+        const corruptedPdf = (await (await fetch(receiptAuditUrl, admin)).json()).refund;
+        assert.equal(corruptedPdf.receiptLinked, true);
+        assert.equal(corruptedPdf.pdfIntegrity, 'mismatch');
+        await deps.db.bookingDocument.update({ where: { id: receipt.id }, data: {
+          pdfSha256: storedReceipt.pdfSha256,
+          snapshot: { ...snapshot, stripeAmount: { currency: 'SGD', amountMinor: expectedAmount + 1 } },
+        } });
+        const mismatchedReceipt = (await (await fetch(receiptAuditUrl, admin)).json()).refund;
+        assert.equal(mismatchedReceipt.receiptLinked, false);
+        assert.equal(mismatchedReceipt.pdfIntegrity, 'not_ready');
+      } finally {
+        await deps.db.bookingDocument.update({ where: { id: receipt.id }, data: { snapshot, pdfSha256: storedReceipt.pdfSha256 } });
+      }
+      assert.equal(gatewayReads, readsBeforeReviewReceiptAudit);
       const documents = new URL(`/api/v1/documents/${receipt.id}/download`, base);
       const pdf = await fetch(documents, customer);
       assert.equal(pdf.status, 200);

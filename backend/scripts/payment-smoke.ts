@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { providerStatus } from '../shared/payments/reconciliation.js';
 import { stripeBankPayoutCheck, stripeBankPayoutId, stripeBankSettlementAudit } from '../shared/payments/stripe-bank-payouts.js';
 import { stripeAccountId, stripeCapabilities } from '../shared/payments/stripe-capabilities.js';
+import { stripeCurrency } from '../shared/payments/stripe-currencies.js';
 
 const httpsOrigin = z.url({ protocol: /^https$/ }).refine(raw => {
   const { origin } = new URL(raw);
@@ -24,6 +25,10 @@ const settings = z.object({
   STAGELINK_SMOKE_PAYHERE_REFUND_AMOUNT_MINOR: positiveMinor.optional(),
   STAGELINK_SMOKE_STRIPE_SETTLED_REFUND_ID: z.uuid().optional(),
   STAGELINK_SMOKE_STRIPE_SETTLED_REFUND_AMOUNT_MINOR: positiveMinor.optional(),
+  STAGELINK_SMOKE_STRIPE_REVIEW_REFUND_ORDER_ID: z.uuid().optional(),
+  STAGELINK_SMOKE_STRIPE_REVIEW_REFUND_AMOUNT_MINOR: positiveMinor.optional(),
+  STAGELINK_SMOKE_STRIPE_REVIEW_REFUND_CHARGE_CURRENCY: stripeCurrency.optional(),
+  STAGELINK_SMOKE_STRIPE_REVIEW_REFUND_CHARGE_AMOUNT_MINOR: positiveMinor.optional(),
   STAGELINK_SMOKE_PAYHERE_SETTLED_REFUND_ID: z.uuid().optional(),
   STAGELINK_SMOKE_PAYHERE_SETTLED_REFUND_AMOUNT_MINOR: positiveMinor.optional(),
   STAGELINK_SMOKE_STRIPE_PAYOUT_ORDER_ID: z.uuid().optional(),
@@ -40,6 +45,7 @@ const reconciliation = z.object({
   localStatus: z.enum(['open', 'pending', 'failed', 'cancelled', 'paid', 'review']), localCaptureRecorded: z.boolean(),
   captureEvidence: z.enum(['signed_callback', 'audited_recovery', 'unverified']).nullable(),
   providerStatus, assessment: z.enum(['consistent', 'needs_review', 'inconclusive']), checkedAt: z.iso.datetime(),
+  reviewRefund: z.object({ id: z.uuid(), settlementVerified: z.boolean() }).optional(),
 });
 const recoveries = z.object({ items: z.array(z.object({
   orderId: z.uuid(), gateway: paymentGateway, outcome: z.enum(['captured', 'expired']),
@@ -67,6 +73,13 @@ const bankSettlements = z.object({ settlements: z.array(z.object({
   id: z.uuid(), transferId: z.uuid(), bankPayoutId: stripeBankPayoutId, balanceTransactionId: z.string().nullable(),
   state: z.enum(['settled', 'review_required']), journalId: z.uuid().nullable(), reversalJournalId: z.uuid().nullable(),
 })).max(20) });
+const reviewRefundReceipt = z.object({
+  orderId: z.uuid(), environment: z.literal('sandbox'), refund: z.object({
+    id: z.uuid(), currency: z.literal('LKR'), amountMinor: z.number().int().positive(),
+    chargeCurrency: stripeCurrency, chargeAmountMinor: z.number().int().positive(),
+    receiptId: z.uuid().nullable(), receiptLinked: z.boolean(), pdfIntegrity: receiptAudit.shape.checks.shape.pdfIntegrity,
+  }).nullable(),
+});
 
 type Gateway = z.infer<typeof paymentGateway>;
 type ReadFailure = { failure: 'http_error'; httpStatus: number } | { failure: 'invalid_response' | 'request_failed' };
@@ -96,6 +109,10 @@ export function paymentSmokeConfig(env: NodeJS.ProcessEnv, token: string) {
     STAGELINK_SMOKE_REQUIRE_GATEWAY_RECOVERIES: requireGatewayRecoveries,
     STAGELINK_SMOKE_REQUIRE_CAPTURE_RECEIPTS: requireCaptureReceipts,
     STAGELINK_SMOKE_PAYHERE_REFUND_EXECUTION_ID: refundExecutionId, STAGELINK_SMOKE_PAYHERE_REFUND_AMOUNT_MINOR: refundAmount,
+    STAGELINK_SMOKE_STRIPE_REVIEW_REFUND_ORDER_ID: configuredReviewOrder,
+    STAGELINK_SMOKE_STRIPE_REVIEW_REFUND_AMOUNT_MINOR: reviewRefundAmount,
+    STAGELINK_SMOKE_STRIPE_REVIEW_REFUND_CHARGE_CURRENCY: reviewChargeCurrency,
+    STAGELINK_SMOKE_STRIPE_REVIEW_REFUND_CHARGE_AMOUNT_MINOR: reviewChargeAmount,
     STAGELINK_SMOKE_STRIPE_PAYOUT_ORDER_ID: payoutOrderId, STAGELINK_SMOKE_STRIPE_BANK_PAYOUT_ID: bankPayoutId,
   } = result.data;
   const stripeOrder = gateway !== 'payhere' ? configuredStripeOrder?.toLowerCase() : undefined;
@@ -122,10 +139,15 @@ export function paymentSmokeConfig(env: NodeJS.ProcessEnv, token: string) {
     ['stripe', stripeRecoveryOrder],
     ['payhere', payHereRecoveryOrder],
   ] as const).flatMap(([provider, orderId]) => orderId ? [{ provider, orderId: orderId.toLowerCase() }] : []);
-  const orderIds = [stripeOrder, payHereOrder, recoveryOrder, ...gatewayRecoveries.map(fixture => fixture.orderId)]
+  const reviewOrder = configuredReviewOrder?.toLowerCase();
+  if ([reviewOrder, reviewRefundAmount, reviewChargeCurrency, reviewChargeAmount].some(value => value !== undefined) &&
+    (gateway === 'payhere' || !reviewOrder || !reviewRefundAmount || !reviewChargeCurrency || !reviewChargeAmount)) {
+    throw new SmokeConfigError('Select Stripe and supply the review refund order ID, LKR amount, charge currency and charge amount.');
+  }
+  const orderIds = [stripeOrder, payHereOrder, recoveryOrder, reviewOrder, ...gatewayRecoveries.map(fixture => fixture.orderId)]
     .filter(id => id !== undefined);
   if (new Set(orderIds).size !== orderIds.length) {
-    throw new SmokeConfigError('Use distinct sandbox orders for the checkout and recovery fixtures.');
+    throw new SmokeConfigError('Use distinct sandbox orders for the checkout, recovery and review refund fixtures.');
   }
   if (gateway !== 'stripe' && Boolean(refundExecutionId) !== Boolean(refundAmount)) {
     throw new SmokeConfigError('Supply both the PayHere refund execution ID and the expected refund amount in minor units.');
@@ -148,6 +170,9 @@ export function paymentSmokeConfig(env: NodeJS.ProcessEnv, token: string) {
     requireCaptureReceipts: requireCaptureReceipts === 'true',
     payHereRefund: gateway !== 'stripe' && refundExecutionId && refundAmount
       ? { executionId: refundExecutionId.toLowerCase(), amountMinor: refundAmount } : undefined,
+    stripeReviewRefund: reviewOrder && reviewRefundAmount && reviewChargeCurrency && reviewChargeAmount
+      ? { orderId: reviewOrder, amountMinor: reviewRefundAmount, chargeCurrency: reviewChargeCurrency, chargeAmountMinor: reviewChargeAmount }
+      : undefined,
     stripeBankPayout: gateway !== 'payhere' && payoutOrderId && bankPayoutId
       ? { payoutOrderId: payoutOrderId.toLowerCase(), bankPayoutId } : undefined,
   };
@@ -321,6 +346,28 @@ export async function runPaymentSmoke(config: ReturnType<typeof paymentSmokeConf
     } };
   }
 
+  async function checkStripeReviewRefund(fixture: NonNullable<typeof config.stripeReviewRefund>): Promise<Check> {
+    const check = 'stripe_review_refund_provider_journal_and_receipt';
+    const path = `admin/payment-orders/${fixture.orderId}/reconciliation`;
+    const [current, receipt] = await Promise.all([
+      read(path, reconciliation), read(path + '/stripe-review-refund/receipt-audit', reviewRefundReceipt),
+    ]);
+    if ('failure' in current) return unavailable(check, current);
+    if ('failure' in receipt) return unavailable(check, receipt);
+    const row = current.value;
+    const refund = receipt.value.refund;
+    const settlementVerified = row.reviewRefund?.settlementVerified === true && row.gateway === 'stripe' && row.localStatus === 'review' &&
+      row.localCaptureRecorded && (row.captureEvidence === 'signed_callback' || row.captureEvidence === 'audited_recovery') &&
+      row.providerStatus === 'refunded' && row.assessment === 'consistent';
+    const matchesFixture = row.orderId === fixture.orderId && receipt.value.orderId === fixture.orderId && refund !== null &&
+      refund.id === row.reviewRefund?.id && refund.amountMinor === fixture.amountMinor &&
+      refund.chargeCurrency === fixture.chargeCurrency && refund.chargeAmountMinor === fixture.chargeAmountMinor;
+    const receiptLinked = refund?.receiptLinked === true && refund.receiptId !== null;
+    const pdfIntegrity = refund?.pdfIntegrity ?? null;
+    return { check, status: settlementVerified && matchesFixture && receiptLinked && pdfIntegrity === 'verified' ? 'pass' : 'review',
+      evidence: { matchesFixture, settlementVerified, providerStatus: row.providerStatus, receiptLinked, pdfIntegrity } };
+  }
+
   const readiness = await read('health/ready', ready, false);
   if ('failure' in readiness) return { passed: false, checks: [unavailable('api_readiness', readiness)] };
   const { stripeOrder, payHereOrder, connectedAccountId, payHereRefund, stripeBankPayout } = config;
@@ -338,6 +385,7 @@ export async function runPaymentSmoke(config: ReturnType<typeof paymentSmokeConf
     ] : []),
     ...(payHereRefund ? [checkPayHereRefund(payHereRefund.executionId, payHereRefund.amountMinor)] : []),
     ...config.settledRefunds.map(checkSettledRefund),
+    ...(config.stripeReviewRefund ? [checkStripeReviewRefund(config.stripeReviewRefund)] : []),
     ...(stripeBankPayout ? [checkBankPayout(stripeBankPayout.payoutOrderId, stripeBankPayout.bankPayoutId)] : []),
   ])];
   return { passed: checks.every(check => check.status === 'pass'), checks };

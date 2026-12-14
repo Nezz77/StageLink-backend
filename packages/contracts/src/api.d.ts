@@ -3557,6 +3557,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/payment-orders/{id}/reconciliation/stripe-review-refund/receipt-audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PaymentReconciliationController_auditReviewedRefundReceipt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/earnings": {
         parameters: {
             query?: never;
@@ -21772,6 +21788,46 @@ export interface operations {
                         reason: string;
                         /** Format: date-time */
                         observedAt: string;
+                    };
+                };
+            };
+        };
+    };
+    PaymentReconciliationController_auditReviewedRefundReceipt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        orderId: string;
+                        /** @enum {string} */
+                        environment: "sandbox";
+                        refund: {
+                            /** Format: uuid */
+                            id: string;
+                            amountMinor: number;
+                            /** @enum {string} */
+                            currency: "LKR";
+                            chargeCurrency: string;
+                            chargeAmountMinor: number;
+                            /** Format: uuid */
+                            receiptId: string | null;
+                            receiptLinked: boolean;
+                            /** @enum {string} */
+                            pdfIntegrity: "verified" | "not_ready" | "unavailable" | "legacy_unverified" | "mismatch";
+                        } | null;
                     };
                 };
             };

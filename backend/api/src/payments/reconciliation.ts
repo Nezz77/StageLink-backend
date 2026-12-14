@@ -19,6 +19,7 @@ import { readConfirmedStripeRefund, stripeRefundId } from '../../../shared/payme
 import { readStripeCapturedCharge } from '../../../shared/payments/stripe-transfers.js';
 import { captureGateways, capturePostingSelect, lockPaymentOrder, matchesCapturePosting, recordCapture, stripeReviewedRefundSource, updatePaymentStatus } from './capture.js';
 import { parse, schema, uuid } from './orders.js';
+import { matchesRefundReceiptDetails } from './refund-receipt.js';
 import { requireRecentIndependentAdmin, settledStripeRefundTotals } from './refund-reservations.js';
 
 const gateway = z.enum(['stripe', 'payhere']);
@@ -51,6 +52,12 @@ const reviewedRefund = z.object({
   amountMinor: z.number().int().positive(), currency: z.literal('LKR'),
   chargeCurrency: z.string().regex(/^[A-Z]{3}$/), chargeAmountMinor: z.number().int().positive(),
   reason, observedAt: z.iso.datetime(),
+});
+const reviewedRefundReceiptAudit = z.object({
+  orderId: uuid, environment: z.literal('sandbox'),
+  refund: reviewedRefund.pick({ id: true, amountMinor: true, currency: true, chargeCurrency: true, chargeAmountMinor: true }).extend({
+    receiptId: uuid.nullable(), receiptLinked: z.boolean(), pdfIntegrity: bookingPdfIntegrityStatus,
+  }).nullable(),
 });
 const unavailableReviewedRefund = () => new PublicError(409, 'REVIEWED_CAPTURE_REFUND_NOT_ELIGIBLE',
   'A confirmed full Stripe test refund of the payment held for review is required.');
@@ -411,6 +418,43 @@ export function makePaymentReconciliationController(auth: AuthService, store: Me
       await checkout(db, orderId);
       const row = await db.stripeReviewedCaptureRefund.findUnique({ where: { orderId } });
       return { refund: row && presentReviewedRefund(row) };
+    }
+
+    @Get(':id/reconciliation/stripe-review-refund/receipt-audit')
+    @Header('Cache-Control', 'private, no-store')
+    @ApiParam({ name: 'id', format: 'uuid' })
+    @ApiOkResponse({ schema: schema(reviewedRefundReceiptAudit) })
+    async auditReviewedRefundReceipt(@Req() req: Request, @Param('id') rawId: string) {
+      const actor = await assertAdmin(req);
+      const orderId = parse(uuid, rawId);
+      await auth.limits.check('capture-receipt-audit-admin', actor.user.id, 30, 60);
+      const audit = await db.$transaction(async tx => {
+        const order = await checkout(tx, orderId);
+        const row = await tx.stripeReviewedCaptureRefund.findUnique({
+          where: { orderId }, include: { journal: { select: capturePostingSelect } },
+        });
+        if (!row) return null;
+        const receipt = await tx.bookingDocument.findUnique({
+          where: { bookingId_kind_sourceId: { bookingId: order.bookingId, kind: 'receipt', sourceId: row.journalId } },
+        });
+        const snapshot = documentSnapshot.safeParse(receipt?.snapshot).data;
+        const stripeAmount = row.chargeCurrency === 'LKR' ? undefined : { currency: row.chargeCurrency, amountMinor: row.chargeAmountMinor };
+        const receiptLinked = Boolean(matchesReviewedRefundPosting(order, row) && snapshot?.kind === 'receipt' &&
+          snapshot.version === 2 && snapshot.gateway === 'Stripe' && snapshot.orderId === orderId &&
+          snapshot.purpose === order.purpose && snapshot.amountMinor === row.amountMinor && snapshot.refundContext === 'capture_review' &&
+          snapshot.refundExecutionId === row.id && snapshot.journalId === row.journalId && snapshot.refundMethod === undefined &&
+          snapshot.issuedAt === row.journal.postedAt?.toISOString() &&
+          await matchesRefundReceiptDetails(tx, order, row.captureId, 'stripe', snapshot, stripeAmount, 'review'));
+        return { row, receipt, receiptLinked };
+      }, { isolationLevel: 'RepeatableRead' });
+      if (!audit) return { orderId, environment: 'sandbox' as const, refund: null };
+      const { row, receipt, receiptLinked } = audit;
+      const pdfIntegrity = receipt && receiptLinked ? await bookingPdfIntegrity(store, receipt) : 'not_ready';
+      return { orderId, environment: 'sandbox' as const, refund: {
+        id: row.id, currency: 'LKR' as const, amountMinor: row.amountMinor,
+        chargeCurrency: row.chargeCurrency, chargeAmountMinor: row.chargeAmountMinor,
+        receiptId: receipt?.id ?? null, receiptLinked, pdfIntegrity,
+      } };
     }
 
     @Post(':id/reconciliation/stripe-review-refund')

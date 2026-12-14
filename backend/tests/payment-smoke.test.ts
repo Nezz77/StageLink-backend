@@ -87,6 +87,51 @@ test('payment smoke flags mismatched orders, missing country evidence and invali
   assert.doesNotMatch(JSON.stringify(report), /withheld/);
 });
 
+test('review refund smoke requires the same verified settlement and exact local and Stripe amounts on the private PDF', async () => {
+  const orderId = 'afe46f81-ebe3-491d-a594-18a6e05451b2';
+  const refundId = 'a49471fc-0d82-40ab-b894-e4ef25e3c16d';
+  const fixtureEnv = {
+    ...env, STAGELINK_SMOKE_GATEWAY: 'stripe', STAGELINK_SMOKE_STRIPE_ACCOUNT_ID: undefined,
+    STAGELINK_SMOKE_RECOVERY_ORDER_ID: undefined,
+    STAGELINK_SMOKE_STRIPE_REVIEW_REFUND_ORDER_ID: orderId,
+    STAGELINK_SMOKE_STRIPE_REVIEW_REFUND_AMOUNT_MINOR: '600000',
+    STAGELINK_SMOKE_STRIPE_REVIEW_REFUND_CHARGE_CURRENCY: 'SGD',
+    STAGELINK_SMOKE_STRIPE_REVIEW_REFUND_CHARGE_AMOUNT_MINOR: '2334',
+  };
+  assert.throws(() => paymentSmokeConfig({ ...fixtureEnv, STAGELINK_SMOKE_STRIPE_REVIEW_REFUND_CHARGE_AMOUNT_MINOR: undefined }, token),
+    /supply the review refund/);
+  assert.throws(() => paymentSmokeConfig({ ...fixtureEnv, STAGELINK_SMOKE_STRIPE_REVIEW_REFUND_ORDER_ID: stripeOrder }, token),
+    /distinct sandbox orders/);
+  const scope = paymentSmokeConfig(fixtureEnv, token);
+  const refundReceipt = {
+    id: refundId, currency: 'LKR', amountMinor: 600000, chargeCurrency: 'SGD', chargeAmountMinor: 2334,
+    receiptId: 'e7ea924f-32b9-4dca-aa67-24cbd6315133', receiptLinked: true, pdfIntegrity: 'verified',
+  };
+  for (const [verified, patch, expected] of [
+    [true, {}, true], [false, {}, false], [true, { id: stripeOrder }, false],
+    [true, { amountMinor: 600001 }, false], [true, { chargeAmountMinor: 2335 }, false],
+    [true, { chargeCurrency: 'USD' }, false], [true, { receiptLinked: false }, false],
+    [true, { pdfIntegrity: 'legacy_unverified' }, false],
+  ] as const) {
+    const report = await runPaymentSmoke(scope, async (input, init) => {
+      const { pathname } = new URL(String(input));
+      assert.equal(init?.method, 'GET');
+      if (pathname.endsWith('/health/ready')) return Response.json(readiness);
+      assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer ' + token);
+      if (pathname.includes(stripeOrder)) return Response.json(order(stripeOrder, 'stripe'));
+      assert.ok(pathname.includes(orderId));
+      if (pathname.endsWith('/receipt-audit')) return Response.json({
+        orderId, environment: 'sandbox', refund: { ...refundReceipt, ...patch },
+      });
+      return Response.json({ ...recoveredOrder(orderId, 'stripe'), providerStatus: 'refunded', assessment: 'consistent',
+        reviewRefund: { id: refundId, settlementVerified: verified },
+      });
+    });
+    assert.equal(report.passed, expected, JSON.stringify(report));
+    assert.doesNotMatch(JSON.stringify(report), /a49471fc|afe46f81|600000|2334|signature/);
+  }
+});
+
 test('required capture receipts must match the selected order and verified evidence and have readable PDF integrity', async () => {
   const scope = paymentSmokeConfig({
     ...env, STAGELINK_SMOKE_GATEWAY: 'stripe', STAGELINK_SMOKE_STRIPE_ACCOUNT_ID: undefined,
