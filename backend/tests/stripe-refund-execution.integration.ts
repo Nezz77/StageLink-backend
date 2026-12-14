@@ -329,14 +329,19 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       checkoutSessions.set(auditSessionId, auditSession);
     }
     const auditedReceipt = await refundReceipt(settled.id);
-    const receiptSnapshot = auditedReceipt.snapshot as { amountMinor: number };
+    const receiptSnapshot = auditedReceipt.snapshot as { amountMinor: number; stripeAmount: object };
+    const { stripeAmount: _stripeAmount, ...withoutProviderAmount } = receiptSnapshot;
     try {
-      await deps.db.bookingDocument.update({
-        where: { id: auditedReceipt.id }, data: { snapshot: { ...receiptSnapshot, amountMinor: receiptSnapshot.amountMinor + 1 } },
-      });
-      assert.deepEqual(await (await audited('stripe', settled.id)).json(), {
-        ...stripeEvidence, providerStatus: 'not_checked', passed: false, checks: { ...verifiedChecks, receiptLinked: false },
-      });
+      for (const snapshot of [
+        { ...receiptSnapshot, amountMinor: receiptSnapshot.amountMinor + 1 },
+        withoutProviderAmount,
+        { ...receiptSnapshot, issuer: originalPayHereIssuer },
+      ]) {
+        await deps.db.bookingDocument.update({ where: { id: auditedReceipt.id }, data: { snapshot } });
+        assert.deepEqual(await (await audited('stripe', settled.id)).json(), {
+          ...stripeEvidence, providerStatus: 'not_checked', passed: false, checks: { ...verifiedChecks, receiptLinked: false },
+        });
+      }
     } finally {
       await deps.db.bookingDocument.update({ where: { id: auditedReceipt.id }, data: { snapshot: receiptSnapshot } });
     }
@@ -1225,15 +1230,20 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.equal((await (await executePayHereClaim(partial.id)).json()).code, 'PAYHERE_PARTIAL_REFUND_UNAVAILABLE');
     const manualReceipt = await refundReceipt(evidence.id);
     assert.equal(manualReceipt.sourceId, settledManual.settlementId);
-    const originalManualSnapshot = manualReceipt.snapshot as { amountMinor: number };
+    const originalManualSnapshot = manualReceipt.snapshot as { amountMinor: number; issuer: typeof originalPayHereIssuer };
+    const { issuer: _issuer, ...withoutIssuer } = originalManualSnapshot;
     try {
-      await deps.db.bookingDocument.update({
-        where: { id: manualReceipt.id }, data: { snapshot: { ...originalManualSnapshot, amountMinor: damageRefundMinor + 1 } },
-      });
-      const wrongReceipt = await (await auditManual(depositOrderId, evidence.id)).json();
-      assert.equal(wrongReceipt.passed, false);
-      assert.equal(wrongReceipt.checks.settlementPosted, true);
-      assert.equal(wrongReceipt.checks.receiptLinked, false);
+      for (const snapshot of [
+        { ...originalManualSnapshot, amountMinor: damageRefundMinor + 1 },
+        withoutIssuer,
+        { ...originalManualSnapshot, stripeAmount: { currency: 'USD', amountMinor: 1000 } },
+      ]) {
+        await deps.db.bookingDocument.update({ where: { id: manualReceipt.id }, data: { snapshot } });
+        const wrongReceipt = await (await auditManual(depositOrderId, evidence.id)).json();
+        assert.equal(wrongReceipt.passed, false);
+        assert.equal(wrongReceipt.checks.settlementPosted, true);
+        assert.equal(wrongReceipt.checks.receiptLinked, false);
+      }
     } finally {
       await deps.db.bookingDocument.update({ where: { id: manualReceipt.id }, data: { snapshot: originalManualSnapshot } });
     }

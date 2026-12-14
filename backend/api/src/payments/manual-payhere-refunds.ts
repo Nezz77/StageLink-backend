@@ -12,6 +12,7 @@ import { lockBooking, maxMinor, paymentBlocked } from '../bookings/lifecycle.js'
 import { ProfileService } from '../profiles/service.js';
 import { lockPaymentOrder } from './capture.js';
 import { parse, schema, uuid } from './orders.js';
+import { matchesRefundReceiptDetails } from './refund-receipt.js';
 import {
   findReservedFunds, lockPayHereRefundPayment, payHereRefundCapture, refundPosting, refundReservationAccount,
   refundTarget, requireRecentIndependentAdmin, settleRefund, type RefundKey,
@@ -195,11 +196,12 @@ export function makeManualPayHereRefundController(auth: AuthService) {
           journal.entries.some(entry => entry.amountMinor === amount && entry.account.scope === scope &&
             entry.account.kind === 'clearing' && entry.account.currency === 'LKR' && entry.account.purpose === journal.purpose));
         const snapshot = receipt && documentSnapshot.safeParse(receipt.snapshot).data;
-        const receiptLinked = Boolean(snapshot?.kind === 'receipt' && snapshot.version === 2 && snapshot.gateway === 'PayHere' &&
+        const receiptLinked = Boolean(capture && snapshot?.kind === 'receipt' && snapshot.version === 2 && snapshot.gateway === 'PayHere' &&
           snapshot.orderId === orderId && snapshot.refundExecutionId === evidenceId && snapshot.journalId === row.settlementId &&
-          snapshot.amountMinor === row.amountMinor && snapshot.purpose === capture?.order.purpose &&
+          snapshot.amountMinor === row.amountMinor && snapshot.purpose === capture.order.purpose &&
           snapshot.refundContext === (row.damageClaimId ? 'deposit_claim' : 'arbitration') &&
-          snapshot.refundMethod === 'manual_bank' && snapshot.issuedAt === journal?.postedAt?.toISOString());
+          snapshot.refundMethod === 'manual_bank' && snapshot.issuedAt === journal?.postedAt?.toISOString() &&
+          await matchesRefundReceiptDetails(tx, capture.order, capture.order.payhereAttempt?.events[0]?.journalId, 'payhere', snapshot, undefined));
         const checks = { approvedAllocation, independentReview, originalReservation: reserveAccount !== null, settlementPosted, receiptLinked };
         return {
           evidenceId, orderId, bookingId: booking.id, claimId: row.damageClaimId, arbitrationId: row.arbitrationId,
