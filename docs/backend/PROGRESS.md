@@ -2,6 +2,12 @@
 
 Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 13 December gateway refund capture and receipt audit
+
+The administrator audit now requires a posted capture for the original booking and a customer receipt snapshot that matches the same order, refund execution, refund amount and settlement journal. A Stripe audit checks that the original Checkout Session resolves to the saved PaymentIntent. It also compares the charge's total refunded amount with StageLink's posted refunds and checks the individual refund. The payment and payout verification commands require the new receipt check. The audit only retrieves records. [Audit requirements](README.md#sandbox-payment-reconciliation).
+
+The isolated build passed all 133 unit and 58 integration tests. The regression verified a matching rental refund and rejected a mismatched PaymentIntent, an extra provider refund and a receipt with the wrong amount. The active Mac database passed the restore drill. The Mac API and worker passed all eleven release checks on build `066e7c0e662b34663fb1f99d92219e07896d49ba991f6906a5bda80071a535d9` and schema `20261213160000_refund_receipt_issuer`. An anonymous request to the deployed audit returned HTTP 401 with `private, no-store`. This rollout used no provider transactions. Vercel redirected the unsigned readiness request to sign-in. Verification in a signed-in browser and the real provider release checks remain open.
+
 ## 13 December Stripe refund submission balance check
 
 Stripe test refunds for cancellations, rental claims and arbitration now compare the captured charge's refunded amount with StageLink's posted refunds in the charge currency before submitting. New submissions require an undisputed charge, sufficient remaining balance and no other open refund on the same order. An existing refund can still be retrieved and reconciled. A retry that would send a new request checks the charge balance again. [Stripe Charge object](https://docs.stripe.com/api/charges/object).

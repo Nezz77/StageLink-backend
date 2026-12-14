@@ -194,7 +194,7 @@ test('a Stripe rental refund requires a current audit matching the approved depo
       assert.equal(pathname, `/api/v1/admin/refund-executions/stripe/${executionId}/audit`);
       return Promise.resolve(Response.json({ executionId, gateway: 'stripe', currency: 'LKR', environment: 'sandbox',
         amountMinor: 50, source: 'provider', providerStatus: 'confirmed', passed: true, ...change,
-        checks: { approvedRefund: true, originalReservation: true, settlementPosted: true } }));
+        checks: { approvedRefund: true, originalReservation: true, settlementPosted: true, receiptLinked: true } }));
     });
     assert.equal(report.passed, passed);
     assert.deepEqual(report.checks.find(check => check.check === 'gateway_refunds_match_allocation'),

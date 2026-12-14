@@ -62329,12 +62329,16 @@
                         },
                         "settlementPosted": {
                           "type": "boolean"
+                        },
+                        "receiptLinked": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
                         "approvedRefund",
                         "originalReservation",
-                        "settlementPosted"
+                        "settlementPosted",
+                        "receiptLinked"
                       ],
                       "additionalProperties": false
                     }
