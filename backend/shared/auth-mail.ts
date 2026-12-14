@@ -16,9 +16,16 @@ export function smtpSecurity(config: Config) {
 export function createMailer(config: Config) {
   const security = smtpSecurity(config);
   const requiresTls = security !== 'development';
+  const dkim = config.SMTP_DKIM_SELECTOR && config.SMTP_DKIM_PRIVATE_KEY_BASE64 ? {
+    domainName: config.SMTP_FROM.slice(config.SMTP_FROM.lastIndexOf('@') + 1).toLowerCase(),
+    keySelector: config.SMTP_DKIM_SELECTOR,
+    privateKey: Buffer.from(config.SMTP_DKIM_PRIVATE_KEY_BASE64, 'base64'),
+    headerFieldNames: 'From:Sender:Reply-To:To:Cc:Subject:MIME-Version:Content-Type:Content-Transfer-Encoding:List-Unsubscribe:List-Unsubscribe-Post',
+  } : undefined;
   return nodemailer.createTransport({ host: config.SMTP_HOST, port: config.SMTP_PORT,
     secure: security === 'implicit_tls', requireTLS: security === 'starttls_required',
     ...(config.SMTP_USER ? { auth: { user: config.SMTP_USER, pass: config.SMTP_PASSWORD } } : {}),
+    dkim,
     connectionTimeout: requiresTls ? 8000 : 3000, greetingTimeout: requiresTls ? 5000 : 3000, socketTimeout: 5000,
   });
 }
