@@ -22,6 +22,7 @@ const sources = [
   ...filesUnder('api', ['.ts']),
   ...filesUnder('worker', ['.ts']),
   ...filesUnder('shared', ['.ts']),
+  ...filesUnder('scripts', ['.ts', '.mjs', '.sh']),
   ...filesUnder('prisma', ['.prisma', '.sql', '.toml']),
 ].sort();
 const fingerprint = createHash('sha256');

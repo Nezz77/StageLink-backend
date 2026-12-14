@@ -1,6 +1,12 @@
 # StageLink backend checkpoint
 
-Updated 14 December 2026 against the Stripe release-verification branch, the pull requests below and the latest confirmed Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+Updated 14 December 2026 against the signed-email release-verification branch, the pull requests below and the latest confirmed Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+
+## 14 December signed reminder and campaign release evidence
+
+The communications checker can require both original signed emails for the same controlled recipient. It verifies each message's signed address headers, Message-ID and body, plus the campaign's unsubscribe headers, then checks both accepted delivery records for the same member. The test required authenticated STARTTLS on an isolated Mailpit inbox, rejected invalid relay credentials, matched the two real worker messages to their records, and rejected missing signatures, a different recipient, changed reminder content and a substituted campaign message. The build fingerprint now includes the operator scripts. An isolated source check reproduced the fingerprint and confirmed that changing the communications checker changes it.
+
+Both migrations, 139 unit tests, 59 PostgreSQL integration tests and the contract comparison passed. The active database passed a restore drill, and all 11 Mac release checks passed. Signed-in Vercel matched Mac fingerprint `594a6f8952cf0873b7bc0bcf59a0da6a7acaed8c576d452e11559bd0c28157bf` and schema `20261214033000_booking_document_integrity`. The Mac preview still uses its local inbox and has SMS sending disabled. P17 remains open pending a controlled external inbox and handset verification. [Email release evidence settings](README.md#communication-readiness) · [Protected readiness](https://stagelink-git-frontend-nezz77.vercel.app/api/v1/health/ready).
 
 ## 14 December Stripe connected account release evidence
 

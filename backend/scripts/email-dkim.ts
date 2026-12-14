@@ -1,21 +1,22 @@
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import { z } from 'zod';
 
-export const maxCampaignEmailBytes = 1024 * 1024;
+export const maxSignedEmailBytes = 1024 * 1024;
 const dnsLabels = z.string().max(253).refine(value => value.split('.').every(label =>
   /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label))).transform(value => value.toLowerCase());
-export const campaignDkimIdentity = z.object({
+export const emailDkimIdentity = z.object({
   domain: dnsLabels, selector: dnsLabels, recipient: z.email().max(254),
 }).strict();
 
-const required = ['from', 'to', 'message-id', 'list-unsubscribe', 'list-unsubscribe-post'];
+const messageHeaders = ['from', 'to', 'message-id'];
+const campaignHeaders = [...messageHeaders, 'list-unsubscribe', 'list-unsubscribe-post'];
 const fieldName = /^[a-z0-9-]+$/i;
 const signatureTags = new Set(['v', 'a', 'c', 'd', 'q', 's', 'bh', 'h', 'b']);
 const base64 = /^[a-z0-9+/]+={0,2}$/i;
 const relaxedValue = (value: string) => value.replace(/[ \t]+/g, ' ').replace(/^ | $/g, '');
 
 function readMessage(bytes: Buffer) {
-  if (bytes.length === 0 || bytes.length > maxCampaignEmailBytes) return null;
+  if (bytes.length === 0 || bytes.length > maxSignedEmailBytes) return null;
   const raw = bytes.toString('latin1');
   if (/\r(?!\n)|\x00/.test(raw)) return null;
   const lines = raw.replace(/\r\n/g, '\n');
@@ -37,7 +38,7 @@ function readMessage(bytes: Buffer) {
   return { fields, bodyHash };
 }
 
-function readSignature(value: string) {
+function readSignature(value: string, required: string[]) {
   // Accept the RSA-SHA256 relaxed/relaxed profile emitted by the StageLink worker.
   const tags = new Map<string, string>();
   for (const part of value.split(';')) {
@@ -55,9 +56,12 @@ function readSignature(value: string) {
   return { tags, names, signature: Buffer.from(signature, 'base64') };
 }
 
-export function verifyCampaignDkim(
-  bytes: Buffer, publicKeyPem: string, identity: z.output<typeof campaignDkimIdentity>,
+type SigningIdentity = z.output<typeof emailDkimIdentity>;
+
+function verifyEmailDkim(
+  bytes: Buffer, publicKeyPem: string, identity: SigningIdentity, purpose: 'reminder' | 'campaign',
 ): string | null {
+  const required = purpose === 'campaign' ? campaignHeaders : messageHeaders;
   const message = readMessage(bytes);
   if (!message || required.some(name => message.fields.get(name)?.length !== 1)) return null;
   const { fields, bodyHash } = message;
@@ -66,16 +70,16 @@ export function verifyCampaignDkim(
   const id = fields.get('message-id')![0]!;
   const fromAddress = z.email().safeParse(from);
   if (!fromAddress.success || from.slice(from.lastIndexOf('@') + 1).toLowerCase() !== identity.domain ||
-      to !== identity.recipient || !/^<[a-z0-9-]+@[a-z0-9.-]+>$/i.test(id) ||
-      fields.get('list-unsubscribe-post')![0] !== 'List-Unsubscribe=One-Click' ||
-      !/^<https:\/\/[^<>\s]+>$/.test(fields.get('list-unsubscribe')![0]!)) return null;
+      to !== identity.recipient || !/^<[a-z0-9-]+@[a-z0-9.-]+>$/i.test(id)) return null;
+  if (purpose === 'campaign' && (fields.get('list-unsubscribe-post')![0] !== 'List-Unsubscribe=One-Click' ||
+      !/^<https:\/\/[^<>\s]+>$/.test(fields.get('list-unsubscribe')![0]!))) return null;
 
   try {
     if (!publicKeyPem.trimStart().startsWith('-----BEGIN PUBLIC KEY-----')) return null;
     const key = createPublicKey(publicKeyPem);
     if (key.asymmetricKeyType !== 'rsa' || (key.asymmetricKeyDetails?.modulusLength ?? 0) < 1024) return null;
     for (const raw of fields.get('dkim-signature') ?? []) {
-      const parsed = readSignature(raw);
+      const parsed = readSignature(raw, required);
       if (!parsed || parsed.tags.get('d')?.toLowerCase() !== identity.domain ||
           parsed.tags.get('s')?.toLowerCase() !== identity.selector || parsed.tags.get('bh') !== bodyHash) continue;
       if (parsed.names.some(name => fields.get(name)?.length !== 1)) continue;
@@ -85,4 +89,12 @@ export function verifyCampaignDkim(
     }
   } catch { return null; }
   return null;
+}
+
+export function verifyReminderDkim(bytes: Buffer, publicKeyPem: string, identity: SigningIdentity) {
+  return verifyEmailDkim(bytes, publicKeyPem, identity, 'reminder');
+}
+
+export function verifyCampaignDkim(bytes: Buffer, publicKeyPem: string, identity: SigningIdentity) {
+  return verifyEmailDkim(bytes, publicKeyPem, identity, 'campaign');
 }
