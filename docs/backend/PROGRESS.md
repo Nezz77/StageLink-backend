@@ -1,6 +1,12 @@
 # StageLink backend checkpoint
 
-Updated 14 December 2026 against the Stripe bank settlement audit branch, the pull requests below and the latest confirmed Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+Updated 14 December 2026 against the combined backend preview release. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+
+## 14 December combined preview release for main
+
+The release branch preserves the 24 verified commits from the current Mac build above main commit `1141091895364599df642aca20849a8fb1ad4844`. It includes PR #219 and all four follow-ups through the settlement audit. Both GitHub jobs passed for the deployed code commit `95639abd66ec27e6bb7d1d725fdf3e12ea3dde74`. The release branch adds the current documentation and leaves the runtime code identical to that commit. Direct Mac HTTPS and signed-in Vercel both returned fingerprint `b58f55ef4c22691ae75f39cb0bdef30a803b611c072f5b94c969894820d334db`, schema `20261214033000_booking_document_integrity`, and healthy PostgreSQL and Redis. [Verified code run](https://github.com/Nezz77/StageLink-backend/actions/runs/49225271942) · [Protected readiness](https://stagelink-git-frontend-nezz77.vercel.app/api/v1/health/ready).
+
+The current Mac inventory confirmed Stripe test checkout, a local email inbox and a configured Text.lk demo sender. PayHere checkout and retrieval, Stripe test refunds and transfers, SMS delivery and production issuance are disabled or unconfigured. The read-only database snapshot contained no completed payment, payout, issued document or delivered SMS records for the current preview. Previous fixture evidence was collected separately. [Open release checks and required evidence](StageLink-Completion-Backlog.md#evidence-required-for-open-backend-checks).
 
 ## 14 December Stripe bank settlement journal audit
 

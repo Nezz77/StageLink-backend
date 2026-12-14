@@ -2326,11 +2326,13 @@
   "latest_verified_build": {
     "verified_on": "2026-12-14",
     "repository": "https://github.com/Nezz77/StageLink-backend",
-    "branch": "backend/verify-refund-reservation-funding",
-    "commit": "2d33842af09d5bcb7609b263225ee6c56ff3b2af",
+    "branch": "backend/audit-stripe-bank-settlement",
+    "commit": "95639abd66ec27e6bb7d1d725fdf3e12ea3dde74",
     "local_matches_remote": true,
     "ci_conclusion": "success",
-    "ci_url": "https://github.com/Nezz77/StageLink-backend/actions/runs/49217365937",
+    "ci_url": "https://github.com/Nezz77/StageLink-backend/actions/runs/49225271942",
+    "mac_preview_fingerprint": "b58f55ef4c22691ae75f39cb0bdef30a803b611c072f5b94c969894820d334db",
+    "mac_preview_schema_version": "20261214033000_booking_document_integrity",
     "verified_checks": [
       "Node type checking and unit tests",
       "Node integration tests",
