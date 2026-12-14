@@ -2,6 +2,23 @@
 
 Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 13 December current provider gate inventory
+
+The public Mac relay, API and worker matched fingerprint `0077950c751dab695488c3f2901c5ea11356289f16dbb410e81650d2feb06616` and schema `20261213120000_stripe_receipt_currency`. A read-only inventory compared the two services' configuration and counted evidence in the active preview database without reading individual records. The active database contained no posted checkout captures, capture recoveries, settled refunds, Stripe bank settlement journals, ready booking documents or confirmed SMS delivery records. The earlier rehearsals ran on separate fixtures.
+
+| Checklist | Current evidence | Required next evidence |
+| --- | --- | --- |
+| P11 checkout and recovery | Stripe test checkout is configured. PayHere checkout and retrieval are unconfigured. Stripe's Singapore test account lists LKR for charges, reports charges disabled, and has no positive LKR card balance or connected account. | Configure the PayHere sandbox checkout and retrieval for one merchant and verify a signed capture and recovery. Confirm a supported Stripe Connect route with a connected account. |
+| P12 refunds and transfers | Stripe test refund and transfer execution and PayHere sandbox refund execution are disabled in the running preview. | Verify refund settlement in each test provider and a test transfer and settlement over the supported LKR route. |
+| P12 manual bank payout | Manual sandbox payout reconciliation is disabled in this preview. Production bank execution is unavailable. | Confirm an authorized bank payout route and reconcile independently reviewed execution to its original reservation. |
+| P13 production documents | Registered issuer configuration is absent. Production document issuance is unavailable. | Use the authorized issuer and confirm private delivery of a production document linked to a verified live financial record. |
+| P14 rental deductions | The simulated and independently reviewed refund checks passed in isolated rehearsals. This preview has no reviewed PayHere refund settlement. | Match a hosted claim's customer refund and provider deduction against provider and bank evidence, the posted journals and private documents. |
+| P16 arbitration | Private evidence access and synthetic awards passed in earlier rehearsals. External settlement evidence remains outstanding. | Match a hosted award's refund, provider payout and fee records to the settled amounts and the ledger. |
+| P17 hosted delivery | The worker uses Mailpit without SMTP authentication. Text.lk is configured with the demo sender. Verification, reminder and campaign SMS are disabled. | Verify controlled external inbox and handset delivery and match the receipts to the member and administrator records. |
+| P18 release sign-off | The sandbox ledger and analytics matched in the isolated HTTPS rehearsal. Live financial totals and live money movement are disabled. | Reconcile live settlements, finish the screen-reader walkthrough and record final release sign-off. |
+
+The Stripe check used read-only account, balance, country and connected-account requests. It created no transactions. [Stripe account list](https://docs.stripe.com/api/accounts/list) · [Stripe balance](https://docs.stripe.com/api/balance/balance_object).
+
 ## 13 December gateway refund verification for payouts
 
 The payout statement checker now binds each gateway refund execution to the same claim or arbitration item, payment order and approved amount. It requires the current provider and posted journal audit before passing. The simulated PayHere arbitration passed with a confirmed refund and failed when that payment returned to processing. The Stripe rental test passed with a matching audit and rejected an unconfirmed refund or a different amount. The verification reads provider records through the existing API and makes no refund submissions. Hosted provider settlement remains open.
