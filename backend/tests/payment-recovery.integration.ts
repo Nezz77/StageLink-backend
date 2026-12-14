@@ -261,6 +261,12 @@ test(`sandbox recovery rejects ${blockedCause} and remains idempotent once evide
       assert.deepEqual(document.snapshot.stripeAmount,
         document.snapshot.gateway === 'Stripe' ? { currency: 'USD', amountMinor: 421 } : undefined);
       assert.equal((await fetch(base + 'documents/' + document.id, artist)).status, 404);
+      const review = await (await fetch(base + 'admin/payment-orders/' + document.snapshot.orderId + '/capture-receipt-audit', admin)).json();
+      assert.equal(review.receiptId, document.id);
+      assert.equal(review.captureEvidence, 'audited_recovery');
+      assert.deepEqual(review.checks, {
+        captureVerified: true, receiptMatchesCapture: true, issuerRecorded: true, pdfIntegrity: 'not_ready',
+      });
     }
 
     const dayMs = 86_400_000;

@@ -19,6 +19,7 @@ const settings = z.object({
   STAGELINK_SMOKE_STRIPE_RECOVERY_ORDER_ID: z.uuid().optional(),
   STAGELINK_SMOKE_PAYHERE_RECOVERY_ORDER_ID: z.uuid().optional(),
   STAGELINK_SMOKE_REQUIRE_GATEWAY_RECOVERIES: z.enum(['true', 'false']).default('false'),
+  STAGELINK_SMOKE_REQUIRE_CAPTURE_RECEIPTS: z.enum(['true', 'false']).default('false'),
   STAGELINK_SMOKE_PAYHERE_REFUND_EXECUTION_ID: z.uuid().optional(),
   STAGELINK_SMOKE_PAYHERE_REFUND_AMOUNT_MINOR: positiveMinor.optional(),
   STAGELINK_SMOKE_STRIPE_SETTLED_REFUND_ID: z.uuid().optional(),
@@ -44,6 +45,14 @@ const recoveries = z.object({ items: z.array(z.object({
   orderId: z.uuid(), gateway: paymentGateway, outcome: z.enum(['captured', 'expired']),
   journalId: z.uuid().nullable(), observedAt: z.iso.datetime(),
 })).max(20) });
+const receiptAudit = z.object({
+  orderId: z.uuid(), receiptId: z.uuid().nullable(), gateway: paymentGateway.nullable(), environment: z.literal('sandbox'),
+  captureEvidence: z.enum(['signed_callback', 'audited_recovery', 'unverified']).nullable(), passed: z.boolean(),
+  checks: z.object({
+    captureVerified: z.boolean(), receiptMatchesCapture: z.boolean(), issuerRecorded: z.boolean(),
+    pdfIntegrity: z.enum(['verified', 'not_ready', 'unavailable', 'legacy_unverified', 'mismatch']),
+  }),
+});
 const payHereRefundAudit = z.object({ recovery: z.object({
   executionId: z.uuid(), amountMinor: z.number().int().positive(), journalId: z.uuid(), observedAt: z.iso.datetime(),
 }).nullable() });
@@ -84,6 +93,7 @@ export function paymentSmokeConfig(env: NodeJS.ProcessEnv, token: string) {
     STAGELINK_SMOKE_STRIPE_RECOVERY_ORDER_ID: stripeRecoveryOrder,
     STAGELINK_SMOKE_PAYHERE_RECOVERY_ORDER_ID: payHereRecoveryOrder,
     STAGELINK_SMOKE_REQUIRE_GATEWAY_RECOVERIES: requireGatewayRecoveries,
+    STAGELINK_SMOKE_REQUIRE_CAPTURE_RECEIPTS: requireCaptureReceipts,
     STAGELINK_SMOKE_PAYHERE_REFUND_EXECUTION_ID: refundExecutionId, STAGELINK_SMOKE_PAYHERE_REFUND_AMOUNT_MINOR: refundAmount,
     STAGELINK_SMOKE_STRIPE_PAYOUT_ORDER_ID: payoutOrderId, STAGELINK_SMOKE_STRIPE_BANK_PAYOUT_ID: bankPayoutId,
   } = result.data;
@@ -134,6 +144,7 @@ export function paymentSmokeConfig(env: NodeJS.ProcessEnv, token: string) {
     origin: new URL(origin).origin, token: access.data, gateway, connectedAccountId,
     settledRefunds,
     stripeOrder, payHereOrder, recoveryOrder, gatewayRecoveries,
+    requireCaptureReceipts: requireCaptureReceipts === 'true',
     payHereRefund: gateway !== 'stripe' && refundExecutionId && refundAmount
       ? { executionId: refundExecutionId.toLowerCase(), amountMinor: refundAmount } : undefined,
     stripeBankPayout: gateway !== 'payhere' && payoutOrderId && bankPayoutId
@@ -174,6 +185,21 @@ export async function runPaymentSmoke(config: ReturnType<typeof paymentSmokeConf
       matchesFixture, localStatus: row.localStatus, localCaptureRecorded: row.localCaptureRecorded,
       captureEvidence: row.captureEvidence,
       providerStatus: row.providerStatus, assessment: row.assessment,
+    } };
+  }
+
+  async function checkCaptureReceipt(orderId: string, evidence: 'signed_callback' | 'audited_recovery', provider?: Gateway): Promise<Check> {
+    const check = (provider ? provider + '_' : '') + (evidence === 'signed_callback' ? 'capture_receipt' : 'recovery_receipt');
+    const result = await read(`admin/payment-orders/${orderId}/capture-receipt-audit`, receiptAudit);
+    if ('failure' in result) return unavailable(check, result);
+    const row = result.value;
+    const matchesFixture = row.orderId === orderId && row.gateway !== null && (!provider || row.gateway === provider) &&
+      row.captureEvidence === evidence;
+    const { captureVerified, receiptMatchesCapture, issuerRecorded, pdfIntegrity } = row.checks;
+    const passed = matchesFixture && row.receiptId !== null && row.passed && captureVerified &&
+      receiptMatchesCapture && issuerRecorded && pdfIntegrity === 'verified';
+    return { check, status: passed ? 'pass' : 'review', evidence: {
+      matchesFixture, captureVerified, receiptMatchesCapture, issuerRecorded, pdfIntegrity,
     } };
   }
 
@@ -301,6 +327,12 @@ export async function runPaymentSmoke(config: ReturnType<typeof paymentSmokeConf
     ...(connectedAccountId ? [checkStripe(connectedAccountId)] : []),
     ...(config.recoveryOrder ? [checkRecovery(config.recoveryOrder)] : []),
     ...config.gatewayRecoveries.map(fixture => checkRecovery(fixture.orderId, fixture.provider)),
+    ...(config.requireCaptureReceipts ? [
+      ...(stripeOrder ? [checkCaptureReceipt(stripeOrder, 'signed_callback', 'stripe')] : []),
+      ...(payHereOrder ? [checkCaptureReceipt(payHereOrder, 'signed_callback', 'payhere')] : []),
+      ...(config.recoveryOrder ? [checkCaptureReceipt(config.recoveryOrder, 'audited_recovery', config.gateway === 'both' ? undefined : config.gateway)] : []),
+      ...config.gatewayRecoveries.map(fixture => checkCaptureReceipt(fixture.orderId, 'audited_recovery', fixture.provider)),
+    ] : []),
     ...(payHereRefund ? [checkPayHereRefund(payHereRefund.executionId, payHereRefund.amountMinor)] : []),
     ...config.settledRefunds.map(checkSettledRefund),
     ...(stripeBankPayout ? [checkBankPayout(stripeBankPayout.payoutOrderId, stripeBankPayout.bankPayoutId)] : []),

@@ -3,14 +3,14 @@ import { ApiBearerAuth, ApiOkResponse, ApiParam, ApiProduces, ApiQuery, ApiTags 
 import type { Request } from 'express';
 import { z } from 'zod';
 import type { BookingDocument, Prisma } from '../../../generated/prisma/client.js';
-import { bookingDocumentBytesMatch, documentKey, documentNumber, documentSnapshot, maxBookingDocumentBytes } from '../../../shared/booking-documents.js';
+import { bookingDocumentBytesMatch, bookingPdfIntegrity, documentKey, documentNumber, documentSnapshot, maxBookingDocumentBytes } from '../../../shared/booking-documents.js';
 import { log } from '../../../shared/log.js';
 import type { MediaStore } from '../../../shared/media-store.js';
 import { PublicError } from '../auth/errors.js';
 import type { AuthService, Identity } from '../auth/service.js';
 import { parse, schema, uuid } from '../payments/orders.js';
 import { ProfileService } from '../profiles/service.js';
-import { invoiceAudit, invoicePdfIntegrity, readInvoiceAudit } from './invoice-audit.js';
+import { invoiceAudit, readInvoiceAudit } from './invoice-audit.js';
 import { member } from './requests.js';
 
 const view = z.object({
@@ -99,7 +99,7 @@ export function makeDocumentsController(auth: AuthService, store: MediaStore) {
       const id = parse(uuid, rawId);
       await auth.limits.check('invoice-audit-admin', actor.user.id, 30, 60);
       const { row, agreementId, checks } = await db.$transaction(tx => readInvoiceAudit(tx, id), { isolationLevel: 'RepeatableRead' });
-      const pdfIntegrity = await invoicePdfIntegrity(store, row);
+      const pdfIntegrity = await bookingPdfIntegrity(store, row);
       return {
         documentId: row.id, bookingId: row.bookingId, agreementId, environment: 'sandbox' as const,
         passed: Object.values(checks).every(Boolean) && pdfIntegrity === 'verified', checks: { ...checks, pdfIntegrity },

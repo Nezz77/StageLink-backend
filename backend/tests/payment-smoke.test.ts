@@ -87,6 +87,41 @@ test('payment smoke flags mismatched orders, missing country evidence and invali
   assert.doesNotMatch(JSON.stringify(report), /withheld/);
 });
 
+test('required capture receipts must match the selected order and verified evidence and have readable PDF integrity', async () => {
+  const scope = paymentSmokeConfig({
+    ...env, STAGELINK_SMOKE_GATEWAY: 'stripe', STAGELINK_SMOKE_STRIPE_ACCOUNT_ID: undefined,
+    STAGELINK_SMOKE_REQUIRE_CAPTURE_RECEIPTS: 'true',
+  }, token);
+  const checks = { captureVerified: true, receiptMatchesCapture: true, issuerRecorded: true, pdfIntegrity: 'verified' };
+  for (const [override, passed] of [
+    [{}, true], [{ receiptId: null }, false], [{ captureEvidence: 'unverified' }, false],
+    [{ gateway: 'payhere' }, false], [{ orderId: payHereOrder }, false],
+    [{ checks: { ...checks, pdfIntegrity: 'legacy_unverified' } }, false],
+  ] as const) {
+    const report = await runPaymentSmoke(scope, async (input, init) => {
+      const { pathname } = new URL(String(input));
+      assert.equal(init?.method, 'GET');
+      if (pathname.endsWith('/health/ready')) return Response.json(readiness);
+      assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer ' + token);
+      const recovery = pathname.includes(scope.recoveryOrder!);
+      if (pathname.endsWith('/capture-receipt-audit')) {
+        return Response.json({
+          orderId: recovery ? scope.recoveryOrder : stripeOrder, receiptId: 'afbb9c33-7854-436f-95a7-b4fde10ee6f4',
+          gateway: 'stripe', environment: 'sandbox', captureEvidence: recovery ? 'audited_recovery' : 'signed_callback',
+          passed: true, checks, ...(recovery ? {} : override),
+        });
+      }
+      if (pathname.endsWith('/recoveries')) return Response.json({ items: [{
+        orderId: scope.recoveryOrder, gateway: 'stripe', outcome: 'captured', observedAt: checkedAt, journalId: stripeOrder,
+      }] });
+      return Response.json(recovery ? recoveredOrder(scope.recoveryOrder!, 'stripe') : order(stripeOrder, 'stripe'));
+    });
+    assert.equal(report.passed, passed, JSON.stringify(report));
+    assert.equal(report.checks.find(check => check.check === 'stripe_recovery_receipt')?.status, 'pass');
+    assert.doesNotMatch(JSON.stringify(report), /afbb9c33|signature|c51e2bc2/);
+  }
+});
+
 test('Connect preflight requires available LKR card funds, even when the aggregate LKR balance is positive', async () => {
   const scope = paymentSmokeConfig({ ...env, STAGELINK_SMOKE_GATEWAY: 'stripe', STAGELINK_SMOKE_RECOVERY_ORDER_ID: undefined }, token);
   for (const cardFunds of [undefined, null, '0', '-25', '150'] as const) {

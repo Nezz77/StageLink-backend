@@ -1,15 +1,19 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiParam, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import type { PaymentRecoveryAction, Prisma } from '../../../generated/prisma/client.js';
 import type { AuthService } from '../auth/service.js';
 import { PublicError } from '../auth/errors.js';
 import { lockBooking } from '../bookings/lifecycle.js';
 import { ProfileService } from '../profiles/service.js';
+import { bookingPdfIntegrity, bookingPdfIntegrityStatus, documentSnapshot } from '../../../shared/booking-documents.js';
+import type { MediaStore } from '../../../shared/media-store.js';
 import { assessPayment, makePayHereSandboxClient, observeStripe, providerStatus } from '../../../shared/payments/reconciliation.js';
+import { stripeCurrencyOption } from '../../../shared/payments/stripe-currencies.js';
 import { readStripeCapturedCharge } from '../../../shared/payments/stripe-transfers.js';
-import { capturePostingSelect, lockPaymentOrder, matchesCapturePosting, recordCapture, updatePaymentStatus } from './capture.js';
+import { captureGateways, capturePostingSelect, lockPaymentOrder, matchesCapturePosting, recordCapture, updatePaymentStatus } from './capture.js';
 import { parse, schema, uuid } from './orders.js';
 import { settledStripeRefundTotals } from './refund-reservations.js';
 
@@ -23,6 +27,14 @@ const result = z.object({
   captureEvidence: captureEvidence.nullable(), recoveryCaptureVerified: z.boolean(),
   providerStatus, assessment: z.enum(['consistent', 'needs_review', 'inconclusive']), checkedAt: z.iso.datetime(),
 });
+const captureReceiptAudit = z.object({
+  orderId: uuid, receiptId: uuid.nullable(), gateway: gateway.nullable(), environment: z.literal('sandbox'),
+  captureEvidence: captureEvidence.nullable(), passed: z.boolean(),
+  checks: z.object({
+    captureVerified: z.boolean(), receiptMatchesCapture: z.boolean(), issuerRecorded: z.boolean(),
+    pdfIntegrity: bookingPdfIntegrityStatus,
+  }),
+});
 const recoveryCommand = z.object({ requestKey: uuid, expectedOutcome: outcome, reason }).strict();
 const recoveryResult = z.object({
   id: uuid, orderId: uuid, actorId: uuid, gateway, reason, previousStatus: status, outcome,
@@ -31,13 +43,13 @@ const recoveryResult = z.object({
 
 const journal = { select: {
   ...capturePostingSelect,
-  stripeCaptureEvent: { select: { attemptId: true, eventType: true } },
-  paymentRecovery: { select: { orderId: true, attemptId: true, gateway: true, outcome: true, providerReference: true } },
+  stripeCaptureEvent: { select: { attemptId: true, eventType: true, createdAt: true } },
+  paymentRecovery: { select: { orderId: true, attemptId: true, gateway: true, outcome: true, providerReference: true, observedAt: true } },
 } } as const;
 const relations = {
   stripeAttempt: { select: { id: true, sessionId: true, expiresAt: true, chargeCurrency: true, chargeAmountMinor: true, journalId: true, journal } },
   payhereAttempt: { select: {
-    id: true, events: { where: { statusCode: '2' }, select: { journalId: true, reportedPaymentId: true, source: true, journal } },
+    id: true, events: { where: { statusCode: '2' }, select: { journalId: true, reportedPaymentId: true, source: true, receivedAt: true, journal } },
   } },
 } satisfies Prisma.PaymentOrderInclude;
 type Order = Prisma.PaymentOrderGetPayload<{ include: typeof relations }>;
@@ -105,7 +117,7 @@ function unmatchedStripeRefund(refundedMinor: number, capturedMinor: number) {
   return { status: refundedMinor === capturedMinor ? 'refunded' as const : 'mismatch' as const };
 }
 
-export function makePaymentReconciliationController(auth: AuthService) {
+export function makePaymentReconciliationController(auth: AuthService, store: MediaStore) {
   const db = auth.deps.db;
   const profiles = new ProfileService(auth);
   const config = auth.config;
@@ -205,6 +217,52 @@ export function makePaymentReconciliationController(auth: AuthService) {
       await checkout(db, orderId);
       const actions = await db.paymentRecoveryAction.findMany({ where: { orderId }, orderBy: { createdAt: 'desc' }, take: 20 });
       return { items: actions.map(present) };
+    }
+
+    @Get(':id/capture-receipt-audit')
+    @Header('Cache-Control', 'private, no-store')
+    @ApiParam({ name: 'id', format: 'uuid' })
+    @ApiOkResponse({ schema: schema(captureReceiptAudit) })
+    async auditReceipt(@Req() req: Request, @Param('id') rawId: string) {
+      const actor = await assertAdmin(req);
+      const orderId = parse(uuid, rawId);
+      await auth.limits.check('capture-receipt-audit-admin', actor.user.id, 30, 60);
+      const audit = await db.$transaction(async tx => {
+        const order = await checkout(tx, orderId);
+        const gateway = gatewayFor(order);
+        const evidence = recordedCaptureEvidence(order);
+        const stripe = order.stripeAttempt;
+        const payHereEvent = order.payhereAttempt?.events[0];
+        const posting = stripe?.journal ?? payHereEvent?.journal;
+        const journalId = stripe?.journalId ?? payHereEvent?.journalId;
+        const callbackAt = stripe ? posting?.stripeCaptureEvent?.createdAt : payHereEvent?.receivedAt;
+        const capturedAt = evidence === 'audited_recovery' ? posting?.paymentRecovery?.observedAt
+          : evidence === 'signed_callback' ? callbackAt : undefined;
+        const receipt = journalId ? await tx.bookingDocument.findUnique({
+          where: { bookingId_kind_sourceId: { bookingId: order.bookingId, kind: 'receipt', sourceId: journalId } },
+        }) : null;
+        const snapshot = documentSnapshot.safeParse(receipt?.snapshot).data;
+        const captureVerified = Boolean(capturedAt);
+        const booked = gateway && matchesCapturePosting(order, gateway, stripe?.sessionId ?? order.payhereAttempt?.id ?? null, posting);
+        const foreignCharge = stripe && stripe.chargeCurrency !== 'LKR' ? stripeCurrencyOption.safeParse({
+          currency: stripe.chargeCurrency, amountMinor: stripe.chargeAmountMinor,
+        }) : null;
+        const receiptMatchesCapture = Boolean(gateway && capturedAt && snapshot?.kind === 'receipt' && snapshot.version === 1 &&
+          snapshot.gateway === captureGateways[gateway].label && snapshot.orderId === order.id && snapshot.purpose === order.purpose &&
+          snapshot.amountMinor === order.amountMinor && snapshot.issuedAt === capturedAt.toISOString() &&
+          snapshot.disposition === (booked ? 'captured' : 'review') &&
+          foreignCharge?.success !== false && isDeepStrictEqual(snapshot.stripeAmount, foreignCharge?.data));
+        return { receipt, gateway, evidence, checks: {
+          captureVerified, receiptMatchesCapture,
+          issuerRecorded: Boolean(snapshot?.kind === 'receipt' && snapshot.version === 1 && snapshot.issuer),
+        } };
+      }, { isolationLevel: 'RepeatableRead' });
+      const pdfIntegrity = audit.receipt ? await bookingPdfIntegrity(store, audit.receipt) : 'not_ready';
+      return {
+        orderId, receiptId: audit.receipt?.id ?? null, gateway: audit.gateway, environment: 'sandbox' as const,
+        captureEvidence: audit.evidence, passed: Object.values(audit.checks).every(Boolean) && pdfIntegrity === 'verified',
+        checks: { ...audit.checks, pdfIntegrity },
+      };
     }
 
     @Post(':id/reconciliation/recover')

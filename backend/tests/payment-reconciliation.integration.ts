@@ -3,7 +3,9 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { SignJWT } from 'jose';
 import { createApp } from '../api/src/app.js';
+import { documentKey, processBookingDocuments } from '../shared/booking-documents.js';
 import { readConfig } from '../shared/config.js';
+import { MediaStore } from '../shared/media-store.js';
 import { resources } from '../shared/resources.js';
 
 if (process.env.NODE_ENV !== 'test' || !new URL(process.env.DATABASE_URL ?? 'postgresql://localhost/').pathname.endsWith('_test')) {
@@ -13,6 +15,7 @@ if (process.env.NODE_ENV !== 'test' || !new URL(process.env.DATABASE_URL ?? 'pos
 for (const currency of ['LKR', 'SGD'] as const) test(`administrator reconciliation matches signed ${currency} captures and LKR accounting`, async t => {
   const config = readConfig({
     ...process.env, STRIPE_TEST_SECRET_KEY: 'sk_test_reconciliation', STRIPE_TEST_WEBHOOK_SECRET: 'whsec_reconciliation',
+    BOOKING_DOCUMENT_ISSUER: JSON.stringify({ legalName: 'StageLink Test Issuer', registeredAddress: 'Example Road, Colombo' }),
     AUTH_RATE_PREFIX: 'payment-reconciliation-test-' + randomUUID(),
   });
   const originalFetch = globalThis.fetch;
@@ -22,6 +25,7 @@ for (const currency of ['LKR', 'SGD'] as const) test(`administrator reconciliati
   let chargeDisputed = false;
   let refundedMinor = 0;
   const deps = resources(config);
+  const store = new MediaStore(config);
   const users: string[] = [];
   let bookingId: string | undefined;
   let orderId: string | undefined;
@@ -188,8 +192,36 @@ for (const currency of ['LKR', 'SGD'] as const) test(`administrator reconciliati
     assert.deepEqual(document.snapshot.stripeAmount, currency === 'LKR' ? undefined : { currency, amountMinor: expectedAmount });
     assert.doesNotMatch(JSON.stringify(paid), new RegExp([paidEvent, storedEvent.captureJournalId, 'private@example.test'].join('|')));
 
+    const auditPath = base + order.id + '/capture-receipt-audit';
+    const readsBeforeReceiptAudit = gatewayReads;
+    assert.equal((await fetch(auditPath)).status, 401);
+    assert.equal((await fetch(auditPath, customer)).status, 403);
+    assert.equal((await (await fetch(auditPath, admin)).json()).checks.pdfIntegrity, 'not_ready');
+    for (const _ of [0, 1, 2]) await processBookingDocuments(deps.db, store);
+    const auditResponse = await fetch(auditPath, admin);
+    assert.equal(auditResponse.headers.get('Cache-Control'), 'private, no-store');
+    assert.deepEqual(await auditResponse.json(), {
+      orderId: order.id, receiptId: receipt.id, gateway: 'stripe', environment: 'sandbox', captureEvidence: 'signed_callback',
+      passed: true, checks: { captureVerified: true, receiptMatchesCapture: true, issuerRecorded: true, pdfIntegrity: 'verified' },
+    });
+    await deps.db.bookingDocument.update({ where: { id: receipt.id }, data: {
+      snapshot: { ...document.snapshot, stripeAmount: { currency: 'SGD', amountMinor: expectedAmount + 1 } },
+    } });
+    try {
+      const mismatch = await (await fetch(auditPath, admin)).json();
+      assert.equal(mismatch.passed, false);
+      assert.equal(mismatch.checks.receiptMatchesCapture, false);
+      assert.equal(mismatch.checks.pdfIntegrity, 'verified');
+    } finally {
+      await deps.db.bookingDocument.update({ where: { id: receipt.id }, data: { snapshot: document.snapshot } });
+    }
+    assert.equal(gatewayReads, readsBeforeReceiptAudit);
+
     // Existing captures can lack an event-to-journal link and still retain their accounting history.
     await deps.db.stripeEvent.update({ where: { id: paidEvent }, data: { captureJournalId: null } });
+    const legacyReceipt = await (await fetch(auditPath, admin)).json();
+    assert.equal(legacyReceipt.passed, false);
+    assert.equal(legacyReceipt.checks.captureVerified, false);
     chargeDisputed = currency === 'LKR';
     refundedMinor = currency === 'SGD' ? 120 : 0;
     const historical = await (await fetch(endpoint, admin)).json();
@@ -206,11 +238,14 @@ for (const currency of ['LKR', 'SGD'] as const) test(`administrator reconciliati
         await deps.db.paymentOrder.delete({ where: { id: orderId } });
       }
       if (bookingId) {
+        const rendered = await deps.db.bookingDocument.findMany({ where: { bookingId, renderId: { not: null } } });
+        await Promise.all(rendered.map(row => store.remove(documentKey(row.id, row.renderId!))));
         await deps.db.bookingDocument.deleteMany({ where: { bookingId } });
         await deps.db.booking.delete({ where: { id: bookingId } });
       }
       await deps.db.authUser.deleteMany({ where: { id: { in: users } } });
     } finally {
+      store.close();
       await app.close();
     }
   }
