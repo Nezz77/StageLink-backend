@@ -207,7 +207,7 @@ First run the [administrator communication check](README.md#communication-readin
 
 ## Configure Text.lk on the preview
 
-Keep `SMS_VERIFICATION_ENABLED`, `BOOKING_SMS_REMINDERS` and `PROMOTIONAL_SMS_DELIVERY` off for a preview that only checks Text.lk credentials. When any of these flags is on in production, configure an approved sender. Production startup rejects the `TextLKDemo` sender with delivery enabled. The demo is available for development testing. [Text.lk demo and sender rules](https://text.lk/faq/)
+Keep `SMS_VERIFICATION_ENABLED`, `BOOKING_SMS_REMINDERS` and `PROMOTIONAL_SMS_DELIVERY` off for a preview that only checks Text.lk credentials. When any of these flags is on in production, configure an approved sender. Production startup rejects the `TextLKDemo` sender with delivery enabled. Text.lk describes the demo as a testing environment. Live handset delivery requires a paid account and an approved sender. The free Mac preview keeps all three sending flags off. [Text.lk demo and sender rules](https://text.lk/faq/).
 
 ## Verify the Mac-hosted preview
 
