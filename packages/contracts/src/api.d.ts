@@ -1157,6 +1157,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/sms-campaign-deliveries/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["SmsContactsController_campaignDelivery"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/sms-contact/verification": {
         parameters: {
             query?: never;
@@ -3855,6 +3871,22 @@ export interface paths {
         get: operations["ManualPayHereRefundController_read"];
         put?: never;
         post: operations["ManualPayHereRefundController_record"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/payment-orders/{orderId}/manual-payhere-refunds/{evidenceId}/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ManualPayHereRefundController_audit"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -8610,6 +8642,36 @@ export interface operations {
                             /** Format: date-time */
                             checkedAt: string | null;
                         }[];
+                    };
+                };
+            };
+        };
+    };
+    SmsContactsController_campaignDelivery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        campaignId: string;
+                        /** Format: date-time */
+                        scheduledFor: string;
+                        /** @enum {string} */
+                        status: "queued" | "sending" | "accepted" | "delivered" | "failed" | "unknown" | "skipped";
+                        /** Format: date-time */
+                        checkedAt: string | null;
                     };
                 };
             };
@@ -21289,6 +21351,7 @@ export interface operations {
                         localCaptureRecorded: boolean;
                         /** @enum {string|null} */
                         captureEvidence: "signed_callback" | "audited_recovery" | "unverified" | null;
+                        recoveryCaptureVerified: boolean;
                         /** @enum {string} */
                         providerStatus: "not_started" | "unavailable" | "not_found" | "pending" | "expired" | "captured" | "refund_pending" | "refunded" | "chargeback" | "mismatch" | "multiple_payments";
                         /** @enum {string} */
@@ -23013,6 +23076,52 @@ export interface operations {
                         reviewReason: string | null;
                         /** Format: uuid */
                         settlementId: string | null;
+                    };
+                };
+            };
+        };
+    };
+    ManualPayHereRefundController_audit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+                evidenceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        evidenceId: string;
+                        /** Format: uuid */
+                        orderId: string;
+                        /** Format: uuid */
+                        bookingId: string;
+                        /** Format: uuid */
+                        claimId: string | null;
+                        /** Format: uuid */
+                        arbitrationId: string | null;
+                        amountMinor: number;
+                        /** @enum {string} */
+                        currency: "LKR";
+                        /** @enum {string} */
+                        mode: "sandbox";
+                        passed: boolean;
+                        checks: {
+                            approvedAllocation: boolean;
+                            independentReview: boolean;
+                            originalReservation: boolean;
+                            settlementPosted: boolean;
+                            receiptLinked: boolean;
+                        };
                     };
                 };
             };

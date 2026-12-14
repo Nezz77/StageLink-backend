@@ -146,11 +146,11 @@ export function requireRecentIndependentAdmin(actor: Identity, booking: { custom
   }
 }
 
-const refundPosting = {
+export const refundPosting = {
   stripe: { source: 'stripe.test.refund.settle', scope: 'gateway:stripe:test' },
   payhere: { source: 'payhere.sandbox.refund.settle', scope: 'gateway:payhere:sandbox' },
   'payhere-manual': { source: 'payhere.sandbox.manual.refund.settle', scope: 'sandbox:payhere:manual-refunds' },
-};
+} as const;
 
 export async function settleRefund(
   tx: Prisma.TransactionClient, booking: { id: string; customerId: string; providerId: string }, reserved: Reserved, gateway: keyof typeof refundPosting,

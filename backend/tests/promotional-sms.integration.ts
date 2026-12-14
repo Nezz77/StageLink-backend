@@ -86,7 +86,13 @@ test('promotional SMS freezes a reviewed audience and honors consent, cancellati
         assert.equal((await call(admin, c.path + '/schedule', { scheduledFor: new Date(Date.now() + 60000).toISOString(), audienceFingerprint: preview.data.audienceFingerprint })).status, 409);
         await call(admin, c.path + '/cancel', { reason: 'Cancel the stale audience fixture.' });
         const first = await schedule(admin);
+        const memberDeliveryPath = 'me/sms-campaign-deliveries/' + first.id;
         assert.equal(await deps.db.smsCampaignRecipient.count({ where: { campaignId: first.id } }), 1);
+        assert.equal((await fetch(root + memberDeliveryPath)).status, 401);
+        for (const excluded of [admin, bookingOnly, unverified, outsider]) {
+            assert.equal((await call(excluded, memberDeliveryPath)).status, 404);
+        }
+        assert.equal((await call(member, memberDeliveryPath)).data.status, 'queued');
         await processPromotionalSms(deps.db, { ...config, PROMOTIONAL_SMS_DELIVERY: 'false' }, transport);
         assert.equal(sends, 0);
         const verification = await deps.db.smsVerification.create({ data: {
@@ -114,6 +120,13 @@ test('promotional SMS freezes a reviewed audience and honors consent, cancellati
         const detail = await call(admin, first.path);
         assert.equal(detail.data.deliveryCounts.delivered, 1);
         assert.ok(!JSON.stringify(detail.data).includes(number));
+        const receipt = await fetch(root + memberDeliveryPath, { headers: member.headers });
+        assert.equal(receipt.status, 200);
+        assert.equal(receipt.headers.get('cache-control'), 'private, no-store');
+        assert.deepEqual(await receipt.json(), {
+            campaignId: first.id, scheduledFor: detail.data.scheduledFor, status: 'delivered',
+            checkedAt: (await status(first.id, member.id)).checkedAt?.toISOString(),
+        });
 
         const now = new Date();
         const startsAt = new Date(now.getTime() + 7200000);
@@ -141,6 +154,7 @@ test('promotional SMS freezes a reviewed audience and honors consent, cancellati
                 'booking_reminder_delivered',
                 'campaign_audience_delivered',
                 'admin_reminder_matches_member',
+                'campaign_member_delivery_matches',
             ]);
             await deps.db.smsVerification.delete({ where: { id: verified.id } });
         }
@@ -154,6 +168,8 @@ test('promotional SMS freezes a reviewed audience and honors consent, cancellati
         assert.equal(optedOut.status, 200);
         await processPromotionalSms(deps.db, { ...config, PROMOTIONAL_SMS_DELIVERY: 'false' }, transport);
         assert.equal((await status(changed.id, member.id)).status, 'skipped');
+        assert.equal((await call(member, 'me/sms-campaign-deliveries/' + changed.id)).data.status, 'skipped');
+        assert.equal((await call(member, memberDeliveryPath)).data.status, 'delivered');
         assert.equal(sends, 1);
         await call(member, 'me/sms-contact/consent', { revision: optedOut.data.revision, bookingConsent: true, marketingConsent: true }, 'PUT');
         await processPromotionalSms(deps.db, config, transport);

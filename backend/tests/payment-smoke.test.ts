@@ -19,6 +19,10 @@ const order = (orderId: string, gateway: 'stripe' | 'payhere') => ({
   orderId, gateway, localStatus: 'paid', localCaptureRecorded: true, captureEvidence: 'signed_callback',
   providerStatus: 'captured', assessment: 'consistent', checkedAt,
 });
+const recoveredOrder = (orderId: string, gateway: 'stripe' | 'payhere') => ({
+  ...order(orderId, gateway), localStatus: 'review', captureEvidence: 'audited_recovery',
+  assessment: 'needs_review', recoveryCaptureVerified: true,
+});
 const capabilities = {
   status: 'checked', checkedAt,
   platform: { country: 'US', chargesEnabled: true, lkrChargeCurrencyListed: true, availableLkrMinor: '123456',
@@ -51,11 +55,14 @@ test('payment smoke confirms matching fixtures and returns only selected evidenc
       orderId: config.recoveryOrder, gateway: 'payhere', outcome: 'captured', observedAt: checkedAt,
       journalId: '18ff5d5f-33d8-42a1-8a10-ee254c8c0f01', reason: 'private operator reason',
     }] });
+    if (url.pathname.endsWith(config.recoveryOrder + '/reconciliation')) {
+      return Response.json(recoveredOrder(config.recoveryOrder!, 'payhere'));
+    }
     if (url.pathname.includes(stripeOrder)) return Response.json(order(stripeOrder, 'stripe'));
     assert.ok(url.pathname.includes(payHereOrder));
     return Response.json(order(payHereOrder, 'payhere'));
   });
-  assert.equal(paths.length, 5);
+  assert.equal(paths.length, 6);
   assert.equal(paths[0], '/api/v1/health/ready');
   assert.equal(report.passed, true);
   assert.deepEqual(report.checks.map(check => check.status), ['pass', 'pass', 'pass', 'pass', 'pass']);
@@ -196,6 +203,9 @@ function settlementFixture(
     if (pathname.endsWith('/recoveries')) return Response.json({ items: [{
       orderId: config.recoveryOrder, gateway: 'payhere', outcome: 'captured', observedAt: checkedAt, journalId,
     }] });
+    if (pathname.endsWith(config.recoveryOrder + '/reconciliation')) {
+      return Response.json(recoveredOrder(config.recoveryOrder!, 'payhere'));
+    }
     if (pathname === `/api/v1/admin/payhere-refund-executions/${refundAudit.executionId}/recovery`) {
       return Response.json({ recovery: refund });
     }
@@ -308,12 +318,52 @@ test('a PayHere-only check requires the recovery evidence to belong to PayHere',
         orderId: scope.recoveryOrder, gateway, outcome: 'captured', observedAt: checkedAt, journalId,
       }] });
       if (path.endsWith('/recovery')) return Response.json({ recovery: refundAudit });
+      if (path.endsWith(scope.recoveryOrder + '/reconciliation')) {
+        return Response.json(recoveredOrder(scope.recoveryOrder!, 'payhere'));
+      }
       if (path.endsWith(payHereOrder + '/reconciliation')) return Response.json(order(payHereOrder, 'payhere'));
       return new Response(null, { status: 404 });
     });
     assert.equal(report.passed, gateway === 'payhere');
-    assert.equal(requested.length, 4);
+    assert.equal(requested.length, gateway === 'payhere' ? 5 : 4);
     assert.ok(requested.every(path => !path.includes('/stripe-')));
     assert.deepEqual(report.checks.map(check => check.status), ['pass', 'pass', gateway === 'payhere' ? 'pass' : 'review', 'pass']);
+  }
+});
+
+test('recovery smoke rejects historical successes without current capture evidence on the same order and gateway', async () => {
+  const recoveryOrderId = env.STAGELINK_SMOKE_RECOVERY_ORDER_ID;
+  for (const [override, expected] of [
+    [{}, 'pass'],
+    [{ providerStatus: 'chargeback', recoveryCaptureVerified: false }, 'review'],
+    [{ providerStatus: 'unavailable', recoveryCaptureVerified: false }, 'review'],
+    [{ providerStatus: 'refunded', recoveryCaptureVerified: false }, 'review'],
+    [{ recoveryCaptureVerified: false }, 'review'],
+    [{ recoveryCaptureVerified: undefined }, 'unavailable'],
+    [{ captureEvidence: 'unverified' }, 'review'],
+    [{ localCaptureRecorded: false }, 'review'],
+    [{ gateway: 'stripe' }, 'review'],
+    [{ orderId: stripeOrder }, 'review'],
+  ] as const) {
+    const report = await runPaymentSmoke(config, async input => {
+      const { pathname } = new URL(String(input));
+      if (pathname.endsWith('/health/ready')) return Response.json(readiness);
+      if (pathname.endsWith('/stripe-capabilities')) return Response.json(capabilities);
+      if (pathname.endsWith('/recoveries')) return Response.json({ items: [{
+        orderId: recoveryOrderId, gateway: 'payhere', outcome: 'captured', observedAt: checkedAt, journalId,
+      }] });
+      if (pathname.endsWith(recoveryOrderId + '/reconciliation')) {
+        return Response.json({ ...recoveredOrder(recoveryOrderId, 'payhere'), ...override,
+          id: journalId, description: 'private provider response' });
+      }
+      if (pathname.endsWith(stripeOrder + '/reconciliation')) return Response.json(order(stripeOrder, 'stripe'));
+      assert.ok(pathname.endsWith(payHereOrder + '/reconciliation'));
+      return Response.json(order(payHereOrder, 'payhere'));
+    });
+    assert.equal(report.checks.at(-1)?.status, expected, JSON.stringify(override));
+    assert.equal(report.passed, expected === 'pass');
+    assert.ok(!JSON.stringify(report).includes(journalId));
+    assert.ok(!JSON.stringify(report).includes(recoveryOrderId));
+    assert.doesNotMatch(JSON.stringify(report), /private provider response/);
   }
 });

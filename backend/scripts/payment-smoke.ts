@@ -44,7 +44,7 @@ const recoveries = z.object({ items: z.array(z.object({
 const payHereRefundAudit = z.object({ recovery: z.object({
   executionId: z.uuid(), amountMinor: z.number().int().positive(), journalId: z.uuid(), observedAt: z.iso.datetime(),
 }).nullable() });
-const settledRefundAudit = z.object({
+export const settledRefundAudit = z.object({
   executionId: z.uuid(), gateway: paymentGateway, currency: z.literal('LKR'), environment: z.literal('sandbox'),
   amountMinor: z.number().int().positive(), source: z.enum(['provider', 'audited_recovery']).nullable(),
   providerStatus: z.enum(['confirmed', 'unconfirmed', 'unavailable', 'not_checked', 'changed']), passed: z.boolean(),
@@ -187,11 +187,22 @@ export async function runPaymentSmoke(config: ReturnType<typeof paymentSmokeConf
 
   async function checkRecovery(orderId: string): Promise<Check> {
     const check = 'checkout_capture_recovery_audit';
-    const result = await read(`admin/payment-orders/${orderId}/reconciliation/recoveries`, recoveries);
+    const path = `admin/payment-orders/${orderId}/reconciliation`;
+    const result = await read(path + '/recoveries', recoveries);
     if ('failure' in result) return unavailable(check, result);
-    const recorded = result.value.items.some(row => row.orderId === orderId && row.outcome === 'captured' && row.journalId !== null &&
+    const recorded = result.value.items.find(row => row.orderId === orderId && row.outcome === 'captured' && row.journalId !== null &&
       (config.gateway === 'both' || row.gateway === config.gateway));
-    return { check, status: recorded ? 'pass' : 'review', evidence: { recorded } };
+    if (!recorded) return { check, status: 'review', evidence: { recorded: false } };
+
+    const current = await read(path, reconciliation.extend({ recoveryCaptureVerified: z.boolean() }));
+    if ('failure' in current) return unavailable(check, current);
+    const row = current.value;
+    const matchesFixture = row.orderId === orderId && row.gateway === recorded.gateway;
+    const passed = matchesFixture && row.recoveryCaptureVerified && row.localStatus === 'review' && row.localCaptureRecorded &&
+      row.captureEvidence === 'audited_recovery' && row.providerStatus === 'captured';
+    return { check, status: passed ? 'pass' : 'review', evidence: {
+      recorded: true, matchesFixture, recoveryCaptureVerified: row.recoveryCaptureVerified, providerStatus: row.providerStatus,
+    } };
   }
 
   async function checkPayHereRefund(executionId: string, amountMinor: number): Promise<Check> {

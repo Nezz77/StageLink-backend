@@ -27,10 +27,14 @@ const reminderHistory = z.object({ items: z.array(reminder).max(20) });
 const campaign = z.object({
   id: uuid,
   state: z.enum(['draft', 'scheduled', 'cancelled']),
+  scheduledFor: z.iso.datetime().nullable(),
   recipientCount: count,
   deliveryCounts: z.object({
     queued: count, sending: count, accepted: count, delivered: count, failed: count, unknown: count, skipped: count,
   }),
+});
+const campaignDelivery = z.object({
+  campaignId: uuid, scheduledFor: z.iso.datetime(), status: z.string(), checkedAt: z.iso.datetime().nullable(),
 });
 type Config = z.output<typeof settings>;
 type Check = { check: string; passed: boolean; status?: number };
@@ -54,11 +58,12 @@ export async function runSmsDeliverySmoke(config: Config, send = fetch) {
     }
   }
 
-  const [verification, history, campaignDetail, adminReminder] = await Promise.all([
+  const [verification, history, campaignDetail, adminReminder, memberCampaign] = await Promise.all([
     read('me/sms-verifications', config.sessions.member, verificationHistory),
     read('me/booking-sms-reminders', config.sessions.member, reminderHistory),
     read('admin/sms-campaigns/' + config.campaignId, config.sessions.admin, campaign),
     read('admin/sms-reminders/' + config.reminderId, config.sessions.admin, reminder),
+    read('me/sms-campaign-deliveries/' + config.campaignId, config.sessions.member, campaignDelivery),
   ]);
   const memberReminder = history.data?.items.find(row => row.id === config.reminderId);
   const deliveredReminder = !!memberReminder && memberReminder.status === 'delivered' && memberReminder.checkedAt !== null;
@@ -68,15 +73,22 @@ export async function runSmsDeliverySmoke(config: Config, send = fetch) {
     adminRecord.offsetHours === memberReminder.offsetHours && adminRecord.checkedAt === memberReminder.checkedAt;
   const completedCampaign = campaignDetail.data;
   const deliveredCampaign = !!completedCampaign && completedCampaign.id === config.campaignId &&
-    completedCampaign.state === 'scheduled' && completedCampaign.recipientCount === config.expectedRecipients &&
+    completedCampaign.state === 'scheduled' && completedCampaign.scheduledFor !== null &&
+    completedCampaign.recipientCount === config.expectedRecipients &&
     Object.entries(completedCampaign.deliveryCounts).every(([state, total]) =>
       total === (state === 'delivered' ? completedCampaign.recipientCount : 0));
+  const memberDelivery = memberCampaign.data;
+  const campaignMatchesMember = !!memberDelivery && !!completedCampaign && completedCampaign.id === config.campaignId &&
+    memberDelivery.campaignId === config.campaignId && memberDelivery.status === 'delivered' &&
+    memberDelivery.scheduledFor === completedCampaign.scheduledFor && memberDelivery.checkedAt !== null &&
+    Date.parse(memberDelivery.checkedAt) >= Date.parse(memberDelivery.scheduledFor);
   const checks: Check[] = [
     { check: 'verification_delivered_and_confirmed', status: verification.status,
       passed: verification.data?.items.some(row => row.id === config.verificationId && row.status === 'delivered' && row.confirmedAt !== null) ?? false },
     { check: 'booking_reminder_delivered', status: history.status, passed: deliveredReminder },
     { check: 'campaign_audience_delivered', status: campaignDetail.status, passed: deliveredCampaign },
     { check: 'admin_reminder_matches_member', status: adminReminder.status, passed: matchingReminder },
+    { check: 'campaign_member_delivery_matches', status: memberCampaign.status, passed: campaignMatchesMember },
   ];
   return { passed: checks.every(row => row.passed), checks };
 }
