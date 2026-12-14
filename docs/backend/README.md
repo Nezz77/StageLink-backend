@@ -4,7 +4,7 @@ Submit backend changes on a separate branch and open a pull request into `main` 
 
 ## Verified build
 
-**119 of 127 backend build checklist items are complete (93.7%)** as of 14 December 2026. The current Mac build passed 136 unit tests, 59 integration tests and 11 release checks. The backend verifies payout funding accounts, new PDF bytes and signed campaign evidence. VoiceOver verified the spoken order of the 12 sandbox PDFs. The signed-in Vercel readiness response matched the Mac build. [Protected preview verification](PROGRESS.md#14-december-current-protected-vercel-verification). [Current build and payout checks](PROGRESS.md#14-december-payout-reservation-funding) · [Spoken PDF review](PROGRESS.md#14-december-current-release-pdf-reader-verification) · [Signed campaign evidence](PROGRESS.md#14-december-signed-campaign-receipt-verification) · [Completion checklist](StageLink-Completion-Backlog.md).
+**119 of 127 backend build checklist items are complete (93.7%)** as of 14 December 2026. The current Mac build passed 136 unit tests, 59 integration tests and 11 release checks. The backend verifies refund and payout funding accounts, new PDF bytes and signed campaign evidence. VoiceOver verified the spoken order of 12 sandbox PDFs. The signed-in Vercel readiness response matched the Mac build. [Current release verification](PROGRESS.md#14-december-refund-reservation-funding) · [Payout checks](PROGRESS.md#14-december-payout-reservation-funding) · [Spoken PDF review](PROGRESS.md#14-december-current-release-pdf-reader-verification) · [Signed campaign evidence](PROGRESS.md#14-december-signed-campaign-receipt-verification) · [Completion checklist](StageLink-Completion-Backlog.md).
 
 The 4 December local checks covered mail relay readiness, member email preferences, and administrator email and SMS campaigns. [Communication evidence](PROGRESS.md#4-december-communication-operations)
 
@@ -223,6 +223,8 @@ After the completion report, the customer can open a balance payment order for t
 ## Cancellations and refund review
 
 The customer can cancel an unpaid upcoming booking using `POST /api/v1/bookings/:id/cancellations` or request a refund review for captured funds using `POST /api/v1/bookings/:id/refund-requests`. Both take a reason and use PostgreSQL time to check that the booking has yet to start. Administrators review pending requests at `GET /api/v1/admin/refund-requests` and submit a decision and reason to `POST /api/v1/admin/refund-requests/:id/decisions`. The request and approval check each payment against its posted capture for the same gateway reference, amount, currency and booking account. Approval reserves sandbox funds by payment and remains pending gateway execution. A gateway-confirmed refund is required to close a paid booking through this flow.
+
+Before executing or auditing a refund, StageLink matches the reserved credit and verifies that the same booking funded it. For rental deposit claims and arbitration decisions, the debit must equal the full amount allocated by the decision. The server also checks that debit before using the reserve for a provider deduction or new arbitration fee settlement.
 
 ## Stripe test refund execution
 

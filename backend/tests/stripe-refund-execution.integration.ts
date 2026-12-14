@@ -230,17 +230,25 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
 
     async function reserve(
       purpose: 'advance' | 'deposit' | 'balance', gateway: 'stripe' | 'payhere' = 'stripe',
-      targetBooking = booking, targetRefund = refund, capturedPaymentId = paymentId,
+      targetBooking = booking, targetRefund = refund, capturedPaymentId = paymentId, wrongFundingBookingId?: string,
     ) {
       return deps.db.$transaction(async tx => {
         const order = await tx.paymentOrder.create({ data: { bookingId: targetBooking.id, purpose, amountMinor: 150001, status: 'paid' } });
         if (gateway === 'stripe') {
-          await stripeCapture(tx, order, purpose === 'advance' ? 'pi_service' : 'pi_deposit');
+          await stripeCapture(tx, order, wrongFundingBookingId ? 'pi_wrong_funding' : purpose === 'advance' ? 'pi_service' : 'pi_deposit');
         } else {
           await payHereCapture(tx, order, capturedPaymentId);
         }
         const fund = { currency: 'LKR', purpose: purpose === 'deposit' ? 'deposit' as const : 'service' as const };
-        const available = await openAccount(tx, { ...fund, scope: 'sandbox:booking:' + targetBooking.id, kind: 'available' });
+        const available = await openAccount(tx, {
+          ...fund, scope: 'sandbox:booking:' + (wrongFundingBookingId ?? targetBooking.id), kind: 'available',
+        });
+        if (wrongFundingBookingId) {
+          const clearing = await openAccount(tx, { ...fund, scope: 'test:refund-funding:' + order.id, kind: 'clearing' });
+          await postJournal(tx, { ...fund, source: 'test.refund.wrong-funding', reference: order.id }, [
+            { accountId: clearing.id, amountMinor: -150001n }, { accountId: available.id, amountMinor: 150001n },
+          ]);
+        }
         const reserved = await openAccount(tx, { ...fund, scope: 'sandbox:refund:' + targetRefund.id + ':' + order.id, kind: 'reserved' });
         const reservationId = await postJournal(tx, { ...fund, source: 'refund.sandbox.reserve', reference: targetRefund.id + ':' + order.id }, [
           { accountId: available.id, amountMinor: -150001n }, { accountId: reserved.id, amountMinor: 150001n },
@@ -1489,6 +1497,29 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     });
     assert.equal((await manualFeeView()).manualSandboxFeeState, 'review_required');
     assert.equal((await dashboard(arbitrationProvider)).settled.feeRevenueMinor, feeBaseline.feeRevenueMinor);
+
+    const wrongBooking = await deps.db.booking.create({ data: {
+      customerId: customer.id, providerId: artist.id, requestKey: randomUUID(), requestDigest: '0'.repeat(64),
+      targetKind: 'gig', targetId: randomUUID(), targetVersion: 1, startsAt, holdExpiresAt: startsAt,
+      endsAt: new Date(startsAt.getTime() + 3600_000), snapshot: {},
+    } });
+    bookingIds.push(wrongBooking.id);
+    const wrongRefund = await deps.db.refundRequest.create({ data: {
+      bookingId: wrongBooking.id, status: 'approved', createdAt: new Date(), decidedAt: new Date(), decidedBy: admin.id,
+      reason: 'Verify isolated refund funding', decisionReason: 'Review isolated refund evidence',
+    } });
+    const wrong = await reserve('advance', 'stripe', wrongBooking, wrongRefund, paymentId, randomUUID());
+    const submissionCount = submissions.length;
+    const readsBefore = feeProviderReads;
+    const rejectedFunding = await fetch(base + 'admin/refund-requests/' + wrongRefund.id + '/items/' + wrong.id + '/stripe-execution', {
+      method: 'POST', headers: admin.headers, body: '{}',
+    });
+    assert.equal(rejectedFunding.status, 409);
+    assert.equal((await rejectedFunding.json()).code, 'STRIPE_REFUND_NOT_ELIGIBLE');
+    assert.ok(feeProviderReads > readsBefore, 'the provider capture was checked before rejecting the reservation');
+    assert.equal(submissions.length, submissionCount);
+    assert.equal(await deps.db.stripeRefundExecution.count({ where: { orderId: wrong.id } }), 0);
+    assert.equal(await postedBalance(deps.db, wrong.accountId), 150001n);
   } finally {
     release();
     try {

@@ -193,6 +193,7 @@ async function deductionAmounts(tx: Prisma.TransactionClient, booking: Booking, 
   const destinationRevision = await assertPayoutProvider(tx, booking, revision);
   return {
     reservationId: deduction.reservationId,
+    fundingMinor: deduction.fundingMinor,
     amounts: { destinationRevision, grossMinor: deduction.amountMinor, netMinor: deduction.amountMinor, platformFeeMinor: 0 },
   };
 }
@@ -505,9 +506,10 @@ export function makePayoutsController(auth: AuthService) {
           }
           return { ...await currentPayout(tx, existing), damageClaimId };
         }
-        const { reservationId, amounts } = await deductionAmounts(tx, booking, damageClaimId, destinationRevision, allocationRail);
+        const { reservationId, amounts, fundingMinor } = await deductionAmounts(tx, booking, damageClaimId, destinationRevision, allocationRail);
         const reserved = await findReservedFunds(tx, reservationId, {
           purpose: 'deposit', source: 'deposit.sandbox.reserve', scope: 'sandbox:damage:' + damageClaimId + ':provider', reference: damageClaimId,
+          bookingId: booking.id, fundingMinor,
         }, amounts.grossMinor);
         if (!reserved) notEligible();
         const result = await reservePayout(tx, booking, actorId, amounts,
@@ -539,6 +541,7 @@ export function makePayoutsController(auth: AuthService) {
           const reserved = await findReservedFunds(tx, decision.reservationId, {
             purpose: 'service', source: 'arbitration.sandbox.reserve', reference: decision.disputeId,
             scope: 'sandbox:arbitration:' + decision.id + ':' + recipient,
+            bookingId: booking.id, fundingMinor: decision.heldMinor,
           }, amountMinor);
           if (!reserved) notEligible();
           funding.push({ accountId: reserved.accountId, amountMinor });

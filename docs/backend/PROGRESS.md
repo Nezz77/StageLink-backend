@@ -1,6 +1,12 @@
 # StageLink backend checkpoint
 
-Updated 14 December 2026 against the local payout branch, the pull requests below and the latest confirmed Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+Updated 14 December 2026 against the refund funding branch, the pull requests below and the latest confirmed Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+
+## 14 December refund reservation funding
+
+The refund reserve check now verifies that the posted debit came from the same booking. Rental claims and arbitration also check the full deposit or hold that funded each allocation. The shared check covers refund execution and audit, rental deductions, and new arbitration fee settlement. A PostgreSQL regression supplied a fully credited reserve funded by another booking. The API checked the Stripe capture, returned HTTP 409, left the reserve balance intact and created no refund execution. All 136 unit tests, 59 PostgreSQL integration tests, both migration runs and the generated contract comparison passed.
+
+The Mac preview passed its database restore drill and all eleven release checks. Signed-in Vercel matched the Mac fingerprint `cec8c547f5854f4188bc21245230e4e6da0f39317bb447b25b4a3ca42eca1650` and schema `20261214033000_booking_document_integrity`, with PostgreSQL and Redis healthy. The public HTTPS relay returned HTTP 401 with `Cache-Control: private, no-store` for an anonymous arbitration read. The previous image remains available for rollback. Hosted payment-provider settlement evidence remains open. [Protected readiness route](https://stagelink-git-frontend-nezz77.vercel.app/api/v1/health/ready).
 
 ## 14 December current protected Vercel verification
 

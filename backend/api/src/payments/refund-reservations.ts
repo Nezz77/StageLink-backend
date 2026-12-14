@@ -68,6 +68,7 @@ export async function refundTarget(tx: Prisma.TransactionClient, key: RefundKey)
       reserve: {
         purpose: 'service' as const, source: 'arbitration.sandbox.reserve',
         scope: 'sandbox:arbitration:' + decision.id + ':customer', reference: dispute.id,
+        bookingId: dispute.bookingId, fundingMinor: decision.heldMinor,
       },
     };
   }
@@ -89,7 +90,10 @@ export async function refundTarget(tx: Prisma.TransactionClient, key: RefundKey)
       approved: Boolean(claim.resolvedAt && claim.booking.targetKind === 'rental' && order?.purpose === 'deposit' &&
         order.bookingId === claim.bookingId && order.currency === 'LKR' && order.amountMinor === claim.depositMinor &&
         amountMinor > 0 && claim.deductionMinor !== null && amountMinor + claim.deductionMinor === claim.depositMinor),
-      reserve: { purpose: 'deposit' as const, source: 'deposit.sandbox.reserve', scope: 'sandbox:damage:' + claim.id + ':customer', reference: claim.id },
+      reserve: {
+        purpose: 'deposit' as const, source: 'deposit.sandbox.reserve', scope: 'sandbox:damage:' + claim.id + ':customer',
+        reference: claim.id, bookingId: claim.bookingId, fundingMinor: claim.depositMinor,
+      },
     };
   }
   const item = await refundItem(tx, key.requestId, key.orderId);
@@ -103,12 +107,21 @@ export async function refundTarget(tx: Prisma.TransactionClient, key: RefundKey)
     reserve: {
       purpose: item.order.purpose === 'deposit' ? 'deposit' as const : 'service' as const,
       source: 'refund.sandbox.reserve', scope: 'sandbox:refund:' + item.requestId + ':' + item.orderId,
+      reference: item.requestId + ':' + item.orderId, bookingId: item.request.bookingId, fundingMinor: item.amountMinor,
     },
   };
 }
 
 export type RefundTarget = Awaited<ReturnType<typeof refundTarget>>;
 type Reserved = { accountId: string; purpose: 'deposit' | 'service' };
+type ReserveFunding = {
+  purpose: Reserved['purpose'];
+  source: string;
+  scope: string;
+  reference: string;
+  bookingId: string;
+  fundingMinor: number;
+};
 
 export function payHereRefundCapture(target: RefundTarget) {
   const order = target.order;
@@ -125,7 +138,7 @@ export async function lockPayHereRefundPayment(tx: Prisma.TransactionClient, pay
 
 export async function findReservedFunds(
   tx: Prisma.TransactionClient, reservationId: string,
-  fund: { purpose: Reserved['purpose']; source: string; scope: string; reference?: string }, amountMinor: number, originalAmountMinor = amountMinor,
+  fund: ReserveFunding, amountMinor: number, originalAmountMinor = amountMinor,
 ): Promise<Reserved | null> {
   const accountId = await refundReservationAccount(tx, reservationId, fund, originalAmountMinor);
   return accountId && await postedBalance(tx, accountId) >= BigInt(amountMinor) ? { accountId, purpose: fund.purpose } : null;
@@ -133,13 +146,21 @@ export async function findReservedFunds(
 
 export async function refundReservationAccount(
   tx: Prisma.TransactionClient, reservationId: string,
-  fund: { purpose: Reserved['purpose']; source: string; scope: string; reference?: string }, originalAmountMinor: number,
+  fund: ReserveFunding, originalAmountMinor: number,
 ) {
-  const { purpose, source, scope, reference } = fund;
+  const { purpose, source, scope, reference, bookingId, fundingMinor } = fund;
+  if (originalAmountMinor <= 0 || fundingMinor < originalAmountMinor) return null;
+  const debit = {
+    amountMinor: -BigInt(fundingMinor),
+    account: { scope: 'sandbox:booking:' + bookingId, kind: 'available' },
+  } satisfies Prisma.JournalEntryWhereInput;
   const posting = await tx.journalEntry.findFirst({
     where: {
       transactionId: reservationId, amountMinor: BigInt(originalAmountMinor),
-      transaction: { source, reference, postedAt: { not: null } },
+      transaction: {
+        source, reference, postedAt: { not: null },
+        entries: { some: debit, none: { amountMinor: { lt: 0n }, NOT: debit } },
+      },
       account: { scope, kind: 'reserved', currency: 'LKR', purpose },
     },
     select: { accountId: true },

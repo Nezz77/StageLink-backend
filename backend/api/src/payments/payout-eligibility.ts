@@ -128,7 +128,7 @@ export async function approvedStripeDeduction(tx: Prisma.TransactionClient, clai
     refund.amountMinor !== claim.refundMinor || !refund.settlement?.postedAt ||
     refund.settlement.source !== 'stripe.test.refund.settle' || refund.settlement.reference !== refund.providerRefundId)) return null;
   return {
-    reservationId: claim.reservationId, amountMinor: claim.deductionMinor,
+    reservationId: claim.reservationId, amountMinor: claim.deductionMinor, fundingMinor: claim.depositMinor,
     capture: { ...capture, refundMinor: refund?.providerAmountMinor ?? claim.refundMinor, refundPaymentIntentId: refund?.paymentIntentId },
   };
 }
