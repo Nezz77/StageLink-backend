@@ -1,12 +1,12 @@
 # StageLink completion backlog
 
-Updated 13 December 2026. Scope comes from the final proposal, sections 4, 5 and 7, and the [interim report](https://chatgpt.com/library?file_id=libfile_52b19e94cb7c8191abf03766b2de8ca8&account_id=personal), sections 5.11, 6.4–6.8 and 7.6.
+Updated 14 December 2026. Scope comes from the final proposal, sections 4, 5 and 7, and the [interim report](https://chatgpt.com/library?file_id=libfile_52b19e94cb7c8191abf03766b2de8ca8&account_id=personal), sections 5.11, 6.4–6.8 and 7.6.
 
 ## Completed backend work
 
 **119 of 127 backend build checklist items are complete (93.7%).** The count uses the checkboxes in [Backend build order](#backend-build-order), excluding four frontend-only entries. Each item counts once. Hosted and release gates retain their own acceptance criteria.
 
-The current Mac preview verifies the funding of payout reservations and the eligibility of the Stripe LKR route. It also verifies newly rendered booking PDF bytes and can check signatures on campaign email evidence. All 11 Mac release checks passed, and VoiceOver verified the spoken order of 12 PDFs. Signed-in Vercel reported the same current build and schema as the Mac. [Protected preview verification](PROGRESS.md#14-december-current-protected-vercel-verification). [Current Mac build](PROGRESS.md#14-december-payout-reservation-funding) · [Spoken PDF evidence](PROGRESS.md#14-december-current-release-pdf-reader-verification) · [Protected Vercel booking invoice](PROGRESS.md#13-december-protected-vercel-booking-invoice-verification).
+The current Mac preview verifies the funding of refund and payout reservations and the eligibility of the Stripe LKR route. It also verifies newly rendered booking PDF bytes and can check signatures on campaign email evidence. All 11 Mac release checks passed, and VoiceOver verified the spoken order of 12 PDFs. Signed-in Vercel reported the same current build and schema as the Mac. [Current release verification](PROGRESS.md#14-december-refund-reservation-funding) · [Spoken PDF evidence](PROGRESS.md#14-december-current-release-pdf-reader-verification) · [Protected Vercel booking invoice](PROGRESS.md#13-december-protected-vercel-booking-invoice-verification).
 
 Full PayHere sandbox arbitration refunds and audited recovery are on `main`. Recovery covers uncertain full card refunds for cancellations, rental deposits and arbitration. It checks fresh payment evidence, settles the original reservation once, and records the administrator and journal. Hosted verification and partial PayHere refunds remain open.
 

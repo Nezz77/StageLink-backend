@@ -163,7 +163,9 @@ export function makeManualArbitrationFeesController(auth: AuthService) {
           await payoutBlocked(tx, booking.id, arbitrationId) ||
           await tx.stripeArbitrationFeeSettlement.count({ where: { arbitrationId } }) ||
           !await approvedManualPayHereArbitration(tx, arbitrationId, booking.id)) throw notEligible();
-        const reserve = await findReservedFunds(tx, decision.reservationId, arbitrationFeeReserve(decision), decision.feeMinor);
+        const reserve = await findReservedFunds(tx, decision.reservationId, {
+          ...arbitrationFeeReserve(decision), bookingId: booking.id, fundingMinor: decision.heldMinor,
+        }, decision.feeMinor);
         if (!reserve) throw notEligible();
         const revenue = await openAccount(tx, { ...fund, scope: feeScope, kind: 'available' });
         const value = BigInt(decision.feeMinor);

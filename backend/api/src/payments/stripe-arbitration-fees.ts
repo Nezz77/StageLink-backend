@@ -179,7 +179,9 @@ export function makeStripeArbitrationFeesController(auth: AuthService) {
           });
         }
         if (evidence !== 'verified' || current) return current;
-        const reserved = await findReservedFunds(tx, award.decision.reservationId, arbitrationFeeReserve(award.decision), award.decision.feeMinor);
+        const reserved = await findReservedFunds(tx, award.decision.reservationId, {
+          ...arbitrationFeeReserve(award.decision), bookingId: booking.id, fundingMinor: award.decision.heldMinor,
+        }, award.decision.feeMinor);
         if (!reserved) throw notEligible();
         const revenue = await openAccount(tx, { ...fund, scope: feePosting.revenueScope, kind: 'available' });
         const amount = BigInt(award.decision.feeMinor);
