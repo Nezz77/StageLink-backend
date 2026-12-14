@@ -2,6 +2,16 @@
 
 Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 13 December refund receipt issuer continuity
+
+New Stripe and PayHere sandbox refund receipts inherit the registered issuer snapshot from the exact original capture receipt. This also covers independently reviewed manual PayHere refunds. The PostgreSQL migration adds the snapshot when a new refund receipt is inserted. Existing records keep their stored snapshots and PDF files. The API contract exposes the optional issuer on the refund snapshot.
+
+The isolated Mac test image applied the migration twice, with the second run reporting no pending migration. All 130 unit tests and the refund execution integration suite passed. Fixtures verified that the customer PDF retained the original issuer after configuration changed and that a different payment on the same booking did not inherit it. The tests used simulated providers and a disposable database. P13 still requires an authorized issuer and a confirmed live financial record.
+
+The full candidate passed 130 unit tests and 58 integration tests. The active Mac database passed its restore drill before cutover. Application rows and sequences matched across the database copy and the new migration. The gateway initially resolved its Caddy configuration outside the repository, then restarted with the correct Compose base path. All nine release checks passed on fingerprint `067a58e439e5ebce61beb9fabf5a77f82f60ee60f4f8a44686a20b429e92cb6c` and schema `20261213160000_refund_receipt_issuer`. The previous database and image are retained as the pre-cutover recovery point. The image is tagged `stagelink-backend:rollback-before-refund-issuer-20261213_161925`.
+
+The deployed worker image produced separate Stripe, PayHere and manual refund samples with maximum-length issuer fields. All three passed automated PDF/UA-1 validation. The protected Vercel preview still redirects unsigned requests to sign-in. Signed-in verification for this new build remains open because local browser access was unavailable. [Backend PR #191](https://github.com/Nezz77/StageLink-backend/pull/191).
+
 ## 13 December current booking PDF accessibility
 
 The exact running worker image, fingerprint `0077950c751dab695488c3f2901c5ea11356289f16dbb410e81650d2feb06616`, generated all twelve synthetic booking PDFs with networking disabled. All twelve passed the automated veraPDF 1.30.4 PDF/UA-1 profile and matched the files from the preceding Safari accessibility tree review byte for byte. This includes the two-currency Stripe charge and refund receipts, rental and manual refund receipts, and bank and manual settlement reversals. The Mac denied native screen capture, so VoiceOver output remains unverified. [VoiceOver text navigation](https://support.apple.com/guide/voiceover/vo2706/mac) · [Earlier Safari review](#13-december-booking-pdf-reader-verification).
