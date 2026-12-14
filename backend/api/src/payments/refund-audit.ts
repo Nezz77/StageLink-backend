@@ -4,8 +4,9 @@ import type { Request } from 'express';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import type { Prisma } from '../../../generated/prisma/client.js';
-import { documentSnapshot } from '../../../shared/booking-documents.js';
+import { bookingPdfIntegrity, bookingPdfIntegrityStatus, documentSnapshot } from '../../../shared/booking-documents.js';
 import { databaseNow } from '../../../shared/database-clock.js';
+import type { MediaStore } from '../../../shared/media-store.js';
 import { makePayHereSandboxClient, observeStripe } from '../../../shared/payments/reconciliation.js';
 import { processStripeRefund } from '../../../shared/payments/stripe-refunds.js';
 import { stripeCharge } from '../../../shared/payments/stripe.js';
@@ -25,6 +26,7 @@ const view = z.object({
   executionId: uuid, gateway: gateways, environment: z.literal('sandbox'), currency: z.literal('LKR'),
   amountMinor: z.number().int().positive(), source: z.enum(['provider', 'audited_recovery']).nullable(),
   providerStatus: providerStates, passed: z.boolean(),
+  receiptPdfIntegrity: bookingPdfIntegrityStatus,
   checks: z.object({ approvedRefund: z.boolean(), originalReservation: z.boolean(), settlementPosted: z.boolean(), receiptLinked: z.boolean() }),
 });
 
@@ -51,7 +53,7 @@ async function localEvidence(tx: Prisma.TransactionClient, gateway: Gateway, exe
     captureId ? tx.journalTransaction.findUnique({ where: { id: captureId }, select: capturePostingSelect }) : null,
     row.settlementId ? tx.bookingDocument.findUnique({
       where: { bookingId_kind_sourceId: { bookingId: target.booking.id, kind: 'receipt', sourceId: row.settlementId } },
-      select: { snapshot: true },
+      select: { id: true, snapshot: true, status: true, renderId: true, pdfSha256: true, pdfByteLength: true },
     }) : null,
     stripe ? settledStripeRefundTotals(tx, row.orderId, stripe.paymentIntentId, stripe.providerCurrency) : null,
   ]);
@@ -83,7 +85,7 @@ async function localEvidence(tx: Prisma.TransactionClient, gateway: Gateway, exe
   const source: z.infer<typeof view>['source'] = row.providerRefundId ? 'provider' : recovered ? 'audited_recovery' : null;
   return {
     amountMinor: row.amountMinor, updatedAt: row.updatedAt, settlementId: row.settlementId, reservationId: target.reservationId, captureId,
-    source,
+    source, receipt,
     checks: { approvedRefund, originalReservation: reserveAccount !== null, settlementPosted, receiptLinked },
     stripe: stripe && { id: stripe.id, providerRefundId: stripe.providerRefundId, paymentIntentId: stripe.paymentIntentId,
       amountMinor: stripe.amountMinor, providerCurrency: stripe.providerCurrency, providerAmountMinor: stripe.providerAmountMinor,
@@ -95,7 +97,7 @@ async function localEvidence(tx: Prisma.TransactionClient, gateway: Gateway, exe
   };
 }
 
-export function makeRefundAuditController(auth: AuthService) {
+export function makeRefundAuditController(auth: AuthService, store: MediaStore) {
   const db = auth.deps.db;
   const profiles = new ProfileService(auth);
   const config = auth.config;
@@ -122,8 +124,9 @@ export function makeRefundAuditController(auth: AuthService) {
       const gateway = parse(gateways, rawGateway);
       const executionId = parse(uuid, rawId).toLowerCase();
       const read = () => db.$transaction(tx => localEvidence(tx, gateway, executionId), { isolationLevel: 'RepeatableRead' });
-      const original = await read();
+      const { receipt: originalReceipt, ...original } = await read();
       let current = original;
+      let receipt = originalReceipt;
       let providerStatus: z.infer<typeof providerStates> = 'not_checked';
       if (Object.values(original.checks).every(Boolean)) {
         await auth.limits.check('reconciliation-admin', actorId, 10, 60);
@@ -151,11 +154,13 @@ export function makeRefundAuditController(auth: AuthService) {
             result.status === 'refunded' && result.paymentReference === original.payhere.paymentId ? 'confirmed' : 'unconfirmed';
         }
         await requireAdmin(req);
-        current = await read();
-        if (!isDeepStrictEqual(current, original)) providerStatus = 'changed';
+        ({ receipt, ...current } = await read());
+        if (receipt?.id !== originalReceipt?.id || !isDeepStrictEqual(receipt?.snapshot, originalReceipt?.snapshot) ||
+          !isDeepStrictEqual(current, original)) providerStatus = 'changed';
       }
+      const receiptPdfIntegrity = receipt && current.checks.receiptLinked ? await bookingPdfIntegrity(store, receipt) : 'not_ready';
       return { executionId, gateway, environment: 'sandbox', currency: 'LKR', amountMinor: current.amountMinor,
-        source: current.source, providerStatus, checks: current.checks, passed: providerStatus === 'confirmed' };
+        source: current.source, providerStatus, checks: current.checks, receiptPdfIntegrity, passed: providerStatus === 'confirmed' };
     }
   }
   return RefundAuditController;

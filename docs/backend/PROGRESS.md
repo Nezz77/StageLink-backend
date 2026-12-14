@@ -2,6 +2,12 @@
 
 Updated 14 December 2026 against the combined backend preview release. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 14 December refund receipt PDF integrity check
+
+The refund audit reports whether the stored private PDF matches its recorded byte length and SHA-256. When private receipts are required, the payment release check rejects a pending, missing, older unverified or altered refund PDF even if the provider refund and ledger agree. The PostgreSQL regression verified a rendered receipt and detected an altered PDF of the same size. It preserved the provider and ledger results while reporting the failed PDF check. Both migrations, all 145 unit tests and all 59 PostgreSQL integration tests passed from the release image. The temporary integration stack was removed. [Payment release check](README.md#sandbox-payment-reconciliation).
+
+The Mac database passed its restore drill. The first deployment rolled back when the public documentation request timed out. The documentation route then returned HTTP 404, and the retry passed all eleven release checks. The public Mac gateway denied the anonymous refund audit with HTTP 401 and `private, no-store`. Signed-in Vercel reported fingerprint `248e8c54828f7b568cf05199b402536a41bf94310930d40001837c6a3001ea3b` on schema `20261214033000_booking_document_integrity` and denied the audit without a StageLink session. Provider and production gates remain open. [Protected Vercel readiness](https://stagelink-git-frontend-nezz77.vercel.app/api/v1/health/ready).
+
 ## 14 December payment rehearsal preflight
 
 The payment preflight checks the selected gateways in the staging API environment before creating a checkout. It requires the receipt issuer and gateway settings, including separate PayHere retrieval credentials. A refund rehearsal can also check the execution flags. Reports contain setting categories and pass or fail results. All 144 local unit tests passed. The current Mac environment passed Stripe checkout configuration and reported the missing receipt issuer, disabled Stripe refund execution and absent PayHere checkout, retrieval and refund settings. [Run the payment preflight](README.md#sandbox-payment-reconciliation).

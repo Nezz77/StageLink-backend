@@ -60,6 +60,7 @@ export const settledRefundAudit = z.object({
   executionId: z.uuid(), gateway: paymentGateway, currency: z.literal('LKR'), environment: z.literal('sandbox'),
   amountMinor: z.number().int().positive(), source: z.enum(['provider', 'audited_recovery']).nullable(),
   providerStatus: z.enum(['confirmed', 'unconfirmed', 'unavailable', 'not_checked', 'changed']), passed: z.boolean(),
+  receiptPdfIntegrity: receiptAudit.shape.checks.shape.pdfIntegrity.optional(),
   checks: z.object({ approvedRefund: z.boolean(), originalReservation: z.boolean(), settlementPosted: z.boolean(), receiptLinked: z.boolean() }),
 });
 const bankSettlements = z.object({ settlements: z.array(z.object({
@@ -312,9 +313,11 @@ export async function runPaymentSmoke(config: ReturnType<typeof paymentSmokeConf
     if ('failure' in result) return unavailable(check, result);
     const row = result.value;
     const matchesFixture = row.executionId === fixture.executionId && row.gateway === fixture.gateway && row.amountMinor === fixture.amountMinor;
-    const passed = matchesFixture && row.passed && row.providerStatus === 'confirmed' && row.source !== null && Object.values(row.checks).every(Boolean);
+    const receiptPdfIntegrity = row.receiptPdfIntegrity ?? null;
+    const passed = matchesFixture && row.passed && row.providerStatus === 'confirmed' && row.source !== null &&
+      Object.values(row.checks).every(Boolean) && (!config.requireCaptureReceipts || receiptPdfIntegrity === 'verified');
     return { check, status: passed ? 'pass' : 'review', evidence: {
-      matchesFixture, providerStatus: row.providerStatus, source: row.source, ...row.checks,
+      matchesFixture, providerStatus: row.providerStatus, source: row.source, receiptPdfIntegrity, ...row.checks,
     } };
   }
 

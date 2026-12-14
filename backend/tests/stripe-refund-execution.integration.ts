@@ -314,7 +314,7 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     const stripeEvidence = await stripeAudit.json();
     assert.deepEqual(stripeEvidence, {
       executionId: settled.id, gateway: 'stripe', environment: 'sandbox', currency: 'LKR', amountMinor: 150001,
-      source: 'provider', providerStatus: 'confirmed', checks: verifiedChecks, passed: true,
+      source: 'provider', providerStatus: 'confirmed', checks: verifiedChecks, receiptPdfIntegrity: 'not_ready', passed: true,
     });
     const providerRefund = providerRefunds.get('pi_service')!;
     providerRefunds.set('pi_service', { ...providerRefund, amount: providerRefund.amount - 1 });
@@ -419,6 +419,24 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.equal(pdf.headers.get('cache-control'), 'private, no-store');
     const receiptBytes = Buffer.from(await pdf.arrayBuffer());
     assert.match(receiptBytes.toString('latin1'), /^%PDF-/);
+    const storedReceipt = await refundReceipt(stripeRow.id);
+    assert.ok(storedReceipt.renderId);
+    const pdfAuditAdmin = await fixture('admin');
+    const auditPdf = () => fetch(auditPath('stripe', settled.id), pdfAuditAdmin);
+    const stripeGatewayKey = createHmac('sha256', Buffer.from(config.AUTH_JWT_SECRET, 'hex')).update('stripe').digest('hex');
+    await deps.redis.del(`${config.AUTH_RATE_PREFIX}:reconciliation-gateway:${stripeGatewayKey}`);
+    assert.deepEqual(await (await auditPdf()).json(), { ...stripeEvidence, receiptPdfIntegrity: 'verified' });
+    const key = documentKey(storedReceipt.id, storedReceipt.renderId);
+    const changedPdf = Buffer.from(receiptBytes);
+    const lastByte = changedPdf.length - 1;
+    changedPdf.writeUInt8(changedPdf.readUInt8(lastByte) ^ 1, lastByte);
+    try {
+      await store.put(key, changedPdf, 'application/pdf');
+      assert.deepEqual(await (await auditPdf()).json(), { ...stripeEvidence, receiptPdfIntegrity: 'mismatch' });
+    } finally {
+      await store.put(key, receiptBytes, 'application/pdf');
+      await deps.redis.del(`${config.AUTH_RATE_PREFIX}:reconciliation-gateway:${stripeGatewayKey}`);
+    }
     const receiptStructure = execFileSync('pdfinfo', ['-struct-text', '-'], { input: receiptBytes, encoding: 'utf8' });
     assert.match(receiptStructure, /H1 \(block\)\s+"Refund receipt\s*"/);
     assert.ok(receiptStructure.includes(originalStripeIssuer.legalName));
@@ -461,7 +479,7 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     const payHereEvidence = await (await audited('payhere', completedPayHere.id)).json();
     assert.deepEqual(payHereEvidence, {
       executionId: completedPayHere.id, gateway: 'payhere', environment: 'sandbox', currency: 'LKR', amountMinor: 150001,
-      source: 'provider', providerStatus: 'confirmed', checks: verifiedChecks, passed: true,
+      source: 'provider', providerStatus: 'confirmed', checks: verifiedChecks, receiptPdfIntegrity: 'not_ready', passed: true,
     });
     payHereStatus = 'CHARGEBACKED';
     assert.deepEqual(await (await audited('payhere', completedPayHere.id)).json(), { ...payHereEvidence, providerStatus: 'unconfirmed', passed: false });
@@ -564,7 +582,6 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.deepEqual(submissions, ['pi_service', 'pi_deposit', 'pi_damage']);
     assert.equal(await postedBalance(deps.db, customerReserve.id), 0n);
     assert.equal(await postedBalance(deps.db, providerReserve.id), BigInt(deductionMinor));
-    const stripeGatewayKey = createHmac('sha256', Buffer.from(config.AUTH_JWT_SECRET, 'hex')).update('stripe').digest('hex');
     await deps.redis.del(`${config.AUTH_RATE_PREFIX}:reconciliation-gateway:${stripeGatewayKey}`);
     const damageAudit = await (await audited('stripe', damageSettlement.id)).json();
     assert.deepEqual(damageAudit.checks, verifiedChecks);

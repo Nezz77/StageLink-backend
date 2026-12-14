@@ -24505,6 +24505,8 @@ export interface operations {
                         /** @enum {string} */
                         providerStatus: "confirmed" | "unconfirmed" | "unavailable" | "not_checked" | "changed";
                         passed: boolean;
+                        /** @enum {string} */
+                        receiptPdfIntegrity: "verified" | "not_ready" | "unavailable" | "legacy_unverified" | "mismatch";
                         checks: {
                             approvedRefund: boolean;
                             originalReservation: boolean;
