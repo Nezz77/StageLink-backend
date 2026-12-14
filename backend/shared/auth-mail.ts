@@ -20,7 +20,7 @@ export function createMailer(config: Config) {
     domainName: config.SMTP_FROM.slice(config.SMTP_FROM.lastIndexOf('@') + 1).toLowerCase(),
     keySelector: config.SMTP_DKIM_SELECTOR,
     privateKey: Buffer.from(config.SMTP_DKIM_PRIVATE_KEY_BASE64, 'base64'),
-    headerFieldNames: 'From:Sender:Reply-To:To:Cc:Subject:MIME-Version:Content-Type:Content-Transfer-Encoding:List-Unsubscribe:List-Unsubscribe-Post',
+    headerFieldNames: 'From:Sender:Reply-To:To:Cc:Subject:Message-ID:MIME-Version:Content-Type:Content-Transfer-Encoding:List-Unsubscribe:List-Unsubscribe-Post',
   } : undefined;
   return nodemailer.createTransport({ host: config.SMTP_HOST, port: config.SMTP_PORT,
     secure: security === 'implicit_tls', requireTLS: security === 'starttls_required',
