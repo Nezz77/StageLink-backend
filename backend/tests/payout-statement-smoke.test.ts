@@ -30,7 +30,7 @@ const env = {
 const credentials = { admin: 'staging.admin.signature', provider: 'staging.provider.signature', customer: 'staging.customer.signature' };
 const config = payoutStatementSmokeConfig(env, credentials);
 
-function transport(fault?: 'link' | 'cache' | 'access' | 'storage' | 'same_pdf' | 'size', claimId?: string): typeof fetch {
+function transport(fault?: 'link' | 'cache' | 'access' | 'storage' | 'same_pdf' | 'size', claimId?: string, stripe = false): typeof fetch {
   return async (input, init) => {
     const url = new URL(String(input));
     const parts = url.pathname.split('/');
@@ -46,16 +46,21 @@ function transport(fault?: 'link' | 'cache' | 'access' | 'storage' | 'same_pdf' 
     const number = documentNumber('settlement', id);
     if (parts.length === 5) {
       assert.equal(auth, 'Bearer ' + credentials.admin);
-      const reference = { settlementId, revision: 2 };
+      const original = { settlementId, state: 'settled', journalId: originalJournalId };
+      const reversal = {
+        settlementId, state: 'reversed', journalId: reversalJournalId,
+        originalJournalId: fault === 'link' ? reversalJournalId : originalJournalId,
+      };
+      const linkage = stripe
+        ? { version: 2, bankSettlement: reversing ? { ...reversal, reason: 'transfer_reversed' } : original }
+        : { version: 3, manualSettlement: { ...(reversing ? reversal : original), revision: 2 } };
       return Response.json({
         id, bookingId, number, status: 'ready', currency: 'LKR', environment: 'sandbox',
         snapshot: {
-          kind: 'settlement', version: 3, issuedAt: '2026-11-27T08:00:00.000Z',
+          kind: 'settlement', issuedAt: '2026-11-27T08:00:00.000Z',
           grossMinor: claimId ? 950 : 1000, platformFeeMinor: claimId ? 0 : 50, netMinor: 950, destinationRevision: 1,
           damageClaimId: claimId,
-          manualSettlement: reversing ? { ...reference, state: 'reversed', journalId: reversalJournalId,
-            originalJournalId: fault === 'link' ? reversalJournalId : originalJournalId } :
-            { ...reference, state: 'settled', journalId: originalJournalId },
+          ...linkage,
         },
       });
     }
@@ -201,4 +206,55 @@ test('a Stripe rental refund requires a current audit matching the approved depo
       { check: 'gateway_refunds_match_allocation', passed });
     assert.doesNotMatch(JSON.stringify(report), new RegExp(executionId));
   }
+});
+
+test('Stripe settlement statements require the exact audited documents and fresh paid evidence for the same transfer', async () => {
+  const path = `/api/v1/admin/payouts/${payoutId}/stripe-transfer`;
+  const live = { ...env, STAGELINK_SMOKE_PAYOUT_REVERSAL_DOCUMENT_ID: undefined, STAGELINK_SMOKE_PAYOUT_ORDER_ID: payoutId };
+  const bank = { bankPayoutId: 'po_fixture', stripeAccountId: 'acct_fixture', transferId: reversalJournalId, balanceTransactionId: 'txn_fixture' };
+  const audit = {
+    ...bank, settlementId, payoutId, journalId: originalJournalId,
+    settlementDocumentId: settlementId, reversalDocumentId: null, environment: 'sandbox', currency: 'LKR', passed: true,
+    state: 'settled', checks: {
+      originalReservation: true, transferPosted: true, settlementPosted: true, settlementStatement: true,
+      reversalPosted: null, reversalStatement: null,
+    },
+  };
+  const reversedAudit = { ...audit, state: 'review_required', reversalDocumentId: reversalId,
+    checks: { ...audit.checks, reversalPosted: true, reversalStatement: true } };
+  const fixture = transport(undefined, undefined, true);
+  for (const [isReversed, evidence, observation, expect] of [
+    [false, audit, {}, true],
+    [false, { ...audit, settlementDocumentId: reversalId }, {}, false],
+    [false, reversedAudit, {}, false],
+    [false, audit, { stripeAccountId: 'acct_wrong' }, false],
+    [false, audit, { transferId: originalJournalId }, false],
+    [false, audit, { balanceTransactionId: 'txn_wrong' }, false],
+    [false, audit, { stripePayoutStatus: 'pending' }, false],
+    [true, reversedAudit, {}, true],
+    [true, { ...reversedAudit, reversalDocumentId: originalJournalId }, {}, false],
+    [true, { ...reversedAudit, checks: { ...reversedAudit.checks, reversalPosted: false } }, {}, false],
+  ] as const) {
+    let bankReads = 0;
+    const checked = payoutStatementSmokeConfig(isReversed ? { ...env, STAGELINK_SMOKE_PAYOUT_ORDER_ID: payoutId } : live, credentials);
+    const report = await runPayoutStatementSmoke(checked, async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname.startsWith('/api/v1/documents/')) return fixture(input, init);
+      assert.equal(init?.method, 'GET');
+      assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer ' + credentials.admin);
+      if (url.pathname === path + '/bank-settlements/' + settlementId + '/audit') return Response.json(evidence);
+      assert.equal(url.pathname, path + '/bank-payout');
+      assert.equal(url.searchParams.get('bankPayoutId'), bank.bankPayoutId);
+      bankReads++;
+      return Response.json({ ...bank, status: 'included', stripePayoutStatus: 'paid', ...observation });
+    });
+    assert.equal(report.passed, expect, JSON.stringify(report));
+    assert.equal(bankReads, !isReversed && evidence === audit ? 1 : 0);
+    assert.doesNotMatch(JSON.stringify(report), /acct_fixture|txn_fixture|signature|private bytes/);
+  }
+  const withoutPayout = await runPayoutStatementSmoke(config, fixture);
+  assert.deepEqual(withoutPayout, { passed: false, checks: [{ check: 'linked_stripe_statement_fixtures', passed: false }] });
+  const mixed = await runPayoutStatementSmoke(payoutStatementSmokeConfig({ ...env, STAGELINK_SMOKE_PAYOUT_ORDER_ID: payoutId }, credentials),
+    (input, init) => String(input).includes(reversalId) ? transport()(input, init) : fixture(input, init));
+  assert.deepEqual(mixed, withoutPayout);
 });

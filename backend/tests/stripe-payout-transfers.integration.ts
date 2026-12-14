@@ -71,6 +71,7 @@ async function checkPayoutReconciliation(
   let depositRefundedMinor = 0;
   let serviceRefundedMinor = 0;
   let reversedMinor = 0;
+  let providerRefund: ({ id: string } & Record<string, unknown>) | undefined;
   let bankPayoutStatus = 'paid';
   let bankAccountStatus = 'new';
   let transfer: Record<string, unknown> | null = null;
@@ -162,10 +163,15 @@ async function checkPayoutReconciliation(
       assert.equal(body.get('amount'), String(amount));
       if (arbitrationAward) serviceRefundedMinor = amount;
       else depositRefundedMinor = amount;
-      return Response.json({
+      providerRefund = {
         id: 're_' + stripeId.slice(5), object: 'refund', amount, currency: 'lkr',
         payment_intent: intent, status: 'succeeded', metadata: { stagelink_refund_execution: body.get('metadata[stagelink_refund_execution]') },
-      });
+      };
+      return Response.json(providerRefund);
+    }
+    if (providerRefund && url.pathname === '/v1/refunds/' + providerRefund.id) {
+      assert.equal(init?.method, 'GET');
+      return Response.json(providerRefund);
     }
     if (url.pathname === '/v1/transfers' && init?.method === 'POST') {
       const body = init.body as URLSearchParams;
@@ -233,6 +239,37 @@ async function checkPayoutReconciliation(
     const customer = await fixture('customer');
     const providerRole = damageDeduction ? 'renter' : 'artist';
     const provider = await fixture(providerRole);
+    async function verifyAllocationStatement(
+      orderId: string,
+      settlement: { journalId: string; reversalJournalId?: string | null },
+      allocation: { claimId: string } | { arbitrationId: string },
+    ) {
+      for (const _ of [0, 1, 2]) await processBookingDocuments(deps.db, store);
+      const pdfs = await deps.db.bookingDocument.findMany({
+        where: { bookingId, kind: 'settlement', sourceId: { in: [settlement.journalId, ...(settlement.reversalJournalId ? [settlement.reversalJournalId] : [])] } },
+      });
+      const original = pdfs.find(row => row.sourceId === settlement.journalId);
+      const reversal = pdfs.find(row => row.sourceId === settlement.reversalJournalId);
+      assert.ok(original);
+      assert.equal(Boolean(reversal), Boolean(settlement.reversalJournalId));
+      const config = payoutStatementSmokeConfig({
+        STAGELINK_SMOKE_ORIGIN: 'https://staging.example.test', STAGELINK_SMOKE_BOOKING_ID: bookingId,
+        STAGELINK_SMOKE_PAYOUT_ORDER_ID: orderId, STAGELINK_SMOKE_PAYOUT_SETTLEMENT_DOCUMENT_ID: original.id,
+        STAGELINK_SMOKE_PAYOUT_REVERSAL_DOCUMENT_ID: reversal?.id,
+        STAGELINK_SMOKE_DAMAGE_CLAIM_ID: 'claimId' in allocation ? allocation.claimId : undefined,
+        STAGELINK_SMOKE_ARBITRATION_ID: 'arbitrationId' in allocation ? allocation.arbitrationId : undefined,
+      }, {
+        admin: admin.headers.Authorization.slice('Bearer '.length),
+        provider: provider.headers.Authorization.slice('Bearer '.length),
+        customer: customer.headers.Authorization.slice('Bearer '.length),
+      });
+      const report = await runPayoutStatementSmoke(config, (input, init) => {
+        const path = new URL(String(input));
+        return fetch(new URL(path.pathname + path.search, base), init);
+      });
+      assert.equal(report.passed, true, JSON.stringify(report));
+      assert.equal(report.checks.some(row => row.check === 'stripe_provider_matches_bank_settlement'), !reversal);
+    }
     const now = new Date();
     const startsAt = new Date(now.getTime() - 7200_000);
     const booking = await deps.db.booking.create({ data: {
@@ -422,6 +459,7 @@ async function checkPayoutReconciliation(
       const bankRecord = await deps.db.stripeBankPayoutSettlement.findUniqueOrThrow({ where: { id: settlement.settlement.id } });
       const awardAuditPath = bankPath + '/' + bankRecord.id + '/audit';
       assert.equal((await (await fetch(awardAuditPath, admin)).json()).passed, true);
+      await verifyAllocationStatement(award.id, settlement.settlement, { arbitrationId: decision.id });
       const savedPayout = await deps.db.payoutOrder.findUniqueOrThrow({ where: { id: award.id } });
       try {
         await deps.db.stripeBankPayoutSettlement.update({
@@ -441,6 +479,8 @@ async function checkPayoutReconciliation(
       assert.equal(reversedReport.settled.paidOutMinor, '0');
       assert.equal(reversedReport.settled.feeRevenueMinor, '0');
       assert.equal((await (await fetch(base + 'arbitrations/' + decision.id, customer)).json()).execution, 'review_required');
+      const reversedBank = await (await fetch(bankPath, admin)).json();
+      await verifyAllocationStatement(award.id, reversedBank.settlements[0], { arbitrationId: decision.id });
       assert.equal(await deps.db.payoutOrder.count({ where: { bookingId } }), 1);
       assert.equal(submissions, 1);
       return;
@@ -614,6 +654,7 @@ async function checkPayoutReconciliation(
       assert.equal(journal.entries.length, 2);
       const deductionAuditPath = settlementPath + '/' + settled.settlement.id + '/audit';
       assert.equal((await (await fetch(deductionAuditPath, admin)).json()).passed, true);
+      await verifyAllocationStatement(deduction.id, settled.settlement, { claimId: claim.id });
       const from = new Date(now.getTime() - 86_400_000).toISOString().slice(0, 10);
       const to = new Date(now.getTime() + 86_400_000).toISOString().slice(0, 10);
       const report = () => fetch(base + `me/analytics?from=${from}&to=${to}&environment=sandbox`, provider).then(result => result.json());
@@ -629,6 +670,8 @@ async function checkPayoutReconciliation(
       assert.equal(audit.state, 'review_required');
       assert.equal(audit.passed, true);
       assert.equal(audit.checks.reversalPosted, true);
+      const reversedBank = await (await fetch(settlementPath, admin)).json();
+      await verifyAllocationStatement(deduction.id, reversedBank.settlements[0], { claimId: claim.id });
       assert.equal((await report()).settled.paidOutMinor, '0');
       assert.equal(await postedBalance(deps.db, reserved.account.id), 100000n);
       assert.equal(submissions, 1);
@@ -1371,6 +1414,7 @@ async function checkPayoutReconciliation(
       assert.deepEqual(await auditResponse.json(), {
         settlementId: settlement.id, payoutId, transferId: saved.id, stripeAccountId: stripeId,
         bankPayoutId: 'po_fixture', balanceTransactionId: 'txn_fixture', journalId: settlement.journalId,
+        settlementDocumentId: statement.id, reversalDocumentId: null,
         environment: 'sandbox', currency: 'LKR', state: 'settled', passed: true, checks: expectedChecks,
       });
       assert.equal(gatewayRequests, beforeAudit, 'the journal audit does not call the provider');
@@ -1424,6 +1468,8 @@ async function checkPayoutReconciliation(
       const reversedAudit = await (await fetch(auditPath, admin)).json();
       assert.equal(reversedAudit.state, 'review_required');
       assert.equal(reversedAudit.passed, true);
+      assert.equal(reversedAudit.settlementDocumentId, statement.id);
+      assert.equal(reversedAudit.reversalDocumentId, reversal.id);
       assert.deepEqual(reversedAudit.checks, { ...expectedChecks, reversalPosted: true, reversalStatement: true });
 
       const rollbackFixture = new Error('Discard the synthetic incorrect journal');

@@ -2,6 +2,14 @@
 
 Updated 14 December 2026 against the combined backend preview release. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 14 December Stripe rental and arbitration payout statement verification
+
+The staging checker matches each Stripe bank settlement PDF to the document ID returned by the payout ledger audit. Active payouts require fresh Stripe evidence for the same paid bank payout, account, transfer and balance transaction. Historical reversals require both private PDFs and exact compensating ledger entries. Rental and arbitration checks also match the payout, retained fee and confirmed customer refunds to the approved allocation.
+
+Both migration runs, all 141 unit tests and all 59 PostgreSQL integration tests passed. The isolated integration suite exercised the checker against rendered private PDFs, posted settlements and reversals for a rental claim and arbitration awards, using a simulated Stripe provider. The Mac preview database passed its restore drill. PayHere and Stripe Connect hosted settlement evidence remain open. [Staging verification command](README.md#verify-payout-statements-on-staging).
+
+The Mac build passed all eleven release checks. Its HTTPS gateway denied an anonymous Stripe settlement audit with HTTP 401 and `private, no-store`. Signed-in Vercel and the Mac returned fingerprint `5a4cc1bcf6baac8cc46a3ee64d9e111deb5cf3514482c5768b7e752ce469c31d`, schema `20261214033000_booking_document_integrity`, and healthy PostgreSQL and Redis. [Protected readiness](https://stagelink-git-frontend-nezz77.vercel.app/api/v1/health/ready).
+
 ## 14 December refund receipt amounts and issuer audit
 
 Gateway and manually reviewed PayHere refund audits cross-check the refund issuer against the original capture receipt for that booking, order, amount and payment purpose. The Stripe audit requires the saved currency and provider amount for foreign-currency refunds. Regression tests reject missing currency evidence, a changed or missing issuer, and a Stripe amount on manual PayHere receipts. Historical downloads retain their issued bytes. Both migration runs, all 140 unit tests, all 59 PostgreSQL integration tests and the generated contract comparison passed. The active Mac preview database passed its restore drill. Production issuance still requires an authorized issuer and a verified live financial record. [Refund audit](README.md#sandbox-payment-reconciliation).

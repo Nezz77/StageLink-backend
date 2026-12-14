@@ -23929,6 +23929,10 @@ export interface operations {
                         balanceTransactionId: string | null;
                         /** Format: uuid */
                         journalId: string | null;
+                        /** Format: uuid */
+                        settlementDocumentId: string | null;
+                        /** Format: uuid */
+                        reversalDocumentId: string | null;
                         /** @enum {string} */
                         environment: "sandbox";
                         /** @enum {string} */
