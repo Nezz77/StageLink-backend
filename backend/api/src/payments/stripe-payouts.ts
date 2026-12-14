@@ -6,7 +6,7 @@ import { z } from 'zod';
 import type { Prisma, StripeBankPayoutSettlement, StripePayoutTransfer } from '../../../generated/prisma/client.js';
 import { databaseNow } from '../../../shared/database-clock.js';
 import { postedBalance } from '../../../shared/payments/journal.js';
-import { checkStripeBankPayout, stripeBankPayoutCheck, stripeBankPayoutEvidence, stripeBankPayoutId } from '../../../shared/payments/stripe-bank-payouts.js';
+import { checkStripeBankPayout, stripeBankPayoutCheck, stripeBankPayoutEvidence, stripeBankPayoutId, stripeBankSettlementAudit } from '../../../shared/payments/stripe-bank-payouts.js';
 import { readStripeTestAccounts, supportsAutomaticLkrBankPayout } from '../../../shared/payments/stripe-capabilities.js';
 import { processStripePayoutTransfer, stripeTransferRejection, verifyStripeTransferCapture } from '../../../shared/payments/stripe-transfers.js';
 import { PublicError } from '../auth/errors.js';
@@ -16,6 +16,7 @@ import { ProfileService } from '../profiles/service.js';
 import { parse, schema, uuid } from './orders.js';
 import { approvedStripeArbitration, approvedStripeDeduction, assertPayoutProvider, payoutBlocked, payoutReservationAccount, stripePayoutCapture, stripePayoutCaptureInclude } from './payout-eligibility.js';
 import { reconcileBankSettlement } from './stripe-bank-payout-settlement.js';
+import { auditStripeBankSettlement } from './stripe-bank-payout-audit.js';
 import { recordConfirmedStripeTransfer } from './stripe-transfer-settlement.js';
 import { assertNoManualSandboxPayout } from './manual-sandbox-payouts.js';
 
@@ -274,6 +275,21 @@ export function makeStripePayoutTransfersController(auth: AuthService) {
         where: { transfer: { payoutId: payout.id } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 20,
       });
       return { settlements: rows.map(presentBankSettlement) };
+    }
+
+    @Get('bank-settlements/:settlementId/audit')
+    @Header('Cache-Control', 'private, no-store')
+    @ApiParam({ name: 'id', format: 'uuid' })
+    @ApiParam({ name: 'settlementId', format: 'uuid' })
+    @ApiOkResponse({ schema: schema(stripeBankSettlementAudit) })
+    async bankSettlementAudit(@Req() req: Request, @Param('id') rawId: string, @Param('settlementId') rawSettlementId: string) {
+      await admin(req);
+      const payoutId = parse(uuid, rawId);
+      const settlementId = parse(uuid, rawSettlementId);
+      return db.$transaction(async tx => {
+        const payout = await loadPayout(tx, payoutId);
+        return auditStripeBankSettlement(tx, payout, settlementId);
+      }, { isolationLevel: 'RepeatableRead' });
     }
 
     @Post('bank-settlements')

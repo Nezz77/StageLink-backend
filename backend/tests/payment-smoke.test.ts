@@ -195,8 +195,17 @@ const bankEvidence = {
 };
 const journalId = '18ff5d5f-33d8-42a1-8a10-ee254c8c0f01';
 const bankSettlement = {
+  id: 'cc137b3f-7505-4058-a82d-411441ed2540',
   bankPayoutId: bankEvidence.bankPayoutId, transferId: bankEvidence.transferId,
   balanceTransactionId: bankEvidence.balanceTransactionId, state: 'settled', journalId, reversalJournalId: null,
+};
+const bankAudit = {
+  settlementId: bankSettlement.id, payoutId: settlementEnv.STAGELINK_SMOKE_STRIPE_PAYOUT_ORDER_ID,
+  transferId: bankEvidence.transferId, stripeAccountId: bankEvidence.stripeAccountId,
+  bankPayoutId: bankEvidence.bankPayoutId, balanceTransactionId: bankEvidence.balanceTransactionId, journalId,
+  environment: 'sandbox', currency: 'LKR', state: 'settled', passed: true,
+  checks: { originalReservation: true, transferPosted: true, settlementPosted: true, settlementStatement: true,
+    reversalPosted: null, reversalStatement: null },
 };
 const refundAudit = {
   executionId: settlementEnv.STAGELINK_SMOKE_PAYHERE_REFUND_EXECUTION_ID, amountMinor: 245000, journalId, observedAt: checkedAt,
@@ -208,6 +217,7 @@ function settlementFixture(
   stored: object,
   refund: typeof refundAudit | null,
   sequence: string[] = [],
+  audit: object | null = bankAudit,
 ): typeof fetch {
   return async (input, init) => {
     const url = new URL(String(input));
@@ -237,6 +247,10 @@ function settlementFixture(
       sequence.push('journal');
       return Response.json({ settlements: [stored] });
     }
+    if (pathname === payoutPath + '/bank-settlements/' + bankSettlement.id + '/audit') {
+      sequence.push('audit');
+      return audit ? Response.json(audit) : new Response(null, { status: 404 });
+    }
     if (pathname.includes(stripeOrder)) return Response.json(order(stripeOrder, 'stripe'));
     assert.ok(pathname.includes(payHereOrder));
     return Response.json(order(payHereOrder, 'payhere'));
@@ -247,17 +261,33 @@ test('payment smoke matches a PayHere refund audit and a fresh bank payout with 
   const sequence: string[] = [];
   const report = await runPaymentSmoke(settlementConfig, settlementFixture(bankEvidence, bankSettlement, refundAudit, sequence));
   assert.equal(report.passed, true);
-  assert.deepEqual(sequence, ['provider', 'journal']);
+  assert.deepEqual(sequence, ['provider', 'journal', 'audit']);
   assert.deepEqual(report.checks.slice(-2), [
     { check: 'payhere_refund_recovery_audit', status: 'pass', evidence: {
       recoveryRecorded: true, matchesExecution: true, matchesAmount: true,
     } },
     { check: 'stripe_bank_payout_settlement', status: 'pass', evidence: {
       payoutMatches: true, matchesConnectedAccount: true, providerStatus: 'included', stripePayoutStatus: 'paid',
-      settlementRecorded: true, journalRecorded: true, matchesBalanceTransaction: true,
+      settlementRecorded: true, journalRecorded: true, matchesBalanceTransaction: true, ledgerMatches: true,
     } },
   ]);
   assert.doesNotMatch(JSON.stringify(report), /signature|private operator|provider_payment|245000|po_settlement|txn_settlement|18ff5d5f|ce00230d|acct_fixture/);
+});
+
+test('the Stripe bank payout gate needs exact ledger and statement evidence for the same settlement', async () => {
+  for (const audit of [
+    null,
+    { ...bankAudit, journalId: '5ace530e-c6c1-4098-ad24-c36be417a634' },
+    { ...bankAudit, stripeAccountId: 'acct_someoneElse' },
+    { ...bankAudit, checks: { ...bankAudit.checks, settlementPosted: false } },
+    { ...bankAudit, checks: { ...bankAudit.checks, settlementStatement: false } },
+    { ...bankAudit, checks: { ...bankAudit.checks, reversalPosted: true } },
+  ]) {
+    const result = await runPaymentSmoke(settlementConfig, settlementFixture(bankEvidence, bankSettlement, refundAudit, [], audit));
+    assert.equal(result.passed, false);
+    assert.equal(result.checks.at(-1)?.status, audit ? 'review' : 'unavailable');
+    assert.doesNotMatch(JSON.stringify(result), /5ace530e|acct_someoneElse|cc137b3f/);
+  }
 });
 
 test('an independently verified settled payout does not need leftover card funds', async () => {

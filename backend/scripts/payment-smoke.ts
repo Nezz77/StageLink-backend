@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { providerStatus } from '../shared/payments/reconciliation.js';
-import { stripeBankPayoutCheck, stripeBankPayoutId } from '../shared/payments/stripe-bank-payouts.js';
+import { stripeBankPayoutCheck, stripeBankPayoutId, stripeBankSettlementAudit } from '../shared/payments/stripe-bank-payouts.js';
 import { stripeAccountId, stripeCapabilities } from '../shared/payments/stripe-capabilities.js';
 
 const httpsOrigin = z.url({ protocol: /^https$/ }).refine(raw => {
@@ -54,7 +54,7 @@ export const settledRefundAudit = z.object({
   checks: z.object({ approvedRefund: z.boolean(), originalReservation: z.boolean(), settlementPosted: z.boolean(), receiptLinked: z.boolean() }),
 });
 const bankSettlements = z.object({ settlements: z.array(z.object({
-  transferId: z.uuid(), bankPayoutId: stripeBankPayoutId, balanceTransactionId: z.string().nullable(),
+  id: z.uuid(), transferId: z.uuid(), bankPayoutId: stripeBankPayoutId, balanceTransactionId: z.string().nullable(),
   state: z.enum(['settled', 'review_required']), journalId: z.uuid().nullable(), reversalJournalId: z.uuid().nullable(),
 })).max(20) });
 
@@ -258,11 +258,23 @@ export async function runPaymentSmoke(config: ReturnType<typeof paymentSmokeConf
     const settlement = stored.value.settlements.find(row => row.transferId === provider.transferId && row.bankPayoutId === bankPayoutId);
     const journalRecorded = settlement?.state === 'settled' && settlement.journalId !== null && settlement.reversalJournalId === null;
     const matchesBalanceTransaction = included && settlement?.balanceTransactionId === provider.balanceTransactionId;
+    let ledgerMatches = false;
+    if (settlement && journalRecorded && matchesBalanceTransaction && matchesConnectedAccount !== false) {
+      const evidence = await read(path + '/bank-settlements/' + settlement.id + '/audit', stripeBankSettlementAudit);
+      if ('failure' in evidence) return unavailable(check, evidence);
+      const audit = evidence.value;
+      ledgerMatches = audit.passed && audit.state === 'settled' && audit.settlementId === settlement.id &&
+        audit.payoutId === payoutOrderId && audit.transferId === provider.transferId && audit.stripeAccountId === provider.stripeAccountId &&
+        audit.bankPayoutId === bankPayoutId && audit.balanceTransactionId === provider.balanceTransactionId &&
+        audit.journalId === settlement.journalId && audit.checks.originalReservation && audit.checks.transferPosted &&
+        audit.checks.settlementPosted && audit.checks.settlementStatement &&
+        audit.checks.reversalPosted === null && audit.checks.reversalStatement === null;
+    }
     return {
-      check, status: journalRecorded && matchesBalanceTransaction && matchesConnectedAccount !== false ? 'pass' : 'review',
+      check, status: ledgerMatches ? 'pass' : 'review',
       evidence: {
         payoutMatches, matchesConnectedAccount, providerStatus: provider.status, stripePayoutStatus: provider.stripePayoutStatus,
-        settlementRecorded: settlement !== undefined, journalRecorded, matchesBalanceTransaction,
+        settlementRecorded: settlement !== undefined, journalRecorded, matchesBalanceTransaction, ledgerMatches,
       },
     };
   }

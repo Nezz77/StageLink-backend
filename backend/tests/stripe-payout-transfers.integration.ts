@@ -6,6 +6,7 @@ import { createApp } from '../api/src/app.js';
 import { csrfFor } from '../api/src/auth/security.js';
 import { recordCapture } from '../api/src/payments/capture.js';
 import { payoutReservationAccount } from '../api/src/payments/payout-eligibility.js';
+import { auditStripeBankSettlement } from '../api/src/payments/stripe-bank-payout-audit.js';
 import { payoutStatementSmokeConfig, runPayoutStatementSmoke } from '../scripts/payout-statement-smoke.js';
 import { documentKey, issueDocument, processBookingDocuments } from '../shared/booking-documents.js';
 import { readConfig } from '../shared/config.js';
@@ -419,12 +420,15 @@ async function checkPayoutReconciliation(
       assert.equal(allocationView.payoutId, award.id);
       assert.equal(allocationView.execution, 'settled');
       const bankRecord = await deps.db.stripeBankPayoutSettlement.findUniqueOrThrow({ where: { id: settlement.settlement.id } });
+      const awardAuditPath = bankPath + '/' + bankRecord.id + '/audit';
+      assert.equal((await (await fetch(awardAuditPath, admin)).json()).passed, true);
       const savedPayout = await deps.db.payoutOrder.findUniqueOrThrow({ where: { id: award.id } });
       try {
         await deps.db.stripeBankPayoutSettlement.update({
           where: { id: bankRecord.id }, data: { journalId: savedPayout.reservationId },
         });
         assert.equal((await (await fetch(base + 'arbitrations/' + decision.id, customer)).json()).execution, 'review_required');
+        assert.equal((await (await fetch(awardAuditPath, admin)).json()).checks.settlementPosted, false);
       } finally {
         await deps.db.stripeBankPayoutSettlement.update({
           where: { id: bankRecord.id }, data: { journalId: bankRecord.journalId },
@@ -608,6 +612,8 @@ async function checkPayoutReconciliation(
       const journal = await deps.db.journalTransaction.findUniqueOrThrow({ where: { id: settled.settlement.journalId }, include: { entries: true } });
       assert.equal(journal.purpose, 'deposit');
       assert.equal(journal.entries.length, 2);
+      const deductionAuditPath = settlementPath + '/' + settled.settlement.id + '/audit';
+      assert.equal((await (await fetch(deductionAuditPath, admin)).json()).passed, true);
       const from = new Date(now.getTime() - 86_400_000).toISOString().slice(0, 10);
       const to = new Date(now.getTime() + 86_400_000).toISOString().slice(0, 10);
       const report = () => fetch(base + `me/analytics?from=${from}&to=${to}&environment=sandbox`, provider).then(result => result.json());
@@ -619,6 +625,10 @@ async function checkPayoutReconciliation(
       const reversed = await (await post(transferPath, { reconcileOnly: true })).json();
       assert.equal(reversed.state, 'review_required');
       assert.equal(await postedBalance(deps.db, deductionAccount.id), 95000n);
+      const audit = await (await fetch(deductionAuditPath, admin)).json();
+      assert.equal(audit.state, 'review_required');
+      assert.equal(audit.passed, true);
+      assert.equal(audit.checks.reversalPosted, true);
       assert.equal((await report()).settled.paidOutMinor, '0');
       assert.equal(await postedBalance(deps.db, reserved.account.id), 100000n);
       assert.equal(submissions, 1);
@@ -1349,6 +1359,21 @@ async function checkPayoutReconciliation(
         grossMinor: 100000, platformFeeMinor: 5000, netMinor: 95000, destinationRevision: 2,
         bankSettlement: { state: 'settled', settlementId: settlement.id, journalId: settlement.journalId },
       });
+      const auditPath = settlementPath + '/' + settlement.id + '/audit';
+      const expectedChecks = { originalReservation: true, transferPosted: true, settlementPosted: true, settlementStatement: true,
+        reversalPosted: null, reversalStatement: null };
+      assert.equal((await fetch(auditPath, provider)).status, 403);
+      assert.equal((await fetch(settlementPath + '/' + randomUUID() + '/audit', admin)).status, 404);
+      const beforeAudit = gatewayRequests;
+      const auditResponse = await fetch(auditPath, admin);
+      assert.equal(auditResponse.status, 200);
+      assert.equal(auditResponse.headers.get('cache-control'), 'private, no-store');
+      assert.deepEqual(await auditResponse.json(), {
+        settlementId: settlement.id, payoutId, transferId: saved.id, stripeAccountId: stripeId,
+        bankPayoutId: 'po_fixture', balanceTransactionId: 'txn_fixture', journalId: settlement.journalId,
+        environment: 'sandbox', currency: 'LKR', state: 'settled', passed: true, checks: expectedChecks,
+      });
+      assert.equal(gatewayRequests, beforeAudit, 'the journal audit does not call the provider');
       const ledger = await deps.db.journalEntry.findMany({
         where: { transactionId: firstSettlement.settlement.journalId }, include: { account: true, transaction: true },
       });
@@ -1396,6 +1421,30 @@ async function checkPayoutReconciliation(
         },
       });
       assert.deepEqual(await deps.db.bookingDocument.findUnique({ where: { id: statement.id } }), statement);
+      const reversedAudit = await (await fetch(auditPath, admin)).json();
+      assert.equal(reversedAudit.state, 'review_required');
+      assert.equal(reversedAudit.passed, true);
+      assert.deepEqual(reversedAudit.checks, { ...expectedChecks, reversalPosted: true, reversalStatement: true });
+
+      const rollbackFixture = new Error('Discard the synthetic incorrect journal');
+      await assert.rejects(deps.db.$transaction(async tx => {
+        const fund = { currency: 'LKR', purpose: 'service' as const };
+        const clearing = await openAccount(tx, { ...fund, scope: 'gateway:stripe:test', kind: 'clearing' });
+        const bank = await openAccount(tx, { ...fund, scope: 'gateway:stripe:test:bank', kind: 'clearing' });
+        const id = randomUUID();
+        const journalId = await postJournal(tx, { ...fund, source: 'stripe.test.bank_payout.settled', reference: id }, [
+          { accountId: clearing.id, amountMinor: -95000n }, { accountId: bank.id, amountMinor: 95000n },
+        ]);
+        await tx.stripeBankPayoutSettlement.create({
+          data: { id, transferId: saved.id, bankPayoutId: 'po_missingFee', balanceTransactionId: 'txn_missingFee', journalId, actorId: admin.id },
+        });
+        const payout = await tx.payoutOrder.findUniqueOrThrow({ where: { id: payoutId } });
+        const invalid = await auditStripeBankSettlement(tx, payout, id);
+        assert.equal(invalid.passed, false);
+        assert.equal(invalid.checks.settlementStatement, true);
+        assert.equal(invalid.checks.settlementPosted, false);
+        throw rollbackFixture;
+      }), error => error === rollbackFixture);
 
       // Replace synthetic statements with the migration backfill to verify its historical output and replay.
       const historical = await deps.db.$transaction(async tx => {

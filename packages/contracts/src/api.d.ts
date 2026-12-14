@@ -4085,6 +4085,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/payouts/{id}/stripe-transfer/bank-settlements/{settlementId}/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["StripePayoutTransfersController_bankSettlementAudit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/payouts/{id}/stripe-transfer/attempts": {
         parameters: {
             query?: never;
@@ -23879,6 +23895,55 @@ export interface operations {
                             /** Format: date-time */
                             updatedAt: string;
                         } | null;
+                    };
+                };
+            };
+        };
+    };
+    StripePayoutTransfersController_bankSettlementAudit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                settlementId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        settlementId: string;
+                        /** Format: uuid */
+                        payoutId: string;
+                        /** Format: uuid */
+                        transferId: string;
+                        stripeAccountId: string;
+                        bankPayoutId: string;
+                        balanceTransactionId: string | null;
+                        /** Format: uuid */
+                        journalId: string | null;
+                        /** @enum {string} */
+                        environment: "sandbox";
+                        /** @enum {string} */
+                        currency: "LKR";
+                        /** @enum {string} */
+                        state: "settled" | "review_required";
+                        passed: boolean;
+                        checks: {
+                            originalReservation: boolean;
+                            transferPosted: boolean;
+                            settlementPosted: boolean;
+                            settlementStatement: boolean;
+                            reversalPosted: boolean | null;
+                            reversalStatement: boolean | null;
+                        };
                     };
                 };
             };
