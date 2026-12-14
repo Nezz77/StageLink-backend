@@ -36,6 +36,7 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
   const checkoutSessions = new Map<string, object>();
   const providerRefunds = new Map<string, { id: string; status: string; amount: number }>();
   const captureAmounts = new Map<string, number>();
+  const unmatchedRefunds = new Map<string, number>();
   let feeEvidenceUnavailable = false;
   let feeChargeDisputed = false;
   let feeProviderReads = 0;
@@ -103,7 +104,8 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
         id, object: 'payment_intent', livemode: false, currency, amount_received: amount, status: 'succeeded',
         latest_charge: {
           object: 'charge', payment_intent: id, livemode: false, currency, paid: true, captured: true,
-          disputed: feeChargeDisputed, amount_captured: amount, amount_refunded: providerRefunds.get(id)?.amount ?? 0,
+          disputed: feeChargeDisputed, amount_captured: amount,
+          amount_refunded: (providerRefunds.get(id)?.amount ?? 0) + (unmatchedRefunds.get(id) ?? 0),
         },
       });
     }
@@ -131,8 +133,9 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       const matching = providerRefunds.get(url.searchParams.get('payment_intent')!);
       return Response.json({ object: 'list', has_more: false, data: matching ? [matching] : [] });
     }
-    assert.equal(url.pathname, '/v1/refunds/' + providerRefunds.get('pi_service')!.id);
-    return Response.json({ ...providerRefunds.get('pi_service'), status: 'succeeded' });
+    const matching = [...providerRefunds.values()].find(refund => url.pathname === '/v1/refunds/' + refund.id);
+    assert.ok(matching);
+    return Response.json({ ...matching, status: 'succeeded' });
   });
 
   const deps = resources(config);
@@ -291,7 +294,7 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.equal(reconciledCharge.assessment, 'consistent');
     const auditPath = (gateway: 'stripe' | 'payhere', id: string) => base + `admin/refund-executions/${gateway}/${id}/audit`;
     const audited = (gateway: 'stripe' | 'payhere', id: string) => fetch(auditPath(gateway, id), auditAdmin);
-    const verifiedChecks = { approvedRefund: true, originalReservation: true, settlementPosted: true };
+    const verifiedChecks = { approvedRefund: true, originalReservation: true, settlementPosted: true, receiptLinked: true };
     assert.equal((await fetch(auditPath('stripe', settled.id))).status, 401);
     assert.equal((await fetch(auditPath('stripe', settled.id), customer)).status, 403);
     assert.equal((await audited('stripe', randomUUID())).status, 404);
@@ -304,21 +307,50 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       source: 'provider', providerStatus: 'confirmed', checks: verifiedChecks, passed: true,
     });
     const providerRefund = providerRefunds.get('pi_service')!;
-    providerRefunds.set('pi_service', { ...providerRefund, amount: providerRefund.amount + 1 });
+    providerRefunds.set('pi_service', { ...providerRefund, amount: providerRefund.amount - 1 });
     assert.deepEqual(await (await audited('stripe', settled.id)).json(), { ...stripeEvidence, providerStatus: 'unconfirmed', passed: false });
     providerRefunds.set('pi_service', providerRefund);
+    const { sessionId: auditSessionId } = await deps.db.stripeAttempt.findUniqueOrThrow({ where: { orderId: advance.id } });
+    assert.ok(auditSessionId);
+    const auditSession = checkoutSessions.get(auditSessionId);
+    assert.ok(auditSession);
+    try {
+      checkoutSessions.set(auditSessionId, { ...auditSession, payment_intent: 'pi_other' });
+      assert.deepEqual(await (await audited('stripe', settled.id)).json(), { ...stripeEvidence, providerStatus: 'unconfirmed', passed: false });
+    } finally {
+      checkoutSessions.set(auditSessionId, auditSession);
+    }
+    const auditedReceipt = await refundReceipt(settled.id);
+    const receiptSnapshot = auditedReceipt.snapshot as { amountMinor: number };
+    try {
+      await deps.db.bookingDocument.update({
+        where: { id: auditedReceipt.id }, data: { snapshot: { ...receiptSnapshot, amountMinor: receiptSnapshot.amountMinor + 1 } },
+      });
+      assert.deepEqual(await (await audited('stripe', settled.id)).json(), {
+        ...stripeEvidence, providerStatus: 'not_checked', passed: false, checks: { ...verifiedChecks, receiptLinked: false },
+      });
+    } finally {
+      await deps.db.bookingDocument.update({ where: { id: auditedReceipt.id }, data: { snapshot: receiptSnapshot } });
+    }
     assert.deepEqual(submissions, ['pi_service']);
 
     const uncertainDeposit = await (await submit(deposit.id)).json();
     assert.equal(uncertainDeposit.state, 'uncertain');
     assert.equal(await postedBalance(deps.db, deposit.accountId), 150001n);
+    const observedDeposit = providerRefunds.get('pi_deposit');
+    assert.ok(observedDeposit);
+    providerRefunds.delete('pi_deposit');
+    unmatchedRefunds.set('pi_deposit', 20000);
+    const blockedRetry = await (await submit(deposit.id)).json();
+    assert.equal(blockedRetry.state, 'uncertain');
+    assert.equal(blockedRetry.id, uncertainDeposit.id);
+    assert.deepEqual(submissions, ['pi_service', 'pi_deposit']);
+    assert.equal(await postedBalance(deps.db, deposit.accountId), 150001n);
+    unmatchedRefunds.delete('pi_deposit');
     const moment = await databaseNow(deps.db);
     await deps.db.stripeRefundExecution.update({
       where: { id: uncertainDeposit.id }, data: { createdAt: new Date(moment.getTime() - 23 * 3600_000 - 30_000) },
     });
-    const observedDeposit = providerRefunds.get('pi_deposit');
-    assert.ok(observedDeposit);
-    providerRefunds.delete('pi_deposit');
     await serverClock(-120_000, async () => {
       const older = await (await submit(deposit.id)).json();
       assert.equal(older.state, 'uncertain');
@@ -496,6 +528,15 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.equal((await resolveDamageClaim(claim.id)).refundMinor, damageRefundMinor);
     const customerReserve = await reserveAccount(claim.id, 'customer');
     const providerReserve = await reserveAccount(claim.id, 'provider');
+    unmatchedRefunds.set('pi_damage', 20000);
+    const mismatchedDamage = await executeDamage();
+    assert.equal(mismatchedDamage.status, 409);
+    assert.equal((await mismatchedDamage.json()).code, 'STRIPE_REFUND_NOT_ELIGIBLE');
+    assert.equal((await (await readDamage()).json()).execution, null);
+    assert.deepEqual(submissions, ['pi_service', 'pi_deposit']);
+    assert.equal(await postedBalance(deps.db, customerReserve.id), BigInt(damageRefundMinor));
+    assert.equal(await postedBalance(deps.db, providerReserve.id), BigInt(deductionMinor));
+    unmatchedRefunds.delete('pi_damage');
     assert.equal((await (await executeDamage()).json()).state, 'uncertain');
     assert.equal(await postedBalance(deps.db, customerReserve.id), BigInt(damageRefundMinor));
     const damageSettlement = await (await executeDamage()).json();
@@ -508,6 +549,19 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.deepEqual(submissions, ['pi_service', 'pi_deposit', 'pi_damage']);
     assert.equal(await postedBalance(deps.db, customerReserve.id), 0n);
     assert.equal(await postedBalance(deps.db, providerReserve.id), BigInt(deductionMinor));
+    const stripeGatewayKey = createHmac('sha256', Buffer.from(config.AUTH_JWT_SECRET, 'hex')).update('stripe').digest('hex');
+    await deps.redis.del(`${config.AUTH_RATE_PREFIX}:reconciliation-gateway:${stripeGatewayKey}`);
+    const damageAudit = await (await audited('stripe', damageSettlement.id)).json();
+    assert.deepEqual(damageAudit.checks, verifiedChecks);
+    assert.equal(damageAudit.passed, true);
+    try {
+      unmatchedRefunds.set('pi_damage', 1000);
+      assert.deepEqual(await (await audited('stripe', damageSettlement.id)).json(), {
+        ...damageAudit, providerStatus: 'unconfirmed', passed: false,
+      });
+    } finally {
+      unmatchedRefunds.delete('pi_damage');
+    }
     assert.equal((await dashboard(renter)).settled.refundedMinor, String(damageRefundMinor));
     const participantView = await fetch(base + 'bookings/' + claim.bookingId + '/damage-claim', customer);
     assert.equal((await participantView.json()).claim.stripeRefundState, 'succeeded');
@@ -673,6 +727,24 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     }
     assert.equal(await reserveBalance(complete.decision.id, 'customer'), 0n);
     assert.equal(await deps.db.stripeRefundExecution.count({ where: { arbitrationId: complete.decision.id } }), 2);
+    const completedAllocation = () => fetch(base + 'arbitrations/' + complete.decision.id, customer).then(response => response.json());
+    assert.equal((await completedAllocation()).execution, 'settled');
+    const mismatchedRefund = await deps.db.stripeRefundExecution.findFirstOrThrow({ where: { arbitrationId: complete.decision.id } });
+    const beforeMismatch = BigInt((await dashboard(arbitrationProvider)).settled.refundedMinor);
+    try {
+      await deps.db.stripeRefundExecution.update({
+        where: { id: mismatchedRefund.id }, data: { amountMinor: mismatchedRefund.amountMinor - 1 },
+      });
+      assert.equal((await completedAllocation()).execution, 'review_required');
+      assert.equal(BigInt((await dashboard(arbitrationProvider)).settled.refundedMinor),
+        beforeMismatch - BigInt(mismatchedRefund.amountMinor));
+    } finally {
+      await deps.db.stripeRefundExecution.update({
+        where: { id: mismatchedRefund.id }, data: { amountMinor: mismatchedRefund.amountMinor },
+      });
+    }
+    assert.equal((await completedAllocation()).execution, 'settled');
+    assert.equal(BigInt((await dashboard(arbitrationProvider)).settled.refundedMinor), beforeMismatch);
     const providerOnly = await arbitration(0);
     const countBeforeZero = submissions.length;
     for (const order of providerOnly.orders) {
@@ -741,6 +813,8 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       const mismatch = await (await fetch(feeAuditPath, arbitrationAdmin)).json();
       assert.equal(mismatch.passed, false);
       assert.equal(mismatch.checks.originalPosting, false);
+      assert.equal((await feeView()).stripeFeeState, 'review_required');
+      assert.equal((await feeView()).execution, 'review_required');
     } finally {
       await deps.db.stripeArbitrationFeeSettlement.update({ ...feeRow, data: { amountMinor: 10000 } });
     }
@@ -888,6 +962,7 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     }
     await resetPayHereLimit();
     payHereStatus = 'REFUNDED';
+    const beforePayHereRecovery = BigInt((await dashboard(arbitrationProvider)).settled.refundedMinor);
     const beforeRecovery = await databaseNow(deps.db);
     const recoveredResponses = await serverClock(-120_000, () =>
       Promise.all([recoverPayHere(uncertain.id), recoverPayHere(uncertain.id)]));
@@ -911,6 +986,8 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.equal(recoveredExecution.settlementId, recovery.journalId);
     assert.equal(recoveredExecution.updatedAt.toISOString(), recovery.createdAt);
     assert.equal(recoveredExecution.settlement?.reference, 'recovery:' + uncertain.id);
+    assert.equal(BigInt((await dashboard(arbitrationProvider)).settled.refundedMinor),
+      beforePayHereRecovery + BigInt(recoveredExecution.amountMinor));
     await resetPayHereLimit();
     assert.deepEqual(await (await audited('payhere', uncertain.id)).json(), {
       ...payHereEvidence, executionId: uncertain.id, source: 'audited_recovery',
@@ -1291,6 +1368,8 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       };
       const report = await runPayoutStatementSmoke(smoke, checkTransport);
       assert.equal(report.passed, true, JSON.stringify(report));
+      assert.deepEqual(report.checks.find(check => check.check === 'payout_ledger_matches_document'),
+        { check: 'payout_ledger_matches_document', passed: true });
       const wrongAmount = await runPayoutStatementSmoke(smoke, async (input, init) => {
         const url = new URL(String(input));
         const response = await localFetch(new URL(url.pathname, base), init);

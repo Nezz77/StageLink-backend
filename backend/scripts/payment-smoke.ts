@@ -16,6 +16,9 @@ const settings = z.object({
   STAGELINK_SMOKE_PAYHERE_ORDER_ID: z.uuid().optional(),
   STAGELINK_SMOKE_STRIPE_ACCOUNT_ID: stripeAccountId.optional(),
   STAGELINK_SMOKE_RECOVERY_ORDER_ID: z.uuid().optional(),
+  STAGELINK_SMOKE_STRIPE_RECOVERY_ORDER_ID: z.uuid().optional(),
+  STAGELINK_SMOKE_PAYHERE_RECOVERY_ORDER_ID: z.uuid().optional(),
+  STAGELINK_SMOKE_REQUIRE_GATEWAY_RECOVERIES: z.enum(['true', 'false']).default('false'),
   STAGELINK_SMOKE_PAYHERE_REFUND_EXECUTION_ID: z.uuid().optional(),
   STAGELINK_SMOKE_PAYHERE_REFUND_AMOUNT_MINOR: positiveMinor.optional(),
   STAGELINK_SMOKE_STRIPE_SETTLED_REFUND_ID: z.uuid().optional(),
@@ -48,7 +51,7 @@ export const settledRefundAudit = z.object({
   executionId: z.uuid(), gateway: paymentGateway, currency: z.literal('LKR'), environment: z.literal('sandbox'),
   amountMinor: z.number().int().positive(), source: z.enum(['provider', 'audited_recovery']).nullable(),
   providerStatus: z.enum(['confirmed', 'unconfirmed', 'unavailable', 'not_checked', 'changed']), passed: z.boolean(),
-  checks: z.object({ approvedRefund: z.boolean(), originalReservation: z.boolean(), settlementPosted: z.boolean() }),
+  checks: z.object({ approvedRefund: z.boolean(), originalReservation: z.boolean(), settlementPosted: z.boolean(), receiptLinked: z.boolean() }),
 });
 const bankPayoutCheck = stripeBankPayoutEvidence.extend({ transferId: z.uuid(), bankPayoutId: stripeBankPayoutId });
 const bankSettlements = z.object({ settlements: z.array(z.object({
@@ -78,20 +81,39 @@ export function paymentSmokeConfig(env: NodeJS.ProcessEnv, token: string) {
     STAGELINK_SMOKE_ORIGIN: origin, STAGELINK_SMOKE_GATEWAY: gateway,
     STAGELINK_SMOKE_STRIPE_ORDER_ID: configuredStripeOrder, STAGELINK_SMOKE_PAYHERE_ORDER_ID: configuredPayHereOrder,
     STAGELINK_SMOKE_STRIPE_ACCOUNT_ID: configuredAccount,
-    STAGELINK_SMOKE_RECOVERY_ORDER_ID: recoveryOrder,
+    STAGELINK_SMOKE_RECOVERY_ORDER_ID: legacyRecoveryOrder,
+    STAGELINK_SMOKE_STRIPE_RECOVERY_ORDER_ID: stripeRecoveryOrder,
+    STAGELINK_SMOKE_PAYHERE_RECOVERY_ORDER_ID: payHereRecoveryOrder,
+    STAGELINK_SMOKE_REQUIRE_GATEWAY_RECOVERIES: requireGatewayRecoveries,
     STAGELINK_SMOKE_PAYHERE_REFUND_EXECUTION_ID: refundExecutionId, STAGELINK_SMOKE_PAYHERE_REFUND_AMOUNT_MINOR: refundAmount,
     STAGELINK_SMOKE_STRIPE_PAYOUT_ORDER_ID: payoutOrderId, STAGELINK_SMOKE_STRIPE_BANK_PAYOUT_ID: bankPayoutId,
   } = result.data;
   const stripeOrder = gateway !== 'payhere' ? configuredStripeOrder?.toLowerCase() : undefined;
   const payHereOrder = gateway !== 'stripe' ? configuredPayHereOrder?.toLowerCase() : undefined;
   const connectedAccountId = gateway !== 'payhere' ? configuredAccount : undefined;
+  if (legacyRecoveryOrder && (stripeRecoveryOrder || payHereRecoveryOrder)) {
+    throw new SmokeConfigError('Use either the general recovery fixture or gateway-specific recovery fixtures.');
+  }
+  if ((gateway === 'stripe' && payHereRecoveryOrder) || (gateway === 'payhere' && stripeRecoveryOrder)) {
+    throw new SmokeConfigError('Use recovery fixtures for the selected gateways only.');
+  }
   const missing: string[] = [];
   if (gateway !== 'payhere' && !stripeOrder) missing.push('STAGELINK_SMOKE_STRIPE_ORDER_ID');
   if (gateway !== 'stripe' && !payHereOrder) missing.push('STAGELINK_SMOKE_PAYHERE_ORDER_ID');
   if (gateway === 'both' && !connectedAccountId) missing.push('STAGELINK_SMOKE_STRIPE_ACCOUNT_ID');
+  if (requireGatewayRecoveries === 'true') {
+    if (gateway !== 'payhere' && !stripeRecoveryOrder) missing.push('STAGELINK_SMOKE_STRIPE_RECOVERY_ORDER_ID');
+    if (gateway !== 'stripe' && !payHereRecoveryOrder) missing.push('STAGELINK_SMOKE_PAYHERE_RECOVERY_ORDER_ID');
+  }
   if (missing.length) throw new SmokeConfigError('Check payment smoke settings: ' + missing.join(', '));
 
-  const orderIds = [stripeOrder, payHereOrder, recoveryOrder?.toLowerCase()].filter(id => id !== undefined);
+  const recoveryOrder = legacyRecoveryOrder?.toLowerCase();
+  const gatewayRecoveries = ([
+    ['stripe', stripeRecoveryOrder],
+    ['payhere', payHereRecoveryOrder],
+  ] as const).flatMap(([provider, orderId]) => orderId ? [{ provider, orderId: orderId.toLowerCase() }] : []);
+  const orderIds = [stripeOrder, payHereOrder, recoveryOrder, ...gatewayRecoveries.map(fixture => fixture.orderId)]
+    .filter(id => id !== undefined);
   if (new Set(orderIds).size !== orderIds.length) {
     throw new SmokeConfigError('Use distinct sandbox orders for the checkout and recovery fixtures.');
   }
@@ -112,7 +134,7 @@ export function paymentSmokeConfig(env: NodeJS.ProcessEnv, token: string) {
   return {
     origin: new URL(origin).origin, token: access.data, gateway, connectedAccountId,
     settledRefunds,
-    stripeOrder, payHereOrder, recoveryOrder: recoveryOrder?.toLowerCase(),
+    stripeOrder, payHereOrder, recoveryOrder, gatewayRecoveries,
     payHereRefund: gateway !== 'stripe' && refundExecutionId && refundAmount
       ? { executionId: refundExecutionId.toLowerCase(), amountMinor: refundAmount } : undefined,
     stripeBankPayout: gateway !== 'payhere' && payoutOrderId && bankPayoutId
@@ -185,13 +207,14 @@ export async function runPaymentSmoke(config: ReturnType<typeof paymentSmokeConf
     return { check, status: passed ? 'pass' : 'review', evidence };
   }
 
-  async function checkRecovery(orderId: string): Promise<Check> {
-    const check = 'checkout_capture_recovery_audit';
+  async function checkRecovery(orderId: string, provider?: Gateway): Promise<Check> {
+    const check = provider ? `${provider}_checkout_capture_recovery_audit` : 'checkout_capture_recovery_audit';
+    const expectedGateway = provider ?? config.gateway;
     const path = `admin/payment-orders/${orderId}/reconciliation`;
     const result = await read(path + '/recoveries', recoveries);
     if ('failure' in result) return unavailable(check, result);
     const recorded = result.value.items.find(row => row.orderId === orderId && row.outcome === 'captured' && row.journalId !== null &&
-      (config.gateway === 'both' || row.gateway === config.gateway));
+      (expectedGateway === 'both' || row.gateway === expectedGateway));
     if (!recorded) return { check, status: 'review', evidence: { recorded: false } };
 
     const current = await read(path, reconciliation.extend({ recoveryCaptureVerified: z.boolean() }));
@@ -262,6 +285,7 @@ export async function runPaymentSmoke(config: ReturnType<typeof paymentSmokeConf
     ...(payHereOrder ? [checkOrder('payhere', payHereOrder)] : []),
     ...(connectedAccountId ? [checkStripe(connectedAccountId)] : []),
     ...(config.recoveryOrder ? [checkRecovery(config.recoveryOrder)] : []),
+    ...config.gatewayRecoveries.map(fixture => checkRecovery(fixture.orderId, fixture.provider)),
     ...(payHereRefund ? [checkPayHereRefund(payHereRefund.executionId, payHereRefund.amountMinor)] : []),
     ...config.settledRefunds.map(checkSettledRefund),
     ...(stripeBankPayout ? [checkBankPayout(stripeBankPayout.payoutOrderId, stripeBankPayout.bankPayoutId)] : []),

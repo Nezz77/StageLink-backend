@@ -2,6 +2,142 @@
 
 Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 13 December encrypted reminder and campaign receipt rehearsal
+
+An isolated deployment of Mac build `3982a5845c2472af0caff198e3dc1cf7978e8865a409aaeb731406a46abc4731` sent one synthetic booking reminder and one synthetic single-recipient campaign through authenticated STARTTLS to Ethereal. Both provider captures showed the expected subjects and Message-IDs. The administration check matched each captured header to the same member's accepted delivery record and passed all eight checks. Repeating the worker scans issued no duplicate messages. Cleanup removed the disposable database, Redis and local configuration. The normal Mac preview stayed ready on the same build. Production inbox and handset delivery remain open. [Ethereal test relay documentation](https://nodemailer.com/guides/testing-with-ethereal).
+
+## 13 December recipient-specific email delivery evidence
+
+The reminder and campaign workers save the exact Message-ID when SMTP accepts the message. The staging checker compares original inbox headers against the saved IDs and the same member's reminder and campaign delivery records. Earlier accepted records keep their status but require fresh messages to supply evidence. The migration and generated API contracts passed locally. The isolated suite passed 133 unit and 58 integration tests, including matches against Mailpit headers, denial for a wrong member, and rejection of a fabricated sender domain or a legacy record without a saved ID.
+
+The Mac preview restored its database into a fresh copy and applied schema `20261213234000_email_delivery_message_ids`. The migration preserved existing values and sequences, left both new columns empty on earlier records, and was a no-op on repeat. The previous image and database remain available for rollback. After correcting the gateway configuration path, all eleven release checks passed on fingerprint `3982a5845c2472af0caff198e3dc1cf7978e8865a409aaeb731406a46abc4731`. The new administrator delivery route returned HTTP 401 with `private, no-store` without authentication. Signed-in Vercel verification for this build, external inbox delivery and handset delivery remain open.
+
+## 13 December release restore and provider evidence
+
+The exact Mac build `6c34b10e0ebb1e844c1e69726d065bf27431f9395095ff2e0cbfc61482d96474` restored one PostgreSQL snapshot and the corresponding private object archive into fresh volumes. The current API and worker, the preceding build `d554c56c5126c5882959566e23bb4d1c2148d180bcb1f3a9b015965f575f1845`, and the reapplied update all served the same two booking receipts byte for byte with the original sessions. The rehearsal also checked verified administrator access rules, three synthetic SMS delivery records and the member's private campaign receipt. Cleanup removed the test stack and archives. The regular preview's readiness response matched before and after.
+
+The public Mac HTTPS relay rejected anonymous requests to fifteen private endpoints on the same build. These covered administrator and member live analytics, booking document list and preview, PDF download, Stripe and PayHere refund audits, payment reconciliation and recovery history, dispute and arbitration reads, both arbitration fee audits, the manual payout audit and a member campaign receipt. Each returned HTTP 401 with StageLink `UNAUTHORIZED` and `Cache-Control: private, no-store`. Checks used synthetic IDs, and the release readiness response matched before and after.
+
+A read-only check of the running API and worker confirmed Stripe test checkout is configured, PayHere checkout and retrieval are unconfigured, and there is no registered document issuer. Mail still routes to the local Mailpit inbox. Text.lk uses the demo sender, and verification, reminder and campaign SMS are disabled on this preview. The rehearsal made no provider calls. The protected Vercel endpoint redirects unsigned clients to sign-in. The project owner opened the signed-in readiness route and supplied its JSON. It matched the direct Mac HTTPS response field for field, including the current fingerprint, schema version and PostgreSQL and Redis status. The manual screen-reader walkthrough and real provider or production evidence remain open.
+
+## 13 December booking PDF upload recovery
+
+An object storage upload error now leaves a valid invoice, receipt or settlement statement pending. A worker retries after the existing PostgreSQL lease expires. The regression simulated a lost response after the object was stored. The worker removed that attempt's object, kept the PDF unavailable during the wait, and published exactly one replacement when two workers tried to recover it. The isolated build passed all 133 unit and 58 integration tests. The twelve PDFs generated by the exact image passed PDF/UA-1 and matched the earlier Safari accessibility samples byte for byte.
+
+The active preview database passed its restore drill. The new Mac API and worker passed all eleven release checks on fingerprint `6c34b10e0ebb1e844c1e69726d065bf27431f9395095ff2e0cbfc61482d96474` and schema `20261213160000_refund_receipt_issuer`. Vercel redirects unsigned requests to sign-in. The project owner confirmed the same build from the signed-in readiness route. The manual screen-reader walkthrough remains open.
+
+## 13 December signed Stripe arbitration settlement and reversal
+
+The Mac ran the Stripe test arbitration rehearsal in an isolated deployment on fingerprint `d554c56c5126c5882959566e23bb4d1c2148d180bcb1f3a9b015965f575f1845` and schema `20261213160000_refund_receipt_issuer`. Hosted Checkout charged SGD 23.36 in test mode and returned to protected Vercel. The signed Stripe callback posted the LKR 6,000 booking advance. StageLink independently retrieved the matching capture.
+
+The customer opened a dispute and was denied access to the decision command. A verified administrator approved LKR 5,900 for the customer and LKR 100 in platform fees, with zero for the artist. Repeating the decision returned the same award. Fee settlement was denied before the refund. Stripe confirmed one SGD 22.97 refund, and the retry returned the same execution. The administrator audit matched the refund to the posting and receipt. The customer could download the private refund PDF and the artist received HTTP 404. StageLink posted and audited the LKR 100 fee, showed the award as settled and reported the refund and fee in the artist's analytics.
+
+A separate SGD 0.39 test refund at Stripe fully refunded the charge. Reconciliation detected the changed Stripe balance, reversed the fee once, restored the reserve and put the award in review. The reversal audit passed and net fee revenue returned to zero. Cleanup removed the temporary webhook, gateway route and disposable services. The regular Mac preview returned the same readiness response before and after. P16 still requires the partial PayHere refund, provider payout and fee settlement evidence. [Stripe sandbox testing](https://docs.stripe.com/testing).
+
+## 13 December signed Stripe rental deposit capture and claim refund
+
+The Mac ran an isolated Stripe test rehearsal on fingerprint `d554c56c5126c5882959566e23bb4d1c2148d180bcb1f3a9b015965f575f1845` and schema `20261213160000_refund_receipt_issuer`. Chrome completed the LKR 1,500 rental deposit in hosted Stripe Checkout and returned to the protected Vercel site. Stripe delivered a signed capture callback to the isolated API. StageLink posted the deposit and independently retrieved the matching paid Checkout Session.
+
+The fixture's customer accepted a damage claim and a verified administrator reserved LKR 1,200 for the customer and LKR 300 for the renter. Stripe confirmed one LKR 1,200 refund, a retry returned the same execution, and StageLink's provider, ledger and receipt audit passed. The customer downloaded both private PDFs. An unrelated account received HTTP 404 and an anonymous request received HTTP 401. The renter's daily and period analytics reported LKR 1,200 refunded and zero payout. P14 still requires evidence of a settled renter deduction and the corresponding PayHere routes.
+
+After the check, cleanup refunded the remaining LKR 300 in Stripe test mode and verified the original test charge was fully refunded. The temporary webhook, gateway route, services and fixture records were removed. The regular Mac preview returned the same readiness response before and after the rehearsal. [Stripe sandbox testing](https://docs.stripe.com/testing).
+
+## 13 December refund reporting journal reconciliation
+
+Administrator and provider analytics count a gateway refund when the posted journal matches its provider reference or audited PayHere recovery, the original refund reserve debit and the corresponding gateway clearing credit. A regression shows that an execution amount that differs from the posting is excluded and that restoring the match restores the total. A valid recovery contributed its exact LKR amount. All 133 unit tests and 58 PostgreSQL integration tests passed in an isolated stack.
+
+The Mac API and worker passed all eleven readiness and gateway checks on fingerprint `d554c56c5126c5882959566e23bb4d1c2148d180bcb1f3a9b015965f575f1845` and schema `20261213160000_refund_receipt_issuer`. The signed-in Vercel readiness page matched the build. The preceding worker build's twelve PDF samples passed PDF/UA-1 and matched the earlier Safari accessibility samples byte for byte. Native viewer access was unavailable for the manual screen-reader walkthrough. Live settlement evidence and manual accessibility sign-off remain open.
+
+## 13 December protected Vercel booking invoice verification
+
+Signed-in Chrome reached the protected Vercel readiness route and reported fingerprint `0ea17dedac96cf246d9558563421fc41ec5948009ae737d1307e1584446d608a`, schema `20261213160000_refund_receipt_issuer`, and PostgreSQL and Redis available. The response matched the direct Mac relay. An unsigned request to Vercel returned HTTP 302. With access to Vercel but no StageLink session, Chrome received StageLink's HTTP 401 from the arbitration route.
+
+A disposable customer signed in, opened a seeded unpaid rental booking and saw its LKR 12,000 invoice and LKR 6,000 advance requirement. The Mac worker rendered the private sandbox invoice, and the booking drawer displayed the PDF and download link. Reload restored the customer session. An unrelated test customer signed in and saw an empty booking list. Cleanup removed all three fixture accounts, StageLink sessions, booking records and the stored invoice. The test created no payment orders. Provider settlement, production document issuance and screen-reader sign-off remain open. [Protected Vercel preview](https://stagelink-git-frontend-nezz77.vercel.app).
+
+## 13 December arbitration settlement status
+
+The arbitration read now uses a single database snapshot to compare the approved allocations with their posted settlement records. It verifies the exact debit and credit for each awarded customer refund and standalone fee. A provider award needs the matching payout order and a valid bank or independently reviewed manual settlement posting. Invalid or conflicting settlement evidence reports `review_required`. The read does not ask a provider to execute or reconcile a payment. [Arbitration workflow](README.md#booking-disputes).
+
+The isolated build passed 133 unit and 58 integration tests. Regressions covered a changed refund amount, the wrong bank settlement journal and a mismatched fee. Valid refund and payout fixtures remained settled, and reversed payments still required review. The active PostgreSQL preview restore passed. All eleven Mac preview checks passed on fingerprint `0ea17dedac96cf246d9558563421fc41ec5948009ae737d1307e1584446d608a` and schema `20261213160000_refund_receipt_issuer`. The public HTTPS relay returned a private, non-cacheable HTTP 401 for an anonymous arbitration read. External settlement for P16 remains open. [Signed-in Vercel verification for this build](#13-december-protected-vercel-booking-invoice-verification).
+
+## 13 December gateway refund capture and receipt audit
+
+The administrator audit now requires a posted capture for the original booking and a customer receipt snapshot that matches the same order, refund execution, refund amount and settlement journal. A Stripe audit checks that the original Checkout Session resolves to the saved PaymentIntent. It also compares the charge's total refunded amount with StageLink's posted refunds and checks the individual refund. The payment and payout verification commands require the new receipt check. The audit only retrieves records. [Audit requirements](README.md#sandbox-payment-reconciliation).
+
+The isolated build passed all 133 unit and 58 integration tests. The regression verified a matching rental refund and rejected a mismatched PaymentIntent, an extra provider refund and a receipt with the wrong amount. The active Mac database passed the restore drill. The Mac API and worker passed all eleven release checks on build `066e7c0e662b34663fb1f99d92219e07896d49ba991f6906a5bda80071a535d9` and schema `20261213160000_refund_receipt_issuer`. An anonymous request to the deployed audit returned HTTP 401 with `private, no-store`. This rollout used no provider transactions. Vercel redirected the unsigned readiness request to sign-in. Verification in a signed-in browser and the real provider release checks remain open.
+
+## 13 December Stripe refund submission balance check
+
+Stripe test refunds for cancellations, rental claims and arbitration now compare the captured charge's refunded amount with StageLink's posted refunds in the charge currency before submitting. New submissions require an undisputed charge, sufficient remaining balance and no other open refund on the same order. An existing refund can still be retrieved and reconciled. A retry that would send a new request checks the charge balance again. [Stripe Charge object](https://docs.stripe.com/api/charges/object).
+
+The isolated candidate passed 133 unit tests, 58 integration tests and PostgreSQL restore. The tests blocked a rental refund when another refund appeared in Stripe and kept both the customer refund and renter deduction reserved. They also blocked a repeat submission when the provider and ledger totals differed, and recovered the original execution when its matching provider receipt became visible. Generated API contracts matched the previous versions.
+
+The active Mac database passed its restore drill. The API and worker passed eleven release checks on fingerprint `b25fbf7cf22cfce9fe4269cead6e23227f3d7ee8feb5cfcd789e2f3fb515b232` and schema `20261213160000_refund_receipt_issuer`. The rental refund route rejected an unsigned request with HTTP 401, and refund submission stayed disabled on the regular preview. This release check sent no refund. P14 still requires signed rental capture and settlement evidence.
+
+## 13 December Stripe test rental refund adapter
+
+The current Mac worker ran its Stripe refund adapter against a LKR 1,500 PaymentIntent created with Stripe's documented sandbox payment method. Stripe confirmed one LKR 1,200 partial refund and showed LKR 300 still captured. StageLink recovered the same refund on retry and rejected a mismatched amount. Cleanup refunded the remaining LKR 300 in test mode. This check exercised the provider adapter without posting to the StageLink ledger. [Stripe sandbox testing](https://docs.stripe.com/testing).
+
+In a separate rental rehearsal, StageLink created an LKR 1,500 deposit Checkout Session. Stripe presented an hCaptcha challenge in the automated browser, so the session stayed unpaid. The test closed the session and removed its webhook and disposable services. The Mac preview's configuration and readiness matched before and after. P14 still requires a signed capture for the rental and a verified claim refund, deduction payout and applicable PayHere settlement. [Rental refund and payout procedures](README.md#deposit-claims).
+
+## 13 December receipt recovery on the current Mac build
+
+An isolated rehearsal restored PostgreSQL and private object storage to fresh volumes. The running Mac image `7a12277fe37539ee6b6f211aebe4177c202f351bdd52be22f64caa2f87f3cab1` and its rollback image `a26d6fd5671815ee9d6c19e53e66211e74cfed376150ca30be6340b405cd5a95` used schema `20261213160000_refund_receipt_issuer`. Both served the original LKR receipt and the two-currency receipt byte for byte to the original customer and verified administrator sessions. The regional receipt preserved the fictional issuer snapshot, the LKR ledger amount and the SGD charge. Anonymous, unrelated and unverified viewers were denied as expected.
+
+The restored SMS verification, reminder and campaign records retained their receipt identifiers and timestamps. The member campaign receipt stayed private on both images. Reapplying the current image passed all eight SMS audit checks with simulated provider responses. The original Mac preview returned identical readiness before and after the rehearsal. Cleanup removed the temporary services, volumes and archives.
+
+The current Mac worker generated twelve synthetic PDFs in a network-isolated container. All twelve passed veraPDF 1.30.4's PDF/UA-1 profile and the Poppler heading and field order check. The files matched the earlier Safari accessibility-tree samples byte for byte. Actual screen-reader output still needs a manual walkthrough. The combined review's Node and Python jobs passed at runtime commit `ff7bf21`. [GitHub checks](https://github.com/Nezz77/StageLink-backend/actions/runs/49131287509).
+
+A read-only inventory of the running Mac API, worker and database confirmed Stripe test checkout configuration, no PayHere checkout or retrieval configuration, no registered document issuer and no confirmed SMS, payment or settlement fixtures in the active preview. Email still goes to Mailpit. Text.lk still uses the demo sender and all SMS sending flags are disabled. The rehearsal contacted no payment or SMS provider. The protected Vercel route still redirects unsigned requests to sign-in. Signed-in verification of this build, real provider settlement evidence and final P18 sign-off remain open. [Combined backend review](https://github.com/Nezz77/StageLink-backend/pull/197).
+
+## 13 December Text.lk receipt audit
+
+The staging worker can check existing Text.lk receipts for a controlled member's completed OTP verification, booking reminder and promotional campaign. The audit requires locally delivered records for the same recipient and three distinct provider IDs before requesting any receipts. It uses GET requests, works with delivery disabled and returns check results without recipient or provider identifiers.
+
+The isolated candidate passed 133 unit tests, 58 integration tests and the PostgreSQL restore check. Simulated Text.lk responses verified receipt matching and rejected a mismatched recipient. The active preview database passed its restore drill before the API and worker were updated. All eleven Mac preview checks passed on fingerprint `7a12277fe37539ee6b6f211aebe4177c202f351bdd52be22f64caa2f87f3cab1` and schema `20261213160000_refund_receipt_issuer`. The deployed audit rejected missing fixture records before requesting provider receipts. This run sent no messages. P17 still requires delivery to a controlled real inbox and handset. [Audit command](README.md#staging-sms-delivery-evidence).
+
+## 13 December payout and SMS gateway privacy checks
+
+The release verifier now checks the manual payout audit and member SMS campaign receipt through the direct public Mac HTTPS relay. Both routes must return StageLink's HTTP 401 response with `Cache-Control: private, no-store` for an anonymous request. Tests rejected exposed results, proxy-generated sign-in responses and cacheable denials.
+
+All eleven release checks passed against the Mac preview on fingerprint `a26d6fd5671815ee9d6c19e53e66211e74cfed376150ca30be6340b405cd5a95` and schema `20261213160000_refund_receipt_issuer`. Requests used synthetic IDs and supplied no credentials. The signed-in Vercel check still requires browser access. The combined backend review passed both GitHub checks. [GitHub workflow](https://github.com/Nezz77/StageLink-backend/actions/runs/49103010339).
+
+## 13 December combined backend review
+
+The integration branch includes all 18 review heads from backend PRs #179–#196. Its server build matches the running Mac payout audit fingerprint `a26d6fd5671815ee9d6c19e53e66211e74cfed376150ca30be6340b405cd5a95` on schema `20261213160000_refund_receipt_issuer`. The combined review brings the provider checks, private documents, communications evidence and release verification together against `main`. The open checklist items still require provider, production or manual release evidence.
+
+## 13 December payout statement verification against the ledger
+
+When a payout order is supplied, the statement verifier now requires the matching manual payout ledger audit as well as the review record and private PDF. Missing audits, a mismatched order or amount, an unverified reserve and inconsistent reversal evidence fail the check. The provider, administrator and customer PDF access checks still run.
+
+The isolated Mac test image passed 133 unit tests and twelve payout and refund integration tests. Those tests exercised the actual audit and PDF endpoints for a service payout reversal, a rental deduction and a dispute award. External bank and payment-provider evidence remains required. [Payout statement command](README.md#verify-payout-statements-on-staging).
+
+## 13 December manual payout ledger audit
+
+The administrator can audit a specific manual sandbox payout revision. The read-only check matches the original reserve, independent review, settlement debits and credits, and the private statement snapshot. For a reversal it verifies that the same accounts and amounts were offset and that a separate statement references the original journal.
+
+The isolated Mac candidate passed 132 unit tests and twelve focused payout and refund integration tests. Pending reviews, unrelated actors and a statement with a mismatched amount failed their checks. Production banking still requires an authorized payout route and independent bank evidence. [Manual payout audit](README.md#verify-payout-statements-on-staging).
+
+The exact Mac candidate passed all 132 unit tests and 58 integration tests. The active database passed its restore drill before deployment. The API and worker reused schema `20261213160000_refund_receipt_issuer` and the public HTTPS relay returned fingerprint `a26d6fd5671815ee9d6c19e53e66211e74cfed376150ca30be6340b405cd5a95`. All nine release checks passed. An unsigned request to the new audit returned HTTP 401 with `private, no-store`. The previous image is retained as `stagelink-backend:rollback-before-manual-ledger-audit`. Vercel continued to require sign-in. Browser access was unavailable for signed-in verification of this build. [Backend PR #195](https://github.com/Nezz77/StageLink-backend/pull/195).
+
+## 13 December email delivery evidence matching
+
+The communications verifier can match the original inbox Message-IDs for a booking reminder and a one-recipient campaign to their accepted administrator records. The isolated test used the real SMTP worker functions, a private Mailpit inbox and the administrator APIs. Both messages matched, and substituted Message-IDs were rejected. The verifier returns check results without exposing inbox headers or credentials.
+
+The current Mac preview passed the no-send SMTP connection check and both administrator reminder queue reads. Mailpit is reachable in development mode, so the encrypted SMTP check failed as expected. Email and SMS reminders were disabled. Text.lk was configured. The diagnostic sent no messages. The temporary administrator and session were removed. P17 still requires external inbox and handset delivery. [Email evidence settings](README.md#communication-readiness).
+
+## 13 December hosted verification PDF access and revocation
+
+All ten verification PDF checks passed through the public HTTPS relay to Mac build `067a58e439e5ebce61beb9fabf5a77f82f60ee60f4f8a44686a20b429e92cb6c` on schema `20261213160000_refund_receipt_issuer`. The owner downloaded ready synthetic PDFs for both pending and closed cases. A verified administrator received the same bytes as the owner for the pending case. An unverified administrator, an unrelated user and unsigned download requests were denied. Successful downloads had private, non-cacheable attachment headers.
+
+After the fictional case was closed, the existing administrator URL returned HTTP 401 and a new grant returned HTTP 404. The existing owner URL still returned the same PDF bytes until its session was revoked. It then returned HTTP 401. The rehearsal seeded ready synthetic files to verify hosted delivery and access transitions. Cleanup verified that the fixture accounts, sessions, cases and stored objects were removed. P16 still requires settlement evidence for the hosted arbitration flow. [Verification PDF smoke check](README.md#provider-verification).
+
+## 13 December checkout recovery verification for both gateways
+
+The read-only payment verifier can require separate recovery orders for Stripe and PayHere alongside their signed-callback checkout orders. It checks each recovery's history and current gateway evidence and rejects a fixture assigned to the wrong gateway. The earlier single-order check is still available when working with one fixture.
+
+The isolated Mac test image passed 132 unit tests and six payment reconciliation and recovery integration tests. Tests used simulated providers and the same API build and schema as the Mac preview. The Mac relay remained ready on fingerprint `067a58e439e5ebce61beb9fabf5a77f82f60ee60f4f8a44686a20b429e92cb6c`. This update changes the verifier only. P11 still needs the actual PayHere capture and recovery evidence and a supported Stripe Connect account. [Payment verification settings](README.md#sandbox-payment-reconciliation).
+
 ## 13 December refund receipt issuer continuity
 
 New Stripe and PayHere sandbox refund receipts inherit the registered issuer snapshot from the exact original capture receipt. This also covers independently reviewed manual PayHere refunds. The PostgreSQL migration adds the snapshot when a new refund receipt is inserted. Existing records keep their stored snapshots and PDF files. The API contract exposes the optional issuer on the refund snapshot.

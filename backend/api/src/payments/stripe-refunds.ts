@@ -9,13 +9,14 @@ import { observeStripe } from '../../../shared/payments/reconciliation.js';
 import { stripeCharge } from '../../../shared/payments/stripe.js';
 import { stripeRefundShare } from '../../../shared/payments/stripe-currencies.js';
 import { processStripeRefund } from '../../../shared/payments/stripe-refunds.js';
+import { readStripeCapturedCharge } from '../../../shared/payments/stripe-transfers.js';
 import { PublicError } from '../auth/errors.js';
 import type { AuthService } from '../auth/service.js';
 import { lockBooking, paymentBlocked } from '../bookings/lifecycle.js';
 import { ProfileService } from '../profiles/service.js';
 import { lockPaymentOrder } from './capture.js';
 import { parse, schema, uuid } from './orders.js';
-import { findReservedFunds, refundTarget, requireRecentIndependentAdmin, settleRefund, type RefundKey, type RefundTarget } from './refund-reservations.js';
+import { findReservedFunds, refundTarget, requireRecentIndependentAdmin, settledStripeRefundTotals, settleRefund, type RefundKey, type RefundTarget } from './refund-reservations.js';
 
 const empty = z.object({}).strict();
 const execution = z.object({
@@ -42,6 +43,13 @@ function hasValidCapture(target: RefundTarget) {
   const stripe = target.order?.stripeAttempt;
   return target.approved && !target.order?.payhereAttempt && Boolean(stripe?.sessionId && stripe.journal?.postedAt &&
     stripe.journal.source === 'stripe.test.capture' && stripe.journal.reference === stripe.sessionId);
+}
+
+function matchesRefundBalance(
+  charge: Awaited<ReturnType<typeof readStripeCapturedCharge>>, settledMinor: number, requestedMinor: number,
+) {
+  return charge !== null && !charge.disputed && charge.amount_refunded === settledMinor &&
+    requestedMinor <= charge.amount_captured - settledMinor;
 }
 
 export function makeStripeRefundExecutionController(auth: AuthService) {
@@ -80,14 +88,18 @@ export function makeStripeRefundExecutionController(auth: AuthService) {
     await auth.limits.check('stripe-refund-admin', actor.user.id, 12, 60);
     await auth.limits.check('stripe-refund-shared', 'shared', 30, 60);
 
-    const attempt = order.stripeAttempt!;
+    const attempt = { ...order.stripeAttempt!, amountMinor: order.amountMinor };
     let intentId = source.stripeExecution?.paymentIntentId;
+    let initialCharge: Awaited<ReturnType<typeof readStripeCapturedCharge>> = null;
     if (!intentId) {
       if (order.status !== 'paid' || !source.reservationId) throw notEligible();
-      const probe = await observeStripe(key, { ...attempt, amountMinor: order.amountMinor });
+      const probe = await observeStripe(key, attempt);
       if (probe.status !== 'captured' || !probe.paymentIntentId) throw notEligible();
       intentId = probe.paymentIntentId;
+      initialCharge = await readStripeCapturedCharge(key, attempt, intentId);
+      if (!initialCharge || initialCharge.disputed) throw notEligible();
     }
+    const paymentIntentId = intentId;
 
     const claim = await db.$transaction(async tx => {
       const currentAdmin = await profiles.actor(tx, actor, undefined, true);
@@ -98,6 +110,8 @@ export function makeStripeRefundExecutionController(auth: AuthService) {
       requireRecentIndependentAdmin(currentAdmin, current.booking);
       if (!current.reservationId || current.order?.id !== orderId || !hasValidCapture(current) ||
         current.reservationId !== source.reservationId || current.amountMinor !== source.amountMinor || current.reserveAmountMinor !== source.reserveAmountMinor ||
+        current.order.amountMinor !== attempt.amountMinor || current.order.stripeAttempt?.chargeCurrency !== attempt.chargeCurrency ||
+        current.order.stripeAttempt?.chargeAmountMinor !== attempt.chargeAmountMinor ||
         current.order.stripeAttempt?.sessionId !== attempt.sessionId || current.order.stripeAttempt.journalId !== attempt.journalId) {
         throw notEligible();
       }
@@ -109,36 +123,46 @@ export function makeStripeRefundExecutionController(auth: AuthService) {
         }
       }
       const reserved = await findReservedFunds(tx, current.reservationId, current.reserve, current.amountMinor, current.reserveAmountMinor);
-      if (!reserved || (prior && (prior.amountMinor !== current.amountMinor || prior.paymentIntentId !== intentId))) throw notEligible();
-      const allowSubmit = current.order.status === 'paid' &&
+      if (!reserved || (prior && (prior.amountMinor !== current.amountMinor || prior.paymentIntentId !== paymentIntentId))) throw notEligible();
+      const canSend = !prior?.providerRefundId && current.order.status === 'paid' &&
         (current.requestId !== null || !await paymentBlocked(tx, current.booking.id, false));
-      if (!prior && !allowSubmit) throw notEligible();
+      // A concurrent or ambiguous execution may already have refunded part of this order.
+      const otherPending = canSend && await tx.stripeRefundExecution.findFirst({
+        where: { orderId, status: { in: ['pending', 'uncertain'] }, ...(prior ? { id: { not: prior.id } } : {}) },
+        select: { id: true },
+      });
+      const charge = stripeCharge({ amountMinor: current.order.amountMinor, ...current.order.stripeAttempt });
+      const settled = canSend && !otherPending ? await settledStripeRefundTotals(tx, orderId, paymentIntentId, charge.currency) : null;
+      let providerAmountMinor: number | null = null;
+      if (!prior) {
+        if (!settled) throw notEligible();
+        if (charge.currency !== 'LKR') {
+          // Allocate in the charge currency cumulatively under the order lock.
+          providerAmountMinor = stripeRefundShare(current.order.amountMinor, charge.amountMinor, settled.ledgerMinor, current.amountMinor);
+          if (!providerAmountMinor) throw notEligible();
+        }
+        if (!matchesRefundBalance(initialCharge, settled.providerMinor, providerAmountMinor ?? current.amountMinor)) throw notEligible();
+      }
       const now = await databaseNow(tx);
       const lease = { leaseId: randomUUID(), leaseUntil: new Date(now.getTime() + 30_000), updatedAt: now };
-      const charge = stripeCharge({ amountMinor: current.order.amountMinor, ...current.order.stripeAttempt });
-      let providerAmountMinor: number | null = null;
-      if (!prior && charge.currency !== 'LKR') {
-        // Allocate the charge currency cumulatively under the order lock so rounding cannot over-refund the charge.
-        const attempts = await tx.stripeRefundExecution.groupBy({
-          by: ['status'], where: { orderId, status: { not: 'failed' } }, _sum: { amountMinor: true },
-        });
-        if (attempts.some(execution => execution.status !== 'succeeded')) throw notEligible();
-        const refundedMinor = attempts[0]?._sum.amountMinor ?? 0;
-        providerAmountMinor = stripeRefundShare(current.order.amountMinor, charge.amountMinor, refundedMinor, current.amountMinor);
-        if (!providerAmountMinor) throw notEligible();
-      }
       const row = prior
         ? await tx.stripeRefundExecution.update({ where: { id: prior.id }, data: lease })
         : await tx.stripeRefundExecution.create({ data: {
           requestId: current.requestId, damageClaimId: current.damageClaimId, arbitrationId: current.arbitrationId, orderId,
-          actorId: currentAdmin.user.id, paymentIntentId: intentId!,
+          actorId: currentAdmin.user.id, paymentIntentId,
           amountMinor: current.amountMinor, providerCurrency: charge.currency, providerAmountMinor, createdAt: now, ...lease,
         } });
-      return { row, leaseId: lease.leaseId, reserved, allowSubmit, firstAttempt: !prior };
+      return { row, leaseId: lease.leaseId, reserved, settledProviderMinor: settled?.providerMinor ?? null, firstAttempt: !prior };
     });
     if (claim.response) return claim.response;
 
-    const observation = await processStripeRefund(key, claim.row, claim.allowSubmit, claim.firstAttempt, () => databaseNow(db));
+    const { row, settledProviderMinor, firstAttempt } = claim;
+    const authorizeSubmission = settledProviderMinor === null ? false : async () => {
+      if (firstAttempt) return true;
+      const currentCharge = await readStripeCapturedCharge(key, attempt, paymentIntentId);
+      return matchesRefundBalance(currentCharge, settledProviderMinor, row.providerAmountMinor ?? row.amountMinor);
+    };
+    const observation = await processStripeRefund(key, row, authorizeSubmission, firstAttempt, () => databaseNow(db));
     return db.$transaction(async tx => {
       await lockBooking(tx, source.booking.id);
       await lockPaymentOrder(tx, orderId);

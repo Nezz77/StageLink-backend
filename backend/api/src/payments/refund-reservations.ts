@@ -13,7 +13,7 @@ const refundOrderInclude = {
   } },
   payhereAttempt: { select: { id: true, events: {
     where: { statusCode: '2' },
-    select: { reportedPaymentId: true, journal: { select: { source: true, reference: true, postedAt: true } } },
+    select: { reportedPaymentId: true, journalId: true, journal: { select: { source: true, reference: true, postedAt: true } } },
   } } },
 } satisfies Prisma.PaymentOrderInclude;
 
@@ -33,6 +33,17 @@ async function refundItem(tx: Prisma.TransactionClient, requestId: string, order
 }
 
 export type RefundKey = { requestId: string; orderId: string } | { claimId: string } | { arbitrationId: string; orderId: string };
+
+export async function settledStripeRefundTotals(
+  db: Prisma.TransactionClient, orderId: string, paymentIntentId: string, providerCurrency: string,
+) {
+  const { _sum } = await db.stripeRefundExecution.aggregate({
+    where: { orderId, paymentIntentId, providerCurrency, status: 'succeeded', settlement: { postedAt: { not: null } } },
+    _sum: { amountMinor: true, providerAmountMinor: true },
+  });
+  const ledgerMinor = _sum.amountMinor ?? 0;
+  return { ledgerMinor, providerMinor: providerCurrency === 'LKR' ? ledgerMinor : (_sum.providerAmountMinor ?? 0) };
+}
 
 export async function refundTarget(tx: Prisma.TransactionClient, key: RefundKey) {
   if ('arbitrationId' in key) {

@@ -78,7 +78,7 @@ async function financialFacts(tx: Prisma.TransactionClient, period: Period, prov
   const provider = providerId ? Prisma.sql`AND b.provider_id = ${providerId}::uuid` : Prisma.empty;
   return tx.$queryRaw<Fact[]>`
     WITH journal AS (
-      SELECT id, source, posted_at, purpose FROM journal_transactions
+      SELECT id, source, reference, posted_at, purpose FROM journal_transactions
       WHERE posted_at >= ${period.from} AND posted_at < ${period.to} AND currency = ${period.currency}
     ),
     captures AS (
@@ -114,6 +114,21 @@ async function financialFacts(tx: Prisma.TransactionClient, period: Period, prov
       JOIN manual_sandbox_payouts m ON m.id = r.settlement_id
       WHERE j.source = 'payout.sandbox.manual.reversal'
     ),
+    gateway_refunds AS (
+      SELECT j.id, j.posted_at, j.purpose, r.order_id, r.amount_minor,
+        r.request_id, r.damage_claim_id, r.arbitration_id, 'gateway:stripe:test' AS clearing_scope
+      FROM journal j JOIN stripe_refund_executions r ON r.settlement_id = j.id
+      WHERE j.source = 'stripe.test.refund.settle' AND r.status = 'succeeded'
+        AND j.reference = r.provider_refund_id
+      UNION ALL
+      SELECT j.id, j.posted_at, j.purpose, r.order_id, r.amount_minor,
+        r.request_id, r.damage_claim_id, r.arbitration_id, 'gateway:payhere:sandbox' AS clearing_scope
+      FROM journal j JOIN payhere_refund_executions r ON r.settlement_id = j.id
+      LEFT JOIN payhere_refund_recoveries recovery ON recovery.execution_id = r.id
+        AND recovery.journal_id = j.id AND recovery.payment_id = r.payment_id AND recovery.amount_minor = r.amount_minor
+      WHERE j.source = 'payhere.sandbox.refund.settle' AND r.status = 'succeeded'
+        AND j.reference = COALESCE(r.provider_refund_id, 'recovery:' || recovery.execution_id)
+    ),
     events(at, booking_id, metric, minor) AS (
       SELECT c.posted_at, c.booking_id,
         CASE WHEN a.scope = 'sandbox:review:' || c.order_id THEN 'captureReviewMinor'
@@ -135,19 +150,23 @@ async function financialFacts(tx: Prisma.TransactionClient, period: Period, prov
       JOIN payment_orders o ON o.id = r.order_id
       WHERE j.source = 'refund.sandbox.reserve'
       UNION ALL
-      SELECT j.posted_at, o.booking_id, 'refundedMinor', e.amount_minor
-      FROM journal j JOIN stripe_refund_executions r ON r.settlement_id = j.id
+      SELECT r.posted_at, o.booking_id, 'refundedMinor', e.amount_minor
+      FROM gateway_refunds r
       JOIN payment_orders o ON o.id = r.order_id
-      JOIN journal_entries e ON e.transaction_id = j.id AND e.amount_minor > 0
-      JOIN financial_accounts a ON a.id = e.account_id AND a.kind = 'clearing' AND a.scope = 'gateway:stripe:test'
-      WHERE j.source = 'stripe.test.refund.settle' AND r.status = 'succeeded'
-      UNION ALL
-      SELECT j.posted_at, o.booking_id, 'refundedMinor', e.amount_minor
-      FROM journal j JOIN payhere_refund_executions r ON r.settlement_id = j.id
-      JOIN payment_orders o ON o.id = r.order_id
-      JOIN journal_entries e ON e.transaction_id = j.id AND e.amount_minor > 0
-      JOIN financial_accounts a ON a.id = e.account_id AND a.kind = 'clearing' AND a.scope = 'gateway:payhere:sandbox'
-      WHERE j.source = 'payhere.sandbox.refund.settle' AND r.status = 'succeeded'
+      JOIN journal_entries e ON e.transaction_id = r.id AND e.amount_minor = r.amount_minor
+      JOIN financial_accounts a ON a.id = e.account_id AND a.kind = 'clearing' AND a.scope = r.clearing_scope
+      WHERE r.purpose::text = CASE WHEN o.purpose = 'deposit' THEN 'deposit' ELSE 'service' END
+        AND (SELECT count(*) FROM journal_entries line WHERE line.transaction_id = r.id) = 2
+        AND EXISTS (
+          SELECT 1 FROM journal_entries debit
+          JOIN financial_accounts reserve ON reserve.id = debit.account_id AND reserve.kind = 'reserved'
+          WHERE debit.transaction_id = r.id AND debit.amount_minor = -r.amount_minor
+            AND reserve.scope = CASE
+              WHEN r.arbitration_id IS NOT NULL THEN 'sandbox:arbitration:' || r.arbitration_id || ':customer'
+              WHEN r.damage_claim_id IS NOT NULL THEN 'sandbox:damage:' || r.damage_claim_id || ':customer'
+              ELSE 'sandbox:refund:' || r.request_id || ':' || r.order_id
+            END
+        )
       UNION ALL
       SELECT j.posted_at, o.booking_id, 'refundedMinor', e.amount_minor
       FROM journal j JOIN manual_payhere_refund_evidence m ON m.settlement_id = j.id

@@ -6,6 +6,7 @@ import type { BookingDocument, BookingDocumentKind, Prisma } from '../generated/
 import type { MediaStore } from './media-store.js';
 import type { Resources } from './resources.js';
 import { bookingDocumentIssuer, type BookingDocumentIssuer } from './booking-document-issuer.js';
+import { log } from './log.js';
 import { stripeCurrencyOption } from './payments/stripe-currencies.js';
 
 const minor = z.number().int().nonnegative().max(2_147_483_647);
@@ -220,15 +221,28 @@ export async function processBookingDocuments(db: Resources['db'], store: MediaS
       RETURNING d.id, d.booking_id AS "bookingId", d.kind, d.snapshot
     `;
     if (!row) break;
-    let status: 'ready' | 'failed' = 'ready';
+    let bytes: Buffer;
     try {
-      await store.put(documentKey(row.id, leaseId), await renderBookingDocument(row), 'application/pdf');
+      bytes = await renderBookingDocument(row);
     } catch {
-      status = 'failed';
+      await db.bookingDocument.updateMany({
+        where: { id: row.id, leaseId }, data: { status: 'failed', leaseId: null, leaseUntil: null },
+      });
+      continue;
+    }
+    const key = documentKey(row.id, leaseId);
+    try {
+      await store.put(key, bytes, 'application/pdf');
+    } catch {
+      // A lost response can leave an object behind. This key belongs only to this attempt.
+      await store.remove(key).catch(() => log('booking_document.cleanup_failed', { code: 'PDF_STORAGE_CLEANUP' }));
+      log('booking_document.upload_deferred', { code: 'PDF_STORAGE_RETRY' });
+      // Leave this lease in place so the next scan waits before retrying.
+      continue;
     }
     const saved = await db.bookingDocument.updateMany({
-      where: { id: row.id, leaseId }, data: { status, leaseId: null, leaseUntil: null, renderId: status === 'ready' ? leaseId : null },
+      where: { id: row.id, leaseId }, data: { status: 'ready', leaseId: null, leaseUntil: null, renderId: leaseId },
     });
-    if (status === 'ready' && !saved.count) await store.remove(documentKey(row.id, leaseId));
+    if (!saved.count) await store.remove(key);
   }
 }

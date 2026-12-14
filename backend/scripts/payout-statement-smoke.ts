@@ -52,6 +52,14 @@ const payoutEvidence = z.object({ settlement: z.object({
   recordedBy: id, reviewedBy: id, reviewedAt: z.iso.datetime(),
   reversal: z.object({ settlementId: id, journalId: id, actorId: id }).nullable(),
 }) });
+const payoutLedgerAudit = z.object({
+  payoutId: id, bookingId: id, settlementId: id, journalId: id, amountMinor: positive,
+  currency: z.literal('LKR'), environment: z.literal('sandbox'), state: z.enum(['settled', 'reversed']), passed: z.boolean(),
+  checks: z.object({
+    originalReservation: z.literal(true), independentReview: z.literal(true), settlementPosted: z.literal(true),
+    settlementStatement: z.literal(true), reversalPosted: z.literal(true).nullable(), reversalStatement: z.literal(true).nullable(),
+  }),
+});
 const claimEvidence = z.object({ claim: z.object({
   id, bookingId: id, status: z.literal('reserved'), currency: z.literal('LKR'),
   depositMinor: positive, deductionMinor: positive, refundMinor: minor,
@@ -192,15 +200,25 @@ export async function runPayoutStatementSmoke(config: Config, send = fetch) {
   const checks: Check[] = [{ check: 'linked_manual_statement_fixtures', passed: true }];
   const state = reversal ? 'reversed' : 'settled';
   if (config.payoutId) {
-    const result = await readJson(`/api/v1/admin/payouts/${config.payoutId}/manual-sandbox-settlement`, config.admin, payoutEvidence);
+    const path = `/api/v1/admin/payouts/${config.payoutId}/manual-sandbox-settlement`;
+    const result = await readJson(path, config.admin, payoutEvidence);
     const evidence = result?.settlement;
-    checks.push({ check: 'reviewed_payout_matches_document', passed: Boolean(evidence &&
+    const reviewMatches = Boolean(evidence &&
       evidence.id === original.settlementId && evidence.payoutId === config.payoutId && evidence.journalId === original.journalId &&
       evidence.revision === original.revision && evidence.state === state && evidence.amountMinor === settled.netMinor &&
       evidence.destinationRevision === settled.destinationRevision && evidence.recordedBy !== evidence.reviewedBy &&
       (reversal ? evidence.reversal !== null && evidence.reversal.settlementId === evidence.id &&
-        evidence.reversal.journalId === reversal.journalId && evidence.reversal.actorId !== evidence.reviewedBy : evidence.reversal === null)),
-    });
+        evidence.reversal.journalId === reversal.journalId && evidence.reversal.actorId !== evidence.reviewedBy : evidence.reversal === null));
+    checks.push({ check: 'reviewed_payout_matches_document', passed: reviewMatches });
+    if (reviewMatches) {
+      const audit = await readJson(path + '/' + original.settlementId + '/audit', config.admin, payoutLedgerAudit);
+      const reversalCheck = reversal ? true : null;
+      checks.push({ check: 'payout_ledger_matches_document', passed: Boolean(audit?.passed &&
+        audit.payoutId === config.payoutId && audit.bookingId === config.bookingId &&
+        audit.settlementId === original.settlementId && audit.journalId === original.journalId &&
+        audit.amountMinor === settled.netMinor && audit.state === state &&
+        audit.checks.reversalPosted === reversalCheck && audit.checks.reversalStatement === reversalCheck) });
+    }
   }
   if (config.damageClaimId) {
     const result = await readJson(`/api/v1/bookings/${config.bookingId}/damage-claim`, config.customer, claimEvidence);

@@ -31,7 +31,7 @@ function checked(raw: unknown, execution: Execution) {
 }
 
 export async function processStripeRefund(
-  key: string, execution: Execution, allowSubmit: boolean, firstAttempt: boolean,
+  key: string, execution: Execution, authorizeSubmission: false | (() => Promise<boolean>), firstAttempt: boolean,
   readClock: () => Promise<Date>, send = fetch,
 ) {
   if (!key.startsWith('sk_test_')) return null;
@@ -55,7 +55,8 @@ export async function processStripeRefund(
       if (matches.length > 1 || refunds.has_more) return null;
       if (matches.length === 1) return checked(matches[0], execution);
     }
-    if (!allowSubmit || !canSubmitStripeAttempt(execution, await readClock())) return null;
+    if (!authorizeSubmission || !canSubmitStripeAttempt(execution, await readClock()) ||
+      !await authorizeSubmission() || !canSubmitStripeAttempt(execution, await readClock())) return null;
     return checked(await stripe(api, {
       method: 'POST', headers: { 'Idempotency-Key': 'stagelink-refund-' + execution.id },
       body: new URLSearchParams({

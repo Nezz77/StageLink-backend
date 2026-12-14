@@ -16,7 +16,8 @@ import { approvedManualPayHereArbitration, approvedManualPayHereDeduction } from
 import { approvedStripeArbitration, approvedStripeDeduction, assertPayoutProvider, payoutBlocked, payoutFund, payoutReservationAccount, payoutReservationSource, providerVerifiedForPayout } from './payout-eligibility.js';
 import { findReservedFunds } from './refund-reservations.js';
 import {
-  assertNoManualSandboxPayout, createManualEvidence, latestManualSandboxPayout, manualEvidenceInclude, manualSandboxCorrection,
+  assertNoManualSandboxPayout, auditManualSandboxPayout, createManualEvidence, latestManualSandboxPayout, manualEvidenceInclude,
+  manualSandboxAudit, manualSandboxCorrection,
   manualSandboxRecord, manualSandboxReversal, manualSandboxReview, manualSandboxState, manualSandboxStatus,
   manualSandboxView, matchesManualEvidence, matchesManualReversal, presentManualSandbox, reverseManualSandboxPayout, reviewManualSandboxPayout,
 } from './manual-sandbox-payouts.js';
@@ -333,10 +334,14 @@ export function makePayoutsController(auth: AuthService) {
     });
   }
 
-  async function readManualEvidence(req: Request, payoutId: string, take: number, before?: number) {
+  async function authorizeManualRead(req: Request) {
     const actor = await identity(req);
     if (actor.session.activeRole !== 'admin') throw new PublicError(403, 'ROLE_FORBIDDEN', 'Administrator access is required.');
     profiles.verified(actor);
+  }
+
+  async function readManualEvidence(req: Request, payoutId: string, take: number, before?: number) {
+    await authorizeManualRead(req);
     const order = await db.payoutOrder.findUnique({
       where: { id: payoutId },
       select: { manualSandboxPayouts: {
@@ -571,6 +576,26 @@ export function makePayoutsController(auth: AuthService) {
       const rows = await readManualEvidence(req, parse(uuid, id), manualHistorySize + 1, before);
       const items = rows.slice(0, manualHistorySize).map(presentManualSandbox);
       return { items, nextBeforeRevision: rows.length > manualHistorySize ? items.at(-1)!.revision : null };
+    }
+
+    @Get('admin/payouts/:id/manual-sandbox-settlement/:settlementId/audit')
+    @Header('Cache-Control', 'private, no-store')
+    @ApiParam({ name: 'id', format: 'uuid' })
+    @ApiParam({ name: 'settlementId', format: 'uuid' })
+    @ApiOkResponse({ schema: schema(manualSandboxAudit) })
+    async manualSandboxSettlementAudit(@Req() req: Request, @Param('id') id: string, @Param('settlementId') settlementId: string) {
+      await authorizeManualRead(req);
+      const payoutId = parse(uuid, id);
+      const evidenceId = parse(uuid, settlementId);
+      return db.$transaction(async tx => {
+        const evidence = await tx.manualSandboxPayout.findUnique({
+          where: { id: evidenceId, payoutId },
+          include: { ...manualEvidenceInclude, payout: { include: { booking: { select: { customerId: true, providerId: true } } } } },
+        });
+        if (!evidence) throw new PublicError(404, 'MANUAL_PAYOUT_EVIDENCE_NOT_FOUND', 'This payout evidence is unavailable.');
+        const { payout } = evidence;
+        return auditManualSandboxPayout(tx, payout, evidence, payout.booking);
+      }, { isolationLevel: 'RepeatableRead' });
     }
 
     @Post('admin/payouts/:id/manual-sandbox-settlement')

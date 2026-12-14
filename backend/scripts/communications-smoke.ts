@@ -3,11 +3,37 @@ import { z } from 'zod';
 import { communicationState, smtpCheckResult } from '../shared/communications.js';
 const httpsOrigin = z.url({ protocol: /^https$/ }).refine(raw => raw === new URL(raw).origin || raw === new URL(raw).origin + '/').transform(raw => new URL(raw).origin);
 const token = z.string().max(4096).regex(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
-export const communicationsSmokeSettings = z.object({ origin: httpsOrigin, webOrigin: httpsOrigin, session: z.object({ accessToken: token, csrfToken: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).strict() });
+const session = z.object({ accessToken: token, csrfToken: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).strict();
+const uuid = z.uuid().transform(value => value.toLowerCase());
+const domain = z.string().max(253).regex(/^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/).transform(value => value.toLowerCase());
+const messageId = z.string().trim().max(400)
+    .regex(/^(?:<[A-Za-z0-9-]+@[A-Za-z0-9.-]+>|[A-Za-z0-9-]+@[A-Za-z0-9.-]+)$/)
+    .transform(value => value.replace(/^<|>$/g, '').replace(/@.*/, suffix => suffix.toLowerCase()));
+const emailReceipts = z.object({
+    reminderId: uuid, campaignId: uuid, recipientId: uuid, senderDomain: domain.optional(),
+    reminderMessageId: messageId, campaignMessageId: messageId,
+}).strict();
+const cliInput = session.extend({ emailReceipts: emailReceipts.optional() });
+export const communicationsSmokeSettings = z.object({
+    origin: httpsOrigin, webOrigin: httpsOrigin, session, emailReceipts: emailReceipts.optional(),
+});
 const ready = z.object({ status: z.literal('ready'), dependencies: z.object({ postgres: z.literal('up'), redis: z.literal('up') }) });
 const n = z.number().int().nonnegative();
-const emailQueue = z.object({ enabled: z.boolean(), counts: z.object({ queued: n, sending: n, accepted: n, failed: n, unknown: n, cancelled: n }) });
+const commonEmailCounts = { queued: n, sending: n, accepted: n, failed: n, unknown: n };
+const emailQueue = z.object({ enabled: z.boolean(), counts: z.object({ ...commonEmailCounts, cancelled: n }) });
 const smsQueue = z.object({ enabled: z.boolean(), counts: z.object({ queued: n, sending: n, accepted: n, delivered: n, failed: n, unknown: n, cancelled: n }) });
+const emailReminder = z.object({
+    id: uuid, recipientId: uuid, status: z.string(), attempts: n, acceptedAt: z.iso.datetime().nullable(),
+    smtpMessageId: messageId.nullable(),
+});
+const emailCampaign = z.object({
+    id: uuid, state: z.string(), scheduledFor: z.iso.datetime().nullable(), recipientCount: n,
+    deliveryCounts: z.object({ ...commonEmailCounts, skipped: n }),
+});
+const campaignDelivery = z.object({
+    campaignId: uuid, recipientId: uuid, status: z.string(), resolvedAt: z.iso.datetime().nullable(),
+    smtpMessageId: messageId.nullable(),
+});
 type Check = {
     check: string;
     passed: boolean;
@@ -51,14 +77,36 @@ export async function runCommunicationsSmoke(raw: z.input<typeof communicationsS
     checks.push({ check: 'email_queue_read', passed: !!email.data && email.data.enabled === state.data.email.bookingRemindersEnabled, status: email.status });
     const sms = await request('/api/v1/admin/sms-reminders', smsQueue);
     checks.push({ check: 'sms_queue_read', passed: !!sms.data && sms.data.enabled === state.data.sms.bookingRemindersEnabled, status: sms.status });
+    if (config.emailReceipts) {
+        const fixture = config.emailReceipts;
+        const [reminder, campaign, delivery] = await Promise.all([
+            request('/api/v1/admin/reminders/' + fixture.reminderId, emailReminder),
+            request('/api/v1/admin/campaigns/' + fixture.campaignId, emailCampaign),
+            request('/api/v1/admin/campaigns/' + fixture.campaignId + '/deliveries/' + fixture.recipientId, campaignDelivery),
+        ]);
+        const acceptedReminder = reminder.data?.id === fixture.reminderId && reminder.data.recipientId === fixture.recipientId &&
+            reminder.data.status === 'accepted' && reminder.data.attempts > 0 && reminder.data.acceptedAt !== null;
+        const acceptedCampaign = campaign.data?.id === fixture.campaignId && campaign.data.state === 'scheduled' &&
+            campaign.data.scheduledFor !== null && campaign.data.recipientCount === 1 &&
+            Object.entries(campaign.data.deliveryCounts).every(([state, count]) => count === (state === 'accepted' ? 1 : 0));
+        checks.push(
+            { check: 'email_reminder_matches_inbox_message_id', status: reminder.status,
+                passed: acceptedReminder && fixture.reminderMessageId === reminder.data?.smtpMessageId },
+            { check: 'email_campaign_matches_inbox_message_id', status: delivery.status,
+                passed: acceptedCampaign && delivery.data?.campaignId === fixture.campaignId &&
+                    delivery.data.recipientId === fixture.recipientId && delivery.data.status === 'accepted' &&
+                    delivery.data.resolvedAt !== null && fixture.campaignMessageId === delivery.data.smtpMessageId },
+        );
+    }
     report.passed = checks.every(row => row.passed);
     return report;
 }
 if (import.meta.main) {
     async function main() {
-        const session: unknown = process.stdin.isTTY ? null : JSON.parse(readFileSync(0, 'utf8'));
-        const config = communicationsSmokeSettings.parse({ origin: process.env.STAGELINK_SMOKE_ORIGIN, webOrigin: process.env.STAGELINK_SMOKE_WEB_ORIGIN, session });
-        const report = await runCommunicationsSmoke(config);
+        const { emailReceipts, ...session } = cliInput.parse(process.stdin.isTTY ? null : JSON.parse(readFileSync(0, 'utf8')));
+        const report = await runCommunicationsSmoke({
+            origin: process.env.STAGELINK_SMOKE_ORIGIN ?? '', webOrigin: process.env.STAGELINK_SMOKE_WEB_ORIGIN ?? '', session, emailReceipts,
+        });
         console.log(JSON.stringify(report, null, 2));
         if (!report.passed)
             process.exitCode = 1;

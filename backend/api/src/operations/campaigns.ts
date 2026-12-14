@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, Req, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Put, Query, Req, UseInterceptors } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiNoContentResponse, ApiOkResponse, ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { NoFilesInterceptor } from '@nestjs/platform-express';
 import type { Request } from 'express';
@@ -35,6 +35,11 @@ const campaign = campaignInput.extend({
   recipientCount: count, deliveryCounts,
 });
 const preview = z.object({ recipientCount: count, recipientLimit: count, audienceFingerprint: fingerprint });
+const emailDelivery = z.object({
+  campaignId: uuid, recipientId: uuid,
+  status: z.enum(['queued', 'sending', 'accepted', 'failed', 'unknown', 'skipped']),
+  resolvedAt: z.iso.datetime().nullable(), smtpMessageId: z.string().max(400).nullable(),
+});
 
 type AudienceMember = { user_id: string; revision: number };
 
@@ -191,6 +196,24 @@ export function makeCampaignControllers(auth: AuthService) {
       await adminRead(req);
       const row = await getCampaign(db, parse(uuid, rawId).toLowerCase());
       return presentOne(db, row);
+    }
+
+    @Get(':id/deliveries/:recipientId')
+    @Header('Cache-Control', 'private, no-store')
+    @ApiParam({ name: 'id', format: 'uuid' })
+    @ApiParam({ name: 'recipientId', format: 'uuid' })
+    @ApiOkResponse({ schema: schema(emailDelivery) })
+    async delivery(@Req() req: Request, @Param('id') rawId: string, @Param('recipientId') rawRecipientId: string) {
+      await adminRead(req);
+      const campaignId = parse(uuid, rawId).toLowerCase();
+      const recipientId = parse(uuid, rawRecipientId).toLowerCase();
+      const row = await db.promotionalCampaignRecipient.findUnique({
+        where: { campaignId_userId: { campaignId, userId: recipientId } },
+        select: { deliveryStatus: true, resolvedAt: true, smtpMessageId: true },
+      });
+      if (!row) throw new PublicError(404, 'CAMPAIGN_DELIVERY_NOT_FOUND', 'This campaign delivery is unavailable.');
+      return { campaignId, recipientId, status: row.deliveryStatus,
+        resolvedAt: row.resolvedAt?.toISOString() ?? null, smtpMessageId: row.smtpMessageId };
     }
 
     @Post(':id/preview')

@@ -1477,6 +1477,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/campaigns/{id}/deliveries/{recipientId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CampaignController_delivery"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/campaigns/{id}/preview": {
         parameters: {
             query?: never;
@@ -3661,6 +3677,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["PayoutsController_manualSandboxHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/payouts/{id}/manual-sandbox-settlement/{settlementId}/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PayoutsController_manualSandboxSettlementAudit"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8062,6 +8094,7 @@ export interface operations {
                         /** Format: date-time */
                         acceptedAt: string | null;
                         lastCode: string | null;
+                        smtpMessageId: string | null;
                     };
                 };
             };
@@ -9619,6 +9652,38 @@ export interface operations {
                             unknown: number;
                             skipped: number;
                         };
+                    };
+                };
+            };
+        };
+    };
+    CampaignController_delivery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                recipientId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        campaignId: string;
+                        /** Format: uuid */
+                        recipientId: string;
+                        /** @enum {string} */
+                        status: "queued" | "sending" | "accepted" | "failed" | "unknown" | "skipped";
+                        /** Format: date-time */
+                        resolvedAt: string | null;
+                        smtpMessageId: string | null;
                     };
                 };
             };
@@ -22251,6 +22316,53 @@ export interface operations {
             };
         };
     };
+    PayoutsController_manualSandboxSettlementAudit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                settlementId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        payoutId: string;
+                        /** Format: uuid */
+                        bookingId: string;
+                        /** Format: uuid */
+                        settlementId: string;
+                        /** Format: uuid */
+                        journalId: string | null;
+                        amountMinor: number;
+                        /** @enum {string} */
+                        environment: "sandbox";
+                        /** @enum {string} */
+                        currency: "LKR";
+                        /** @enum {string} */
+                        state: "awaiting_review" | "settled" | "review_required" | "reversed";
+                        passed: boolean;
+                        checks: {
+                            originalReservation: boolean;
+                            independentReview: boolean;
+                            settlementPosted: boolean;
+                            settlementStatement: boolean;
+                            reversalPosted: boolean | null;
+                            reversalStatement: boolean | null;
+                        };
+                    };
+                };
+            };
+        };
+    };
     PayoutsController_correctManualSandboxSettlement: {
         parameters: {
             query?: never;
@@ -24215,6 +24327,7 @@ export interface operations {
                             approvedRefund: boolean;
                             originalReservation: boolean;
                             settlementPosted: boolean;
+                            receiptLinked: boolean;
                         };
                     };
                 };
