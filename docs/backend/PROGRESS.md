@@ -2,6 +2,12 @@
 
 Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 13 December current preview restore and rollback
+
+An isolated Mac rehearsal upgraded from fingerprint `5b65f99524f3838892607456eadaf810336ae91a32bd5d57df45105f935fa7df` to the current preview fingerprint `0077950c751dab695488c3f2901c5ea11356289f16dbb410e81650d2feb06616`. Restoring PostgreSQL and private object storage into fresh volumes preserved a synthetic LKR payment receipt and a synthetic receipt for an SGD charge on an LKR booking byte for byte. Both releases served the PDFs to the original customer and verified administrator sessions, denied anonymous and unauthorized actors, and marked authorized responses `private, no-store`.
+
+The member's synthetic campaign delivery receipt survived the restore. The prior release returned 404 for the campaign receipt route and retained its database record. Reapplying the current release recovered the same receipt for its owner and denied unrelated and anonymous requests. The public Mac readiness response matched before and after the rehearsal. Cleanup removed the isolated services, volumes and temporary archives. The rehearsal used no live payments or SMS. Final release sign-off remains open.
+
 ## 13 December current provider gate inventory
 
 The public Mac relay, API and worker matched fingerprint `0077950c751dab695488c3f2901c5ea11356289f16dbb410e81650d2feb06616` and schema `20261213120000_stripe_receipt_currency`. A read-only inventory compared the two services' configuration and counted evidence in the active preview database without reading individual records. The active database contained no posted checkout captures, capture recoveries, settled refunds, Stripe bank settlement journals, ready booking documents or confirmed SMS delivery records. The earlier rehearsals ran on separate fixtures.
