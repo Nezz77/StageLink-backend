@@ -2,6 +2,12 @@
 
 Updated 14 December 2026 against the combined backend preview release. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 14 December reviewed refund migration recovery
+
+The current Mac release passed an isolated backup, restore and rollback rehearsal across migration `20261214204500_stripe_reviewed_capture_refunds`. The previous image generated two private capture receipts and saved one balance for review. A separate database and private object volume restored that earlier point, including the original sessions. The previous API and worker both returned HTTP 503 from readiness when started against the newer schema.
+
+The current image reconciled a synthetic full Stripe refund, generated a third private PDF and saved the posted journal. Restoring the newer database and objects preserved all three PDFs byte for byte and the original access rules. The rehearsal retained the newer archive during rollback and used it to verify the same refund after reapplying the current release. Repeating reconciliation returned the original journal. The disposable services, volumes and archives were removed. The public Mac preview reported the same build before and after. [Current release PR](https://github.com/Nezz77/StageLink-backend/pull/232).
+
 ## 14 December Stripe review refund reconciliation status
 
 The ordinary administrator reconciliation read reports a separately verified settlement for a Stripe refund of funds held in review. It requires the exact capture and compensating ledger entries, and fresh Stripe evidence for the original payment and full refund. The original order stays in `review` for booking and payout decisions. The integration test verified a settled refund and rejected evidence for a different charge or capture journal. The released image passed both migration checks, all 145 unit tests and all 59 PostgreSQL integration tests. A read-only replay of the existing hosted Stripe test refund in a disposable database returned `refunded`, `consistent` and `settlementVerified: true`. [Administrator reconciliation](README.md#stripe-test-refund-execution).
