@@ -1,6 +1,12 @@
 # StageLink backend checkpoint
 
-Updated 14 December 2026 against the combined backend preview release. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+Updated 15 December 2026 against the Mac preview release. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+
+## 15 December Stripe review refund release audit
+
+The payment release check now verifies the same capture-review refund in the current Stripe reconciliation and the private receipt audit. Both expected currency amounts must match. The receipt audit verifies the original capture, ledger, issuer snapshot and stored PDF. The regression rejected a mismatched amount and a mismatched PDF hash. All 146 unit tests, 59 PostgreSQL integration tests and both migration runs passed. A disposable Mac deployment matched the existing refunded Stripe test payment of SGD 23.34 to a LKR 6,000 ledger entry and returned verified private PDF integrity. The rehearsal retrieved the existing Stripe records and cleaned up its temporary services. [Payment release check](README.md#stripe-test-refund-execution) · [Refund audit PR #239](https://github.com/Nezz77/StageLink-backend/pull/239).
+
+The Mac preview passed all eleven release checks after reconnecting its public relay. Direct HTTPS and signed-in Vercel reported fingerprint `04c87b79ecbd75faf4a480d1952dc361eaca726992aa90ef3d1aa142bf8ea651` and schema `20261214204500_stripe_reviewed_capture_refunds`. Direct HTTPS returned HTTP 401 for the private receipt audit without a StageLink session, with `Cache-Control: private, no-store`. Protected Vercel also returned HTTP 401. The previous Mac image is available for rollback. PayHere refund and an eligible LKR Stripe transfer remain open. [Protected readiness](https://stagelink-git-frontend-nezz77.vercel.app/api/v1/health/ready).
 
 ## 14 December reviewed refund migration recovery
 
