@@ -390,6 +390,18 @@ async function checkPayoutReconciliation(
       const allocationView = await (await fetch(base + 'arbitrations/' + decision.id, customer)).json();
       assert.equal(allocationView.payoutId, award.id);
       assert.equal(allocationView.execution, 'settled');
+      const bankRecord = await deps.db.stripeBankPayoutSettlement.findUniqueOrThrow({ where: { id: settlement.settlement.id } });
+      const savedPayout = await deps.db.payoutOrder.findUniqueOrThrow({ where: { id: award.id } });
+      try {
+        await deps.db.stripeBankPayoutSettlement.update({
+          where: { id: bankRecord.id }, data: { journalId: savedPayout.reservationId },
+        });
+        assert.equal((await (await fetch(base + 'arbitrations/' + decision.id, customer)).json()).execution, 'review_required');
+      } finally {
+        await deps.db.stripeBankPayoutSettlement.update({
+          where: { id: bankRecord.id }, data: { journalId: bankRecord.journalId },
+        });
+      }
       reversedMinor = 95000;
       assert.equal((await (await post(transferPath, { reconcileOnly: true })).json()).state, 'review_required');
       assert.equal(await postedBalance(deps.db, account.id), 100000n);

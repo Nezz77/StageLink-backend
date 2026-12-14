@@ -8,12 +8,13 @@ import type { ArbitrationDecision, ArbitrationMode, Booking, Prisma } from '../.
 import { hasJournalSqlState, openAccount, postedBalance, postJournal } from '../../../shared/payments/journal.js';
 import { PublicError } from '../auth/errors.js';
 import type { AuthService } from '../auth/service.js';
-import { bookedCaptureInclude, hasBookedCapture } from '../payments/capture.js';
+import { bookedCaptureInclude, capturePostingSelect, hasBookedCapture } from '../payments/capture.js';
 import { sandboxManualFeeState } from '../payments/manual-arbitration-fees.js';
 import { latestManualSandboxPayout, manualSandboxState, manualSandboxStatus } from '../payments/manual-sandbox-payouts.js';
 import { latestManualPayHereRefund, manualPayHereRefundState, manualPayHereRefundStatus } from '../payments/manual-payhere-refunds.js';
 import { parse, schema, uuid } from '../payments/orders.js';
 import { assertPayoutProvider, reviewedPayoutRevision } from '../payments/payout-eligibility.js';
+import { refundPosting } from '../payments/refund-reservations.js';
 import { ProfileService } from '../profiles/service.js';
 import { agreementAmounts, completionAmounts, lockBooking, maxMinor } from './lifecycle.js';
 import { member } from './requests.js';
@@ -63,6 +64,29 @@ const include = {
   decision: true,
 } satisfies Prisma.BookingDisputeInclude;
 type Dispute = Prisma.BookingDisputeGetPayload<{ include: typeof include }>;
+
+const journalHeader = { postedAt: true, currency: true, purpose: true, source: true, reference: true } as const;
+const gatewayRefundEvidence = {
+  id: true, status: true, amountMinor: true, providerRefundId: true, settlement: { select: capturePostingSelect },
+} as const;
+const feeEvidence = { amountMinor: true, reversalJournalId: true, journal: { select: capturePostingSelect } } as const;
+type PostingHeader = Prisma.JournalTransactionGetPayload<{ select: typeof journalHeader }>;
+type Posting = Prisma.JournalTransactionGetPayload<{ select: typeof capturePostingSelect }>;
+
+function matchesPostedJournal(journal: PostingHeader | null | undefined, source: string, reference: string | null) {
+  return Boolean(reference && journal?.postedAt && journal.currency === 'LKR' && journal.purpose === 'service' &&
+    journal.source === source && journal.reference === reference);
+}
+
+function matchesAllocationPosting(
+  journal: Posting | null | undefined, source: string, reference: string | null, reserveScope: string,
+  creditScope: string, creditKind: 'clearing' | 'available', amountMinor: number,
+) {
+  if (!journal || !matchesPostedJournal(journal, source, reference) || journal.entries.length !== 2) return false;
+  const amount = BigInt(amountMinor);
+  return journal.entries.some(entry => entry.amountMinor === -amount && entry.account.kind === 'reserved' && entry.account.scope === reserveScope) &&
+    journal.entries.some(entry => entry.amountMinor === amount && entry.account.kind === creditKind && entry.account.scope === creditScope);
+}
 
 function presentDecision(row: ArbitrationDecision) {
   const { id, disputeId, mode, heldMinor, refundMinor, feeMinor, payoutMinor, reason, createdAt } = row;
@@ -363,43 +387,85 @@ export function makeArbitrationController(auth: AuthService) {
       const actor = await identity(req);
       const staff = actor.session.activeRole === 'admin' && Boolean(actor.user.emailVerifiedAt);
       const userId = actor.user.id;
-      const row = await db.arbitrationDecision.findFirst({
+      const row = await db.$transaction(tx => tx.arbitrationDecision.findFirst({
         where: { id: parse(uuid, id), ...(staff ? {} : { dispute: { booking: { OR: [{ customerId: userId }, { providerId: userId }] } } }) },
         include: {
-          feeSettlement: { select: { reversalJournalId: true } },
-          manualFeeSettlement: { select: { reversalJournalId: true } },
+          dispute: { select: { bookingId: true } },
+          feeSettlement: { select: feeEvidence },
+          manualFeeSettlement: { select: feeEvidence },
           sources: { orderBy: { orderId: 'asc' }, include: {
-            stripeExecution: { select: { status: true } }, payHereExecution: { select: { status: true } },
-            manualPayHereRefunds: latestManualPayHereRefund,
+            stripeExecution: { select: gatewayRefundEvidence },
+            payHereExecution: { select: { ...gatewayRefundEvidence, settlementId: true, recovery: { select: { journalId: true } } } },
+            manualPayHereRefunds: { ...latestManualPayHereRefund, select: {
+              ...latestManualPayHereRefund.select, id: true, amountMinor: true, settlement: { select: capturePostingSelect },
+            } },
           } },
-          payout: { select: { id: true, manualSandboxPayouts: { ...latestManualSandboxPayout, select: {
-            journalId: true, reviewedAt: true, reversal: { select: { id: true } },
-          } }, stripeTransfers: {
-            orderBy: { attempt: 'desc' }, take: 1, select: {
-              status: true, reversedMinor: true, bankSettlements: { select: { journalId: true, reviewReason: true } },
-            },
-          } } },
+          payout: { select: {
+            id: true, bookingId: true, providerId: true, netMinor: true, platformFeeMinor: true, destinationRevision: true,
+            manualSandboxPayouts: { ...latestManualSandboxPayout, select: {
+              id: true, amountMinor: true, destinationRevision: true, journalId: true, reviewedAt: true,
+              journal: { select: journalHeader }, reversal: { select: { id: true } },
+            } },
+            stripeTransfers: { orderBy: { attempt: 'desc' }, take: 1, select: {
+              status: true, amountMinor: true, reversedMinor: true, bankSettlements: { select: {
+                id: true, journal: { select: journalHeader }, reversalJournalId: true, reviewReason: true,
+              } },
+            } },
+          } },
         },
-      });
+      }), { isolationLevel: 'RepeatableRead' });
       if (!row) throw new PublicError(404, 'ARBITRATION_NOT_FOUND', 'This arbitration decision is unavailable.');
       const transfer = row.payout?.stripeTransfers[0];
       const manualPayout = row.payout?.manualSandboxPayouts[0];
-      const manualSandboxPayoutState = manualPayout ? manualSandboxState(manualPayout) : null;
-      const bankSettled = transfer?.bankSettlements.some(settlement => settlement.journalId && !settlement.reviewReason);
-      const refundsSettled = row.sources.every(source => source.refundMinor === 0 ||
-        source.stripeExecution?.status === 'succeeded' || source.payHereExecution?.status === 'succeeded' ||
-        Boolean(source.manualPayHereRefunds[0]?.settlementId));
-      const stripeFeeState = row.feeSettlement ? row.feeSettlement.reversalJournalId ? 'review_required' : 'settled' : null;
-      const manualSandboxFeeState = row.manualFeeSettlement ? row.manualFeeSettlement.reversalJournalId ? 'review_required' : 'settled' : null;
+      const payoutMatches = row.payout && row.payout.bookingId === row.dispute.bookingId && row.payout.providerId === row.providerId &&
+        row.payout.netMinor === row.payoutMinor && row.payout.platformFeeMinor === row.feeMinor && row.payoutMinor > 0;
+      const manualState = manualPayout ? manualSandboxState(manualPayout) : null;
+      const manualSandboxPayoutState = manualPayout && manualState === 'settled' &&
+        (!payoutMatches || manualPayout.amountMinor !== row.payoutMinor || manualPayout.destinationRevision !== row.payout?.destinationRevision ||
+          !matchesPostedJournal(manualPayout.journal, 'payout.sandbox.manual.settle', manualPayout.id))
+        ? 'review_required' : manualState;
+      const bankSettled = payoutMatches && transfer?.amountMinor === row.payoutMinor && transfer.bankSettlements.some(settlement =>
+        !settlement.reviewReason && !settlement.reversalJournalId &&
+        matchesPostedJournal(settlement.journal, 'stripe.test.bank_payout.settled', settlement.id));
+      const reserveScope = 'sandbox:arbitration:' + row.id;
+      const refundStates = row.sources.map(source => {
+        const { stripeExecution: stripe, payHereExecution: payhere, manualPayHereRefunds: [manual], refundMinor } = source;
+        const claimed = [
+          { complete: stripe?.status === 'succeeded', amount: stripe?.amountMinor, journal: stripe?.settlement,
+            reference: stripe?.providerRefundId, posting: refundPosting.stripe },
+          { complete: payhere?.status === 'succeeded', amount: payhere?.amountMinor, journal: payhere?.settlement,
+            reference: payhere?.providerRefundId ?? (payhere?.settlementId && payhere.recovery?.journalId === payhere.settlementId ? 'recovery:' + payhere.id : null),
+            posting: refundPosting.payhere },
+          { complete: Boolean(manual?.settlementId), amount: manual?.amountMinor, journal: manual?.settlement,
+            reference: manual?.id, posting: refundPosting['payhere-manual'] },
+        ].filter(item => item.complete);
+        if (stripe?.status === 'failed' || payhere?.status === 'failed' || manual?.decision === 'flagged') return 'review_required';
+        if (claimed.length === 0) return refundMinor === 0 ? 'settled' : 'awaiting_gateway';
+        const [claim] = claimed;
+        return claim && claimed.length === 1 && refundMinor > 0 && claim.amount === refundMinor &&
+          matchesAllocationPosting(claim.journal, claim.posting.source, claim.reference ?? null, reserveScope + ':customer',
+            claim.posting.scope, 'clearing', refundMinor) ? 'settled' : 'review_required';
+      });
+      const feeState = (fee: typeof row.feeSettlement | typeof row.manualFeeSettlement, source: string, creditScope: string) => {
+        if (!fee) return null;
+        return !fee.reversalJournalId && row.payoutMinor === 0 && row.feeMinor > 0 && fee.amountMinor === row.feeMinor &&
+          matchesAllocationPosting(fee.journal, source, row.id, reserveScope + ':fee', creditScope, 'available', row.feeMinor)
+          ? 'settled' as const : 'review_required' as const;
+      };
+      const stripeFeeState = feeState(row.feeSettlement, 'stripe.test.arbitration.fee.settle', 'platform:stripe:test:fees');
+      const manualSandboxFeeState = feeState(row.manualFeeSettlement, 'arbitration.sandbox.manual.fee.settle', 'platform:sandbox:manual:fees');
       const providerSettled = row.payoutMinor === 0 && (row.feeMinor === 0 || stripeFeeState === 'settled' || manualSandboxFeeState === 'settled') ||
         transfer?.status === 'transferred' && transfer.reversedMinor === 0 && bankSettled ||
         manualSandboxPayoutState === 'settled';
-      const needsReview = row.sources.some(source => source.stripeExecution?.status === 'failed' || source.payHereExecution?.status === 'failed' ||
-        source.manualPayHereRefunds[0]?.decision === 'flagged') ||
+      const totalsMatch = row.sources.reduce((sum, source) => sum + source.capturedMinor, 0) === row.heldMinor &&
+        row.sources.reduce((sum, source) => sum + source.refundMinor, 0) === row.refundMinor &&
+        row.refundMinor + row.feeMinor + row.payoutMinor === row.heldMinor;
+      const needsReview = !totalsMatch || refundStates.includes('review_required') || Boolean(row.payout && !payoutMatches) ||
+        Boolean(row.feeSettlement && row.manualFeeSettlement) || Boolean(bankSettled && manualSandboxPayoutState === 'settled') ||
         transfer?.status === 'rejected' || transfer?.status === 'review_required' ||
         Boolean(transfer?.bankSettlements.length && !bankSettled) || stripeFeeState === 'review_required' ||
         manualSandboxPayoutState === 'review_required' || manualSandboxPayoutState === 'reversed' || manualSandboxFeeState === 'review_required';
-      const execution = needsReview ? 'review_required' : refundsSettled && providerSettled ? 'settled' : 'awaiting_gateway';
+      const execution = needsReview ? 'review_required' : refundStates.every(state => state === 'settled') && providerSettled ? 'settled' : 'awaiting_gateway';
       return { ...presentDecision(row), execution, stripeFeeState, manualSandboxFeeState, manualSandboxPayoutState, payoutId: row.payout?.id ?? null, refundItems: row.sources.map(source => ({
         orderId: source.orderId, capturedMinor: source.capturedMinor, refundMinor: source.refundMinor,
         stripeRefundState: source.stripeExecution?.status ?? null,
