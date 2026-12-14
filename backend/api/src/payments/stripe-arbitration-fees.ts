@@ -10,7 +10,7 @@ import { PublicError } from '../auth/errors.js';
 import type { AuthService, Identity } from '../auth/service.js';
 import { lockBooking } from '../bookings/lifecycle.js';
 import { ProfileService } from '../profiles/service.js';
-import { arbitrationFeeReserve, confirmedFeePosting, matchesFeeReversal } from './arbitration-fee-journal.js';
+import { arbitrationFeeReserve, confirmedFeePosting, matchesFeeReversal, stripeArbitrationFeeLedger as feePosting } from './arbitration-fee-journal.js';
 import { parse, schema, uuid } from './orders.js';
 import { approvedStripeArbitration, payoutBlocked } from './payout-eligibility.js';
 import { findReservedFunds } from './refund-reservations.js';
@@ -30,8 +30,7 @@ const auditView = z.object({
   }),
 });
 const fund = { currency: 'LKR', purpose: 'service' } as const;
-const feePosting = { source: 'stripe.test.arbitration.fee.settle', revenueScope: 'platform:stripe:test:fees' };
-const reversalSource = 'stripe.test.arbitration.fee.reversal';
+const { reversalSource } = feePosting;
 
 function present(row: StripeArbitrationFeeSettlement) {
   return { ...row, state: row.reversalJournalId ? 'review_required' : 'settled',

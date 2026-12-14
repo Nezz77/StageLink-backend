@@ -2,6 +2,12 @@
 
 Updated 14 December 2026 against the combined backend preview release. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 14 December refund and arbitration fee report reconciliation
+
+The sandbox reports require manual PayHere refunds to match the approved rental or arbitration allocation, original reserve and exact journal debit and credit. Standalone Stripe test and manual arbitration fees must match their approved fee-only allocation and both posted entries. A reversal contributes only when it offsets the matching original. Integration fixtures excluded a manual refund with a mismatched approved amount and a Stripe arbitration fee with inconsistent evidence. A balanced manual fee reversal with the wrong debit left the legitimate fee total intact. Both migration runs, all 141 unit tests and all 59 PostgreSQL integration tests passed. The generated API contracts are unchanged. [Finance reporting rules](README.md#analytics).
+
+The Mac database passed its restore drill and the updated preview passed all eleven release checks. The read-only 30-day report matched each sandbox settlement total to the daily series. Live totals remain unavailable. Signed-in Vercel returned the same fingerprint `eebd147f51354f14171e31c1cc2396e2c69b1890b62a06b0784a55ded3a4167c` and schema `20261214033000_booking_document_integrity` as the Mac. The finance report required a StageLink session on both HTTPS routes. [Protected Vercel readiness](https://stagelink-git-frontend-nezz77.vercel.app/api/v1/health/ready).
+
 ## 14 December payout journal checks for finance reports
 
 Administrator and provider sandbox totals require the exact posting for a Stripe test bank settlement or manual payout. The report checks the journal reference, currency, purpose, accounts and amounts, including the payout debit and any retained fee. A reversal also requires a matching original settlement and offsets that posting on its own date. The integration fixtures exercise payout, reversal and replacement flows, a balanced Stripe settlement missing its fee, and a manually reviewed payout with the wrong debit account. Live financial reconciliation remains open. [Finance reporting rules](README.md#analytics).
