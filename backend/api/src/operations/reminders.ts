@@ -103,12 +103,12 @@ export function makeRemindersController(auth: AuthService) {
 
     @Get(':id')
     @ApiParam({ name: 'id', format: 'uuid' })
-    @ApiOkResponse({ schema: schema(reminder) })
+    @ApiOkResponse({ schema: schema(reminder.extend({ smtpMessageId: z.string().max(400).nullable() })) })
     async detail(@Req() req: Request, @Param('id') id: string) {
       await admin(req);
       const row = await db.bookingReminder.findUnique({ where: { id: parse(uuid, id) } });
       if (!row) missing();
-      return present(row);
+      return { ...present(row), smtpMessageId: row.smtpMessageId };
     }
 
     @Post(':id/retry')

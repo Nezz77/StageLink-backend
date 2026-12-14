@@ -98,11 +98,12 @@ export async function processBookingReminders(db: PrismaClient, config: Config, 
   }).format(claimed.startsAt);
   let status: 'accepted' | 'failed' | 'unknown';
   let lastCode: string | null;
+  const smtpMessageId = 'booking-reminder-' + claimed.id + '@' + config.SMTP_FROM.split('@')[1];
   try {
     const result = await mailer.sendMail({
       from: config.SMTP_FROM, to: claimed.recipient.email,
       subject: 'Upcoming StageLink booking',
-      messageId: '<booking-reminder-' + claimed.id + '@' + config.SMTP_FROM.split('@')[1] + '>',
+      messageId: '<' + smtpMessageId + '>',
       text: ['Your StageLink booking is scheduled for ' + start + ' (Sri Lanka time).',
         'Booking reference: ' + claimed.bookingId, 'View your booking in StageLink: ' + config.WEB_ORIGIN].join('\n\n'),
     });
@@ -113,6 +114,8 @@ export async function processBookingReminders(db: PrismaClient, config: Config, 
     lastCode = status === 'failed' ? 'SMTP_REJECTED' : 'SMTP_OUTCOME_UNKNOWN';
   }
   await db.bookingReminder.updateMany({
-    where, data: { status, lastCode, sendingAt: null, acceptedAt: status === 'accepted' ? await databaseNow(db) : null },
+    where, data: { status, lastCode, sendingAt: null,
+      acceptedAt: status === 'accepted' ? await databaseNow(db) : null,
+      smtpMessageId: status === 'accepted' ? smtpMessageId : null },
   });
 }
