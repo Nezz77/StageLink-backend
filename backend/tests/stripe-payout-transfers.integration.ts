@@ -603,6 +603,14 @@ async function checkPayoutReconciliation(
       assert.equal(report.recordedBy, admin.id);
       assert.equal(report.revision, 1);
       assert.equal(report.state, 'awaiting_review');
+      const auditPath = manualPath + '/' + report.id + '/audit';
+      assert.equal((await fetch(auditPath)).status, 401);
+      assert.equal((await fetch(auditPath, provider)).status, 403);
+      assert.equal((await fetch(manualPath + '/' + randomUUID() + '/audit', admin)).status, 404);
+      const awaitingAudit = await (await fetch(auditPath, admin)).json();
+      assert.equal(awaitingAudit.passed, false);
+      assert.equal(awaitingAudit.checks.originalReservation, true);
+      assert.equal(awaitingAudit.checks.independentReview, false);
       assert.equal(await postedBalance(deps.db, reserved.account.id), 100000n);
       assert.equal((await (await recordManual(admin, { ...manualInput, reason: 'Changed the original recording reason.' })).json()).code,
         'MANUAL_SANDBOX_PAYOUT_STARTED');
@@ -659,6 +667,16 @@ async function checkPayoutReconciliation(
         assert.deepEqual(Object.fromEntries(journals[0]!.entries.map(entry => [entry.account.scope, entry.amountMinor])), {
           [reserved.account.scope]: -100000n, 'platform:sandbox:manual:fees': 5000n, 'sandbox:manual-payouts': 95000n,
         });
+        const response = await fetch(auditPath, admin);
+        assert.equal(response.headers.get('cache-control'), 'private, no-store');
+        const audit = await response.json();
+        assert.deepEqual(audit, {
+          payoutId, bookingId, settlementId: report.id, journalId: decision.journalId, amountMinor: 95000,
+          environment: 'sandbox', currency: 'LKR', state: 'settled', passed: true,
+          checks: { originalReservation: true, independentReview: true, settlementPosted: true, settlementStatement: true,
+            reversalPosted: null, reversalStatement: null },
+        });
+        assert.ok(!JSON.stringify(audit).includes(manualInput.testReference));
       } else {
         assert.equal(journals.length, 0);
         assert.equal(decision.journalId, null);
@@ -782,6 +800,25 @@ async function checkPayoutReconciliation(
           originalJournalId: posted.id,
         },
       });
+      const correctionAuditPath = manualPath + '/' + correction.id + '/audit';
+      const reversedAudit = await (await fetch(correctionAuditPath, admin)).json();
+      assert.equal(reversedAudit.passed, true);
+      assert.equal(reversedAudit.state, 'reversed');
+      assert.equal(reversedAudit.checks.reversalPosted, true);
+      assert.equal(reversedAudit.checks.reversalStatement, true);
+      try {
+        await deps.db.bookingDocument.update({
+          where: { id: reversalStatement.id }, data: { snapshot: { ...(reversalStatement.snapshot as object), netMinor: 1 } },
+        });
+        const wrongStatement = await (await fetch(correctionAuditPath, admin)).json();
+        assert.equal(wrongStatement.passed, false);
+        assert.equal(wrongStatement.checks.reversalPosted, true);
+        assert.equal(wrongStatement.checks.reversalStatement, false);
+      } finally {
+        await deps.db.bookingDocument.update({
+          where: { id: reversalStatement.id }, data: { snapshot: reversalStatement.snapshot as object },
+        });
+      }
       assert.deepEqual(await deps.db.bookingDocument.findUnique({ where: { id: statement.id } }), statement);
       const historical = await deps.db.$transaction(async tx => {
         const where = { bookingId: booking.id, kind: 'settlement' as const, sourceId: { in: [posted.id, reversalPosting.id] } };

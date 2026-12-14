@@ -3669,6 +3669,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/payouts/{id}/manual-sandbox-settlement/{settlementId}/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PayoutsController_manualSandboxSettlementAudit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/payouts/{id}/manual-sandbox-settlement/corrections": {
         parameters: {
             query?: never;
@@ -22246,6 +22262,53 @@ export interface operations {
                             } | null;
                         }[];
                         nextBeforeRevision: number | null;
+                    };
+                };
+            };
+        };
+    };
+    PayoutsController_manualSandboxSettlementAudit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                settlementId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        payoutId: string;
+                        /** Format: uuid */
+                        bookingId: string;
+                        /** Format: uuid */
+                        settlementId: string;
+                        /** Format: uuid */
+                        journalId: string | null;
+                        amountMinor: number;
+                        /** @enum {string} */
+                        environment: "sandbox";
+                        /** @enum {string} */
+                        currency: "LKR";
+                        /** @enum {string} */
+                        state: "awaiting_review" | "settled" | "review_required" | "reversed";
+                        passed: boolean;
+                        checks: {
+                            originalReservation: boolean;
+                            independentReview: boolean;
+                            settlementPosted: boolean;
+                            settlementStatement: boolean;
+                            reversalPosted: boolean | null;
+                            reversalStatement: boolean | null;
+                        };
                     };
                 };
             };
