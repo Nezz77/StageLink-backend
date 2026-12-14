@@ -11,4 +11,7 @@ services:
   api:
     environment: *smtp-relay
   worker:
-    environment: *smtp-relay
+    environment:
+      <<: *smtp-relay
+      SMTP_DKIM_SELECTOR: ${SMTP_DKIM_SELECTOR:-}
+      SMTP_DKIM_PRIVATE_KEY_BASE64: ${SMTP_DKIM_PRIVATE_KEY_BASE64:-}

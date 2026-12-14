@@ -203,6 +203,8 @@ The regular local Compose setup delivers email to Mailpit. To test delivery thro
 
 The relay override uses implicit TLS on port 465 by default. If the provider specifies STARTTLS, set `SMTP_SECURE=false` and its SMTP port, typically 587. With SMTP credentials configured, the API and worker require STARTTLS unless implicit TLS is selected. Rebuild and recreate the API and worker with the updated backend and the override. The worker uses the configured relay for queued email. [Nodemailer SMTP transport](https://nodemailer.com/smtp).
 
+For StageLink-signed email, give the worker both `SMTP_DKIM_SELECTOR` and `SMTP_DKIM_PRIVATE_KEY_BASE64`. Use a single-line Base64 encoding of an unencrypted RSA private key in PEM format. Keep the key in your secret store. StageLink signs with the domain in `SMTP_FROM`. Publish the corresponding public key at `<selector>._domainkey.<sender-domain>` and prefer a 2048-bit or stronger key. Leave both settings empty if the relay signs the required headers. In the controlled inbox, check that a passing signature covers both one-click unsubscribe headers. [Nodemailer DKIM](https://nodemailer.com/dkim) · [RFC 8058](https://www.rfc-editor.org/rfc/rfc8058.html#section-4).
+
 First run the [administrator communication check](README.md#communication-readiness) to verify TLS and authentication without sending a message. Then use the existing [SMTP smoke command](README.md#booking-reminders) for one controlled inbox and confirm receipt. Recreate the API and worker without the override to return to Mailpit.
 
 ## Configure Text.lk on the preview
