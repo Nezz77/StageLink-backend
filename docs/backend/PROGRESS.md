@@ -22,6 +22,8 @@ The isolated Mac candidate `6f331a2b80087e1bcd3f5de0bb6bd621faba0e6db9b349776532
 
 The active preview database passed its restore drill. The Mac API, worker and public HTTPS relay passed eleven release checks on this fingerprint and schema `20261213234000_email_delivery_message_ids`. The preview worker still uses Mailpit with app signing disabled. Signed-in Vercel readiness for this build and actual delivery with a verified external sender and controlled inbox remain open, along with SMS provider and handset evidence for P17. [Backend PR #215](https://github.com/Nezz77/StageLink-backend/pull/215) · [SMTP relay settings](HOSTING.md#use-an-smtp-relay-on-the-mac-preview).
 
+An isolated rehearsal restored the database and private objects together. The current image, rollback image and reapplied release served both synthetic financial PDFs with the original authorized sessions and kept the private campaign receipt and three SMS records available. The public Mac readiness response matched before and after. The rehearsal removed the disposable services, volumes and archives.
+
 ## 13 December recipient-specific email delivery evidence
 
 The reminder and campaign workers save the exact Message-ID when SMTP accepts the message. The staging checker compares original inbox headers against the saved IDs and the same member's reminder and campaign delivery records. Earlier accepted records keep their status but require fresh messages to supply evidence. The migration and generated API contracts passed locally. The isolated suite passed 133 unit and 58 integration tests, including matches against Mailpit headers, denial for a wrong member, and rejection of a fabricated sender domain or a legacy record without a saved ID.
