@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkStripeCapabilities } from '../shared/payments/stripe-capabilities.js';
+import { checkStripeCapabilities, supportsAutomaticLkrBankPayout } from '../shared/payments/stripe-capabilities.js';
 
 const platform = { object: 'account', country: 'US', id: 'acct_platform', charges_enabled: true, payouts_enabled: true };
 const connected = {
@@ -54,4 +54,52 @@ test('Stripe capabilities require test-mode balance and an exact connected accou
   assert.equal(mismatch.platform?.availableLkrCardMinor, null);
   assert.equal(mismatch.platform?.lkrChargeCurrencyListed, null);
   assert.equal(mismatch.connectedAccount, null);
+});
+
+test('automatic LKR payouts require an allowed route and the default standard LKR bank account', async () => {
+  const destination = {
+    ...connected, object: 'account' as const, payouts_enabled: true,
+    settings: { payouts: { schedule: { interval: 'weekly' } } },
+  };
+  const bank = {
+    id: 'ba_provider', object: 'bank_account', account: destination.id, country: 'LK', currency: 'lkr',
+    default_for_currency: true, status: 'new', available_payout_methods: ['standard'],
+  };
+  const send = (originCountries: string[], candidate = bank): typeof fetch => async (input, init) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+    assert.equal(url.origin, 'https://api.stripe.com');
+    assert.equal(request.method, 'GET');
+    if (url.pathname === '/v1/country_specs/US') {
+      return Response.json({ ...spec, id: 'US', supported_transfer_countries: originCountries });
+    }
+    if (url.pathname === '/v1/country_specs/LK') {
+      return Response.json({ ...spec, id: 'LK', supported_bank_account_currencies: { lkr: ['LK'] } });
+    }
+    assert.equal(url.pathname, '/v1/accounts/acct_provider/external_accounts');
+    assert.equal(url.searchParams.get('object'), 'bank_account');
+    const cursor = url.searchParams.get('starting_after');
+    if (!cursor) {
+      return Response.json({ object: 'list', has_more: true, data: [{ ...bank, id: 'ba_usd', currency: 'usd' }] });
+    }
+    assert.equal(cursor, 'ba_usd');
+    return Response.json({ object: 'list', has_more: false, data: [candidate] });
+  };
+  assert.equal(await supportsAutomaticLkrBankPayout('sk_test_fixture', 'US', destination, send(['LK'])), true);
+  assert.equal(await supportsAutomaticLkrBankPayout('sk_test_fixture', 'US', destination, send(['US'])), false);
+  for (const candidate of [
+    { ...bank, default_for_currency: false }, { ...bank, country: 'US' },
+    { ...bank, account: 'acct_other' }, { ...bank, status: 'errored' },
+    { ...bank, available_payout_methods: ['instant'] },
+  ]) {
+    assert.equal(await supportsAutomaticLkrBankPayout('sk_test_fixture', 'US', destination, send(['LK'], candidate)), false);
+  }
+  const unexpectedRequest = async () => assert.fail('Unexpected Stripe request');
+  assert.equal(await supportsAutomaticLkrBankPayout('sk_live_fixture', 'US', destination, unexpectedRequest), false);
+  assert.equal(await supportsAutomaticLkrBankPayout('sk_test_fixture', 'US', {
+    ...destination, payouts_enabled: false,
+  }, unexpectedRequest), false);
+  assert.equal(await supportsAutomaticLkrBankPayout('sk_test_fixture', 'US', {
+    ...destination, settings: { payouts: { schedule: { interval: 'manual' } } },
+  }, unexpectedRequest), false);
 });

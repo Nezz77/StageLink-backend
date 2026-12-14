@@ -1,6 +1,12 @@
 # StageLink backend checkpoint
 
-Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+Updated 14 December 2026 against the local payout branch, the pull requests below and the latest confirmed Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+
+## 14 December Stripe LKR payout eligibility
+
+The local branch checks that the connected account has automatic payouts and a default LKR bank account eligible for standard payouts before it can submit a Stripe test transfer. It also checks the country rules for LKR bank accounts and cross-border transfers. Existing attempts remain eligible for reconciliation. The payout capability and bank payout unit tests passed. The full local unit run passed 131 of 134 tests. The three remaining tests require listening on the loopback interface, which the workspace denied. The PostgreSQL integration run and Mac deployment remain pending. [Transfer submission requirements](README.md#stripe-test-payout-transfers).
+
+The last read-only check of the configured Singapore Stripe test platform listed LKR as a payment currency. There was no connected destination or positive available LKR balance, and the Mac transfer flag was disabled. Hosted transfer evidence still requires an eligible connected test account, an available LKR card balance, and Stripe confirmation of the transfer and bank settlement. No transfer was submitted. [Stripe country specifications](https://docs.stripe.com/api/country_specs/object) · [Stripe balance](https://docs.stripe.com/api/balance/balance_object).
 
 ## 13 December encrypted reminder and campaign receipt rehearsal
 

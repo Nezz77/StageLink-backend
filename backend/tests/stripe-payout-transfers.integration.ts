@@ -67,6 +67,7 @@ async function checkPayoutReconciliation(
   let serviceRefundedMinor = 0;
   let reversedMinor = 0;
   let bankPayoutStatus = 'paid';
+  let bankAccountStatus = 'new';
   let transfer: Record<string, unknown> | null = null;
   let transferVisible = true;
   let submissions = 0;
@@ -106,6 +107,24 @@ async function checkPayoutReconciliation(
       return Response.json({
         object: 'account', id: url.pathname === '/v1/account' ? platformAccountId : stripeId, country: 'US',
         charges_enabled: true, payouts_enabled: true, controller: { is_controller: true }, capabilities: { transfers: 'active' },
+        settings: { payouts: { schedule: { interval: 'daily' } } },
+      });
+    }
+    if (url.pathname === '/v1/country_specs/US') {
+      assert.equal(init?.method, 'GET');
+      return Response.json({
+        object: 'country_spec', id: 'US', supported_payment_currencies: ['lkr'],
+        supported_bank_account_currencies: { lkr: ['US'] },
+      });
+    }
+    if (url.pathname === '/v1/accounts/' + stripeId + '/external_accounts') {
+      assert.equal(init?.method, 'GET');
+      assert.equal(url.searchParams.get('object'), 'bank_account');
+      return Response.json({
+        object: 'list', has_more: false, data: [{
+          id: 'ba_fixture', object: 'bank_account', account: stripeId, country: 'US', currency: 'lkr',
+          default_for_currency: true, status: bankAccountStatus, available_payout_methods: ['standard'],
+        }],
       });
     }
     if (url.pathname === '/v1/balance') {
@@ -1046,6 +1065,13 @@ async function checkPayoutReconciliation(
     cardBalanceMinor = 90000;
     assert.equal((await submit()).status, 409);
     cardBalanceMinor = 100000;
+    if (expireReplay) {
+      bankAccountStatus = 'errored';
+      assert.equal((await submit()).status, 409);
+      assert.equal(await deps.db.stripePayoutTransfer.count({ where: { payoutId } }), 0);
+      assert.equal(await postedBalance(deps.db, reserved.account.id), 100000n);
+      bankAccountStatus = 'new';
+    }
     disputed = true;
     assert.equal((await submit()).status, 409);
     assert.equal(submissions, 0);
@@ -1130,6 +1156,7 @@ async function checkPayoutReconciliation(
         assert.equal(await postedBalance(deps.db, reserved.account.id), 100000n);
       });
       transferVisible = true;
+      bankAccountStatus = 'errored';
       const reconciled = await (await submit(admin, { reconcileOnly: true })).json();
       assert.equal(reconciled.id, firstOutcome.id);
       assert.equal(reconciled.state, 'transferred');
