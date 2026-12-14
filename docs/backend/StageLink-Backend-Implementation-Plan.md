@@ -481,7 +481,7 @@ These are feature gates, not requests to paste secrets into chat. Create sanitiz
 
 ## 14. Current release priorities
 
-The backend build checklist records 119 of 127 items complete. The free Mac preview serves the API and worker with PostgreSQL, Redis and FastAPI. The Stripe payout eligibility build passed the Mac release checks, and the active database passed a restore drill before deployment. The earlier refund receipt build passed signed-in Vercel verification. The preceding email build matched authenticated SMTP receipts through a disposable relay. Frontend and Figma follow the backend release work. [Current Mac release](PROGRESS.md#14-december-stripe-lkr-payout-eligibility) · [Encrypted email rehearsal](PROGRESS.md#13-december-encrypted-reminder-and-campaign-receipt-rehearsal) · [Ordered completion backlog](StageLink-Completion-Backlog.md#remaining-work-in-order).
+The backend build checklist records 119 of 127 items complete. The free Mac preview serves the API and worker with PostgreSQL, Redis and FastAPI. The Stripe payout eligibility build passed the Mac release checks and matched signed-in Vercel readiness. The active database passed a restore drill before deployment. The preceding email build matched authenticated SMTP receipts through a disposable relay. Frontend and Figma follow the backend release work. [Current Mac and Vercel release](PROGRESS.md#14-december-stripe-lkr-payout-eligibility) · [Encrypted email rehearsal](PROGRESS.md#13-december-encrypted-reminder-and-campaign-receipt-rehearsal) · [Ordered completion backlog](StageLink-Completion-Backlog.md#remaining-work-in-order).
 
 | Remaining work | Start when | Evidence needed |
 | --- | --- | --- |
@@ -490,7 +490,7 @@ The backend build checklist records 119 of 127 items complete. The free Mac prev
 | Production issuance and financial release (P13, P18) | The registered issuer, confirmed production financial record and approved settlement routes are available. | Verify the production document and private download, reconcile live reports, finish the manual VoiceOver review, and sign off on the release candidate. |
 | Inbox and handset delivery (P17) | A controlled external inbox and verified SMTP sender are available. Live Text.lk needs a paid account and an approved sender. | Match actual reminder and campaign inbox headers and handset delivery to the member, administrator and provider records. The no-cost preview keeps live SMS disabled. [Text.lk FAQ](https://text.lk/faq/). |
 
-Repeat the signed-in Vercel readiness check for the current Stripe payout eligibility build. The checks above are independent where their providers allow it. Payment work resumes with the supported sandbox routes once merchant access is ready.
+The checks above are independent where their providers allow it. Payment work resumes with the supported sandbox routes once merchant access is ready.
 
 ## 15. Reference documentation used for design checks
 
