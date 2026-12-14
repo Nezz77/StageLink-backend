@@ -3,9 +3,11 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { SignJWT } from 'jose';
 import { createApp } from '../api/src/app.js';
+import { csrfFor } from '../api/src/auth/security.js';
 import { documentKey, processBookingDocuments } from '../shared/booking-documents.js';
 import { readConfig } from '../shared/config.js';
 import { MediaStore } from '../shared/media-store.js';
+import { postedBalance } from '../shared/payments/journal.js';
 import { resources } from '../shared/resources.js';
 
 if (process.env.NODE_ENV !== 'test' || !new URL(process.env.DATABASE_URL ?? 'postgresql://localhost/').pathname.endsWith('_test')) {
@@ -29,8 +31,12 @@ for (const currency of ['LKR', 'SGD'] as const) test(`administrator reconciliati
   const users: string[] = [];
   let bookingId: string | undefined;
   let orderId: string | undefined;
+  let reviewedBookingId: string | undefined;
+  let reviewedOrderId: string | undefined;
   let stripePayload: object = {};
-  const sessionId = 'cs_test_reconciliation_' + randomUUID().replaceAll('-', '');
+  let sessionId = 'cs_test_reconciliation_' + randomUUID().replaceAll('-', '');
+  const refundId = 're_review_' + randomUUID().replaceAll('-', '');
+  let refundChargeId = 'ch_unrelated';
   const expectedAmount = currency === 'LKR' ? 150_000 : 630;
   t.mock.method(globalThis, 'fetch', (input: string | URL | Request, init?: RequestInit) => {
     if (typeof input === 'string' && input === 'https://api.stripe.com/v1/checkout/sessions/' + sessionId) {
@@ -45,10 +51,15 @@ for (const currency of ['LKR', 'SGD'] as const) test(`administrator reconciliati
         id: 'pi_reconciliation', object: 'payment_intent', livemode: false, currency: providerCurrency,
         amount_received: expectedAmount, status: 'succeeded',
         latest_charge: {
-          object: 'charge', payment_intent: 'pi_reconciliation', livemode: false, currency: providerCurrency,
+          id: 'ch_review_capture', object: 'charge', payment_intent: 'pi_reconciliation', livemode: false, currency: providerCurrency,
           paid: true, captured: true, disputed: chargeDisputed, amount_captured: expectedAmount, amount_refunded: refundedMinor,
         },
       }));
+    }
+    if (input === 'https://api.stripe.com/v1/refunds/' + refundId) {
+      assert.equal(init?.method, 'GET');
+      return Promise.resolve(Response.json({ object: 'refund', id: refundId, payment_intent: 'pi_reconciliation',
+        charge: refundChargeId, amount: expectedAmount, currency: currency.toLowerCase(), status: 'succeeded' }));
     }
     if (typeof input === 'string' && input.startsWith('https://api.stripe.com/v1/')) {
       capabilitiesReads++;
@@ -84,7 +95,8 @@ for (const currency of ['LKR', 'SGD'] as const) test(`administrator reconciliati
         .setProtectedHeader({ alg: 'HS256', typ: 'JWT' }).setSubject(user.id)
         .setIssuer('stagelink-api').setAudience('stagelink-web').setIssuedAt().setExpirationTime('10m')
         .sign(Buffer.from(config.AUTH_JWT_SECRET, 'hex'));
-      return { userId: user.id, headers: { Authorization: 'Bearer ' + accessToken } };
+      return { userId: user.id, headers: { Authorization: 'Bearer ' + accessToken, Origin: config.WEB_ORIGIN,
+        'Content-Type': 'application/json', 'X-CSRF-Token': csrfFor(config.AUTH_JWT_SECRET, session.id) } };
     }
 
     const admin = await fixture('admin');
@@ -230,8 +242,76 @@ for (const currency of ['LKR', 'SGD'] as const) test(`administrator reconciliati
     assert.equal(historical.providerStatus, chargeDisputed ? 'chargeback' : 'mismatch');
     assert.equal(historical.assessment, 'needs_review');
     assert.equal(historical.localStatus, 'paid');
+
+    if (currency === 'SGD') {
+      const lateBooking = await deps.db.booking.create({ data: {
+        customerId: customer.userId, providerId: artist.userId, requestKey: randomUUID(), requestDigest: '0'.repeat(64),
+        targetKind: 'gig', targetId: randomUUID(), targetVersion: 1, startsAt, endsAt: new Date(Date.now() + 120_000),
+        holdExpiresAt: startsAt, cancelledAt: new Date(), cancellationReason: 'Cancelled before payment callback', snapshot: {},
+      } });
+      reviewedBookingId = lateBooking.id;
+      const lateOrder = await deps.db.paymentOrder.create({ data: {
+        bookingId: lateBooking.id, purpose: 'advance', amountMinor: 150000, status: 'cancelled',
+      } });
+      reviewedOrderId = lateOrder.id;
+      sessionId = 'cs_test_late_' + randomUUID().replaceAll('-', '');
+      const lateAttempt = await deps.db.stripeAttempt.create({ data: { orderId: lateOrder.id, sessionId, expiresAt, createdAt: new Date(),
+        returnUrl: 'https://stage.test', chargeCurrency: 'SGD', chargeAmountMinor: expectedAmount, currencyRateUpdatedAt: new Date() } });
+      stripePayload = { ...stripePayload, id: sessionId, client_reference_id: lateAttempt.id };
+      assert.equal((await signedNotice('evt_late_' + randomUUID().replaceAll('-', ''), 'paid')).status, 200);
+      const capture = await deps.db.stripeAttempt.findUniqueOrThrow({ where: { id: lateAttempt.id } });
+      assert.ok(capture.journalId);
+      const held = await deps.db.financialAccount.findFirstOrThrow({ where: { scope: 'sandbox:review:' + lateOrder.id } });
+      assert.equal(await postedBalance(deps.db, held.id), 150000n);
+      const url = base + lateOrder.id + '/reconciliation/stripe-review-refund';
+      const command = { refundId, reason: 'Stripe dashboard confirmed the full late capture refund.' };
+      const reconcile = (actor = admin, body = command) => fetch(url, { ...actor, method: 'POST', body: JSON.stringify(body) });
+      assert.equal((await reconcile(customer)).status, 403);
+      assert.deepEqual(await (await fetch(url, admin)).json(), { refund: null });
+      const gatewayLimit = createHmac('sha256', Buffer.from(config.AUTH_JWT_SECRET, 'hex')).update('stripe').digest('hex');
+      await deps.redis.del(`${config.AUTH_RATE_PREFIX}:reconciliation-gateway:${gatewayLimit}`);
+      refundedMinor = expectedAmount;
+      assert.equal((await reconcile()).status, 409);
+      assert.equal(await postedBalance(deps.db, held.id), 150000n);
+      refundChargeId = 'ch_review_capture';
+      const replies = await Promise.all([reconcile(), reconcile()]);
+      assert.ok(replies.every(reply => reply.status === 200));
+      const [first, duplicate] = await Promise.all(replies.map(reply => reply.json()));
+      assert.deepEqual(first, duplicate);
+      assert.deepEqual(await (await fetch(url, admin)).json(), { refund: first });
+      assert.equal(first.captureId, capture.journalId);
+      assert.equal(first.chargeCurrency, 'SGD');
+      assert.equal(first.chargeAmountMinor, expectedAmount);
+      assert.equal(first.amountMinor, 150000);
+      assert.equal(await deps.db.stripeReviewedCaptureRefund.count({ where: { orderId: lateOrder.id } }), 1);
+      assert.equal(await postedBalance(deps.db, held.id), 0n);
+      assert.equal((await reconcile(admin, { refundId, reason: 'A different reason cannot replace the original.' })).status, 409);
+      assert.equal((await deps.db.paymentOrder.findUniqueOrThrow({ where: { id: lateOrder.id } })).status, 'review');
+      const receipt = await deps.db.bookingDocument.findFirstOrThrow({ where: { bookingId: lateBooking.id, sourceId: first.journalId } });
+      assert.match(JSON.stringify(receipt.snapshot), /"refundContext":"capture_review"/);
+      assert.match(JSON.stringify(receipt.snapshot), /StageLink Test Issuer/);
+      for (const _ of [0, 1, 2]) await processBookingDocuments(deps.db, store);
+      const documents = new URL(`/api/v1/documents/${receipt.id}/download`, base);
+      const pdf = await fetch(documents, customer);
+      assert.equal(pdf.status, 200);
+      assert.equal(pdf.headers.get('Content-Type'), 'application/pdf');
+      await pdf.body?.cancel();
+      assert.equal((await fetch(documents, artist)).status, 404);
+      const analytics = await (await fetch(new URL('/api/v1/admin/analytics', base), admin)).json();
+      assert.ok(BigInt(analytics.settled.refundedMinor) >= 150000n);
+    }
   } finally {
     try {
+      if (reviewedOrderId && reviewedBookingId) {
+        await deps.db.stripeReviewedCaptureRefund.deleteMany({ where: { orderId: reviewedOrderId } });
+        await deps.db.stripeEvent.deleteMany({ where: { attempt: { orderId: reviewedOrderId } } });
+        await deps.db.stripeAttempt.deleteMany({ where: { orderId: reviewedOrderId } });
+        await deps.db.paymentOrder.delete({ where: { id: reviewedOrderId } });
+        const rendered = await deps.db.bookingDocument.findMany({ where: { bookingId: reviewedBookingId, renderId: { not: null } } });
+        await Promise.all(rendered.map(row => store.remove(documentKey(row.id, row.renderId!))));
+        await deps.db.bookingDocument.deleteMany({ where: { bookingId: reviewedBookingId } });
+        await deps.db.booking.delete({ where: { id: reviewedBookingId } });
+      }
       if (orderId) {
         await deps.db.stripeEvent.deleteMany({ where: { attempt: { orderId } } });
         await deps.db.stripeAttempt.deleteMany({ where: { orderId } });

@@ -3541,6 +3541,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/payment-orders/{id}/reconciliation/stripe-review-refund": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PaymentReconciliationController_reviewedCaptureRefund"];
+        put?: never;
+        post: operations["PaymentReconciliationController_reconcileReviewedCaptureRefund"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/earnings": {
         parameters: {
             query?: never;
@@ -19145,7 +19161,7 @@ export interface operations {
                                 /** Format: uuid */
                                 journalId: string;
                                 /** @enum {string} */
-                                refundContext: "cancellation" | "deposit_claim" | "arbitration";
+                                refundContext: "cancellation" | "deposit_claim" | "arbitration" | "capture_review";
                                 /** @enum {string} */
                                 refundMethod?: "manual_bank";
                                 issuer?: {
@@ -19348,7 +19364,7 @@ export interface operations {
                             /** Format: uuid */
                             journalId: string;
                             /** @enum {string} */
-                            refundContext: "cancellation" | "deposit_claim" | "arbitration";
+                            refundContext: "cancellation" | "deposit_claim" | "arbitration" | "capture_review";
                             /** @enum {string} */
                             refundMethod?: "manual_bank";
                             issuer?: {
@@ -19587,7 +19603,7 @@ export interface operations {
                             /** Format: uuid */
                             journalId: string;
                             /** @enum {string} */
-                            refundContext: "cancellation" | "deposit_claim" | "arbitration";
+                            refundContext: "cancellation" | "deposit_claim" | "arbitration" | "capture_review";
                             /** @enum {string} */
                             refundMethod?: "manual_bank";
                             issuer?: {
@@ -21662,6 +21678,95 @@ export interface operations {
                         observedAt: string;
                         /** Format: date-time */
                         createdAt: string;
+                    };
+                };
+            };
+        };
+    };
+    PaymentReconciliationController_reviewedCaptureRefund: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        refund: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            orderId: string;
+                            /** Format: uuid */
+                            actorId: string;
+                            /** Format: uuid */
+                            journalId: string;
+                            /** Format: uuid */
+                            captureId: string;
+                            amountMinor: number;
+                            /** @enum {string} */
+                            currency: "LKR";
+                            chargeCurrency: string;
+                            chargeAmountMinor: number;
+                            reason: string;
+                            /** Format: date-time */
+                            observedAt: string;
+                        } | null;
+                    };
+                };
+            };
+        };
+    };
+    PaymentReconciliationController_reconcileReviewedCaptureRefund: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    refundId: string;
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        orderId: string;
+                        /** Format: uuid */
+                        actorId: string;
+                        /** Format: uuid */
+                        journalId: string;
+                        /** Format: uuid */
+                        captureId: string;
+                        amountMinor: number;
+                        /** @enum {string} */
+                        currency: "LKR";
+                        chargeCurrency: string;
+                        chargeAmountMinor: number;
+                        reason: string;
+                        /** Format: date-time */
+                        observedAt: string;
                     };
                 };
             };

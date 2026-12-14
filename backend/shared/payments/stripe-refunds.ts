@@ -2,10 +2,10 @@ import { z } from 'zod';
 import { canSubmitStripeAttempt } from './stripe.js';
 import { stripeProviderCurrency } from './stripe-currencies.js';
 
-const refundId = z.string().max(150).regex(/^re_[A-Za-z0-9_]+$/);
+export const stripeRefundId = z.string().max(150).regex(/^re_[A-Za-z0-9_]+$/);
 const metadataField = 'stagelink_refund_execution';
 const refund = z.object({
-  id: refundId, object: z.literal('refund'), amount: z.number().int().positive(), currency: stripeProviderCurrency,
+  id: stripeRefundId, object: z.literal('refund'), amount: z.number().int().positive(), currency: stripeProviderCurrency,
   payment_intent: z.string(),
   metadata: z.object({ [metadataField]: z.uuid() }),
   status: z.enum(['pending', 'requires_action', 'succeeded', 'failed', 'canceled']),
@@ -13,6 +13,22 @@ const refund = z.object({
 const page = z.object({ object: z.literal('list'), has_more: z.boolean(), data: z.array(z.unknown()).max(100) });
 const taggedRefund = z.object({ metadata: z.object({ [metadataField]: z.string() }).nullable() });
 const api = 'https://api.stripe.com/v1/refunds';
+const independentRefund = refund.omit({ metadata: true }).extend({ charge: z.string() });
+
+export async function readConfirmedStripeRefund(key: string, expected: {
+  id: string; paymentIntentId: string; chargeId: string; currency: string; amountMinor: number;
+}, send = fetch) {
+  if (!key.startsWith('sk_test_') || !stripeRefundId.safeParse(expected.id).success) return false;
+  try {
+    const response = await send(api + '/' + encodeURIComponent(expected.id), {
+      method: 'GET', redirect: 'error', signal: AbortSignal.timeout(8000), headers: { Authorization: 'Bearer ' + key },
+    });
+    if (!response.ok) return false;
+    const value = independentRefund.parse(await response.json());
+    return value.status === 'succeeded' && value.id === expected.id && value.payment_intent === expected.paymentIntentId &&
+      value.charge === expected.chargeId && value.currency === expected.currency.toLowerCase() && value.amount === expected.amountMinor;
+  } catch { return false; }
+}
 
 type Execution = {
   id: string; paymentIntentId: string; amountMinor: number; providerRefundId: string | null;

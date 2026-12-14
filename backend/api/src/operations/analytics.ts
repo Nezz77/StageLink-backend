@@ -6,6 +6,7 @@ import { Prisma } from '../../../generated/prisma/client.js';
 import { databaseNow } from '../../../shared/database-clock.js';
 import { PublicError } from '../auth/errors.js';
 import type { AuthService } from '../auth/service.js';
+import { captureGateways, stripeReviewedRefundSource } from '../payments/capture.js';
 import { schema } from '../payments/orders.js';
 import { ProfileService } from '../profiles/service.js';
 import { refundPosting } from '../payments/refund-reservations.js';
@@ -178,6 +179,27 @@ async function financialFacts(tx: Prisma.TransactionClient, period: Period, prov
                 AND funding.amount_minor >= r.amount_minor
             ))
         )
+      UNION ALL
+      SELECT j.posted_at, o.booking_id, 'refundedMinor', credit.amount_minor
+      FROM journal j JOIN stripe_reviewed_capture_refunds r ON r.journal_id = j.id
+      JOIN payment_orders o ON o.id = r.order_id AND o.amount_minor = r.amount_minor AND o.currency = j.currency
+      JOIN stripe_attempts attempt ON attempt.order_id = o.id AND attempt.journal_id = r.capture_id
+      JOIN journal_transactions original ON original.id = r.capture_id AND original.posted_at <= j.posted_at
+        AND original.source = ${captureGateways.stripe.journalSource} AND original.reference = attempt.session_id
+        AND original.currency = j.currency AND original.purpose = j.purpose
+      JOIN journal_entries credit ON credit.transaction_id = j.id AND credit.amount_minor = r.amount_minor
+      JOIN financial_accounts clearing ON clearing.id = credit.account_id AND clearing.kind = 'clearing'
+        AND clearing.scope = ${captureGateways.stripe.clearingScope}
+      JOIN journal_entries debit ON debit.transaction_id = j.id AND debit.amount_minor = -r.amount_minor
+      JOIN financial_accounts held ON held.id = debit.account_id AND held.kind = 'available' AND held.scope = 'sandbox:review:' || o.id
+      WHERE j.source = ${stripeReviewedRefundSource} AND j.reference = r.provider_refund_id AND o.status = 'review'
+        AND j.purpose::text = CASE WHEN o.purpose = 'deposit' THEN 'deposit' ELSE 'service' END
+        AND (SELECT count(*) FROM journal_entries line WHERE line.transaction_id = j.id) = 2
+        AND (SELECT count(*) FROM journal_entries line WHERE line.transaction_id = original.id) = 2
+        AND EXISTS (SELECT 1 FROM journal_entries line WHERE line.transaction_id = original.id
+          AND line.account_id = debit.account_id AND line.amount_minor = r.amount_minor)
+        AND EXISTS (SELECT 1 FROM journal_entries line WHERE line.transaction_id = original.id
+          AND line.account_id = credit.account_id AND line.amount_minor = -r.amount_minor)
       UNION ALL
       SELECT p.posted_at, p.booking_id, split.metric, p.direction * split.minor
       FROM validated_provider_settlements p

@@ -27,7 +27,7 @@ const receipt = z.discriminatedUnion('version', [
   z.object({ ...receiptFields, version: z.literal(1), disposition: z.enum(['captured', 'review']), issuer: bookingDocumentIssuer.optional() }),
   z.object({
     ...receiptFields, version: z.literal(2), disposition: z.literal('refunded'), amountMinor: minor.positive(),
-    refundExecutionId: z.uuid(), journalId: z.uuid(), refundContext: z.enum(['cancellation', 'deposit_claim', 'arbitration']),
+    refundExecutionId: z.uuid(), journalId: z.uuid(), refundContext: z.enum(['cancellation', 'deposit_claim', 'arbitration', 'capture_review']),
     refundMethod: z.literal('manual_bank').optional(), issuer: bookingDocumentIssuer.optional(),
   }),
 ]);
@@ -88,7 +88,8 @@ export const documentNumber = (kind: BookingDocumentKind, id: string) =>
   ({ invoice: 'INV', receipt: 'RCT', settlement: 'SET' })[kind] + '-' + id.toUpperCase();
 
 const titles = { invoice: 'Booking invoice', receipt: 'Payment receipt', settlement: 'Provider settlement statement' };
-const refundContexts = { cancellation: 'Booking cancellation', deposit_claim: 'Rental deposit claim', arbitration: 'Dispute arbitration' };
+const refundContexts = { cancellation: 'Booking cancellation', deposit_claim: 'Rental deposit claim',
+  arbitration: 'Dispute arbitration', capture_review: 'Payment capture review' };
 const amount = (minorUnits: number) => 'LKR ' + (minorUnits / 100).toFixed(2);
 const require = createRequire(import.meta.url);
 const regularFont = require.resolve('dejavu-fonts-ttf/ttf/DejaVuSans.ttf');

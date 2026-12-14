@@ -20,6 +20,7 @@ const paymentIntent = z.object({
   object: z.literal('payment_intent'), id: z.string(), livemode: z.literal(false), currency: stripeProviderCurrency,
   amount_received: z.number().int().positive(), status: z.literal('succeeded'),
   latest_charge: z.object({
+    id: z.string().max(150).regex(/^ch_[A-Za-z0-9_]+$/).optional(),
     object: z.literal('charge'), payment_intent: z.string(), livemode: z.literal(false), currency: stripeProviderCurrency,
     paid: z.literal(true), captured: z.literal(true), disputed: z.boolean(),
     amount_captured: z.number().int().positive(), amount_refunded: z.number().int().nonnegative(),
