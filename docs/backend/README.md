@@ -278,6 +278,8 @@ Verified administrators can read `GET /api/v1/admin/bookings/:id/payout-preparat
 
 `POST /api/v1/admin/payouts` takes `{bookingId, destinationRevision}` and reserves the sandbox service funds once. It requires administrator-verified completion, paid service orders and the current approved destination. Send `expectedGrossMinor` and `expectedPlatformFeeMinor` together to bind the reservation to the amounts reviewed in the UI. The server rechecks them under the booking lock and returns `PAYOUT_AMOUNTS_CHANGED` if either differs. `GET /api/v1/payouts/:id` is scoped to the provider and administrators. A reservation status of `review_required` signals a hold, destination change or payment review. `stripeTransferStatus` reports the status of a connected-account transfer separately from reservation eligibility.
 
+Before a new payout submission or settlement, StageLink verifies the original journal's payout credit and the corresponding debits. A service payout must debit the same booking's available service balance. A rental deduction must debit that claim's provider reserve. An arbitration payout must match the provider and fee debits to that decision's exact allocations. A funding mismatch leaves the balance reserved for review.
+
 ### Reconcile PayHere provider allocations in sandbox
 
 With `MANUAL_SANDBOX_PAYOUT_RECONCILIATION=true`, the existing damage-claim and arbitration payout endpoints can reserve a PayHere-funded provider allocation. Each source needs a posted sandbox capture and settlement of its required customer refund. For a partial PayHere refund, use the independently reviewed manual refund record. A mixed arbitration also needs a matching completed Stripe test refund for each Stripe source with a customer allocation.
