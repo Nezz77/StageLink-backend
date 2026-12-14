@@ -21544,6 +21544,11 @@ export interface operations {
                         assessment: "consistent" | "needs_review" | "inconclusive";
                         /** Format: date-time */
                         checkedAt: string;
+                        reviewRefund?: {
+                            /** Format: uuid */
+                            id: string;
+                            settlementVerified: boolean;
+                        };
                     };
                 };
             };
