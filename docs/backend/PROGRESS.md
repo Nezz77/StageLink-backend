@@ -2,6 +2,12 @@
 
 Updated 14 December 2026 against the local payout branch, the pull requests below and the latest confirmed Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 14 December current release PDF reader verification
+
+The exact Mac worker image on fingerprint `9c31aea789023b5cffc1d2b9b59399e27f4e3774ed88c1718b9648c3e3ebfdbd` rendered all twelve synthetic booking PDFs with networking disabled. All twelve passed veraPDF 1.30.4 PDF/UA-1 validation and Poppler's tagged heading and label/value order checks. The PDFs matched the earlier Safari accessibility tree samples byte for byte. A visual check reviewed the rendered pages, including the long issuer and address fields, two-currency Stripe receipts and both settlement reversals.
+
+The local Mac preview folder contains the exact samples, their SHA-256 hashes and a walkthrough at `local-preview/qa/voiceover-9c31aea/index.html`. For each PDF it records the reader and operating system, the results and any missing, repeated or out-of-order content. The spoken VoiceOver walkthrough remains pending. [PDF validation and manual sign-off](README.md#booking-documents) · [Apple VoiceOver reading controls](https://support.apple.com/en-ie/guide/voiceover/vo2706/10/mac/27).
+
 ## 14 December Stripe LKR payout eligibility
 
 The payout branch checks that the connected account has automatic payouts and a default LKR bank account eligible for standard payouts before it can submit a Stripe test transfer. It also checks the country rules for LKR bank accounts and cross-border transfers. The isolated Docker build passed 134 unit tests and 58 PostgreSQL integration tests. The regression verified that an ineligible bank account left the reserve intact without creating a transfer attempt. An existing attempt could still reconcile after the bank account became ineligible. Both migration runs passed, the generated API contracts matched the repository, and cleanup removed the disposable stack. [Transfer submission requirements](README.md#stripe-test-payout-transfers) · [Payout branch PR #213](https://github.com/Nezz77/StageLink-backend/pull/213).
