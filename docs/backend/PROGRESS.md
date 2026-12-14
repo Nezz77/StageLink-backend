@@ -2,6 +2,12 @@
 
 Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 13 December email delivery evidence matching
+
+The communications verifier can match the original inbox Message-IDs for a booking reminder and a one-recipient campaign to their accepted administrator records. The isolated test used the real SMTP worker functions, a private Mailpit inbox and the administrator APIs. Both messages matched, and substituted Message-IDs were rejected. The verifier returns check results without exposing inbox headers or credentials.
+
+The current Mac preview passed the no-send SMTP connection check and both administrator reminder queue reads. Mailpit is reachable in development mode, so the encrypted SMTP check failed as expected. Email and SMS reminders were disabled. Text.lk was configured. The diagnostic sent no messages. The temporary administrator and session were removed. P17 still requires external inbox and handset delivery. [Email evidence settings](README.md#communication-readiness).
+
 ## 13 December hosted verification PDF access and revocation
 
 All ten verification PDF checks passed through the public HTTPS relay to Mac build `067a58e439e5ebce61beb9fabf5a77f82f60ee60f4f8a44686a20b429e92cb6c` on schema `20261213160000_refund_receipt_issuer`. The owner downloaded ready synthetic PDFs for both pending and closed cases. A verified administrator received the same bytes as the owner for the pending case. An unverified administrator, an unrelated user and unsigned download requests were denied. Successful downloads had private, non-cacheable attachment headers.

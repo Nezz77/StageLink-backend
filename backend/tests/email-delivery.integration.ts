@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { createApp } from '../api/src/app.js';
 import { hashPassword } from '../api/src/auth/security.js';
+import { runCommunicationsSmoke } from '../scripts/communications-smoke.js';
 import { createMailer } from '../shared/auth-mail.js';
 import { processBookingReminders } from '../shared/booking-reminders.js';
 import { processPromotionalEmail } from '../shared/campaign-delivery.js';
@@ -78,7 +79,7 @@ test('booking reminders and campaigns reach the local inbox and agree with admin
         assert.equal(response.status, status, method + ' ' + path);
         return response.json();
       }
-      return { id: user.id, email: user.email, request };
+      return { id: user.id, email: user.email, request, session: { accessToken, csrfToken } };
     }
 
     const customer = await actor('customer');
@@ -151,6 +152,35 @@ test('booking reminders and campaigns reach the local inbox and agree with admin
     assert.equal(sent.length, 1, 'A scheduled campaign is delivered exactly once');
     const [message] = sent;
     assert.equal(message!.MessageID, 'campaign-' + campaignId + '-' + customer.id + '@' + senderDomain);
+    const reminderId = accepted[0]!.id;
+    const reminderMessage = reminderMessages.find(item => item.MessageID === 'booking-reminder-' + reminderId + '@' + senderDomain)!;
+    const smoke = {
+      origin: 'https://api.stagelink.test', webOrigin: config.WEB_ORIGIN, session: admin.session,
+      emailReceipts: {
+        reminderId, campaignId, recipientId: customer.id, senderDomain: senderDomain!,
+        reminderMessageId: '<' + reminderMessage.MessageID + '>', campaignMessageId: message!.MessageID,
+      },
+    };
+    const transport: typeof fetch = (input, init) => {
+      const url = new URL(String(input));
+      assert.equal(url.origin, smoke.origin);
+      return fetch(new URL(url.pathname + url.search, base), init);
+    };
+    const report = await runCommunicationsSmoke(smoke, transport);
+    assert.equal(report.passed, false, 'Local Mailpit does not prove encrypted SMTP');
+    assert.equal(report.checks.find(check => check.check === 'smtp_transport_security')?.passed, false);
+    assert.deepEqual(report.checks.slice(-2), [
+      { check: 'email_reminder_matches_inbox_message_id', passed: true, status: 200 },
+      { check: 'email_campaign_matches_inbox_message_id', passed: true, status: 200 },
+    ]);
+    for (const value of [reminderMessage.MessageID, message!.MessageID, admin.session.accessToken, customer.id]) {
+      assert.ok(!JSON.stringify(report).includes(value));
+    }
+    const wrong = await runCommunicationsSmoke({
+      ...smoke, emailReceipts: { ...smoke.emailReceipts, reminderMessageId: message!.MessageID,
+        campaignMessageId: message!.MessageID.replace(senderDomain!, 'other.stagelink.test') },
+    }, transport);
+    assert.ok(wrong.checks.slice(-2).every(check => !check.passed));
     const detail = await (await mailRequest('message/' + message!.ID)).json() as { Text: string };
     assert.ok(detail.Text.includes(campaignBody));
     const raw = await (await mailRequest('message/' + message!.ID + '/raw')).text();
