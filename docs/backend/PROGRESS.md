@@ -2,6 +2,12 @@
 
 Updated 13 December 2026 against `main`, the pull requests below and the current Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 13 December hosted verification PDF access and revocation
+
+All ten verification PDF checks passed through the public HTTPS relay to Mac build `067a58e439e5ebce61beb9fabf5a77f82f60ee60f4f8a44686a20b429e92cb6c` on schema `20261213160000_refund_receipt_issuer`. The owner downloaded ready synthetic PDFs for both pending and closed cases. A verified administrator received the same bytes as the owner for the pending case. An unverified administrator, an unrelated user and unsigned download requests were denied. Successful downloads had private, non-cacheable attachment headers.
+
+After the fictional case was closed, the existing administrator URL returned HTTP 401 and a new grant returned HTTP 404. The existing owner URL still returned the same PDF bytes until its session was revoked. It then returned HTTP 401. The rehearsal seeded ready synthetic files to verify hosted delivery and access transitions. Cleanup verified that the fixture accounts, sessions, cases and stored objects were removed. P16 still requires settlement evidence for the hosted arbitration flow. [Verification PDF smoke check](README.md#provider-verification).
+
 ## 13 December checkout recovery verification for both gateways
 
 The read-only payment verifier can require separate recovery orders for Stripe and PayHere alongside their signed-callback checkout orders. It checks each recovery's history and current gateway evidence and rejects a fixture assigned to the wrong gateway. The earlier single-order check is still available when working with one fixture.
