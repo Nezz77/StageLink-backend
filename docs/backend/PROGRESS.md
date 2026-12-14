@@ -2,6 +2,12 @@
 
 Updated 14 December 2026 against the combined backend preview release. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 14 December payout journal checks for finance reports
+
+Administrator and provider sandbox totals require the exact posting for a Stripe test bank settlement or manual payout. The report checks the journal reference, currency, purpose, accounts and amounts, including the payout debit and any retained fee. A reversal also requires a matching original settlement and offsets that posting on its own date. The integration fixtures exercise payout, reversal and replacement flows, a balanced Stripe settlement missing its fee, and a manually reviewed payout with the wrong debit account. Live financial reconciliation remains open. [Finance reporting rules](README.md#analytics).
+
+Both migration runs, all 141 unit tests and all 59 PostgreSQL integration tests passed. Both reports excluded the two incorrect postings, and regenerating API contracts produced no differences. The existing Mac preview database passed its restore drill. Deployment of this candidate and its protected Vercel verification remain pending because the workspace credit limit stopped the automatic approval review before the deployment ran.
+
 ## 14 December booking invoice agreement audit
 
 A verified administrator can check whether a sandbox invoice matches its accepted quotation and agreement, contains saved issuer details, and has a private PDF matching its recorded size and SHA-256. The audit rejected an altered and rehashed agreement, a different invoice amount, missing issuer details and an incorrect source. It reported separate outcomes for damaged, missing, pending and older PDFs without a fingerprint. The test issued and downloaded the invoice through the normal rental booking and worker flow. Both migrations, all 141 unit tests and all 59 PostgreSQL integration tests passed. The active Mac database passed its restore drill. Production document issuance still requires an authorized issuer and a confirmed production transaction. [Invoice audit instructions](README.md#booking-documents).

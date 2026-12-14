@@ -12,10 +12,11 @@ import { payoutFund, payoutReservationAccount } from './payout-eligibility.js';
 const positive = z.number().int().positive().max(maxMinor);
 const reason = z.string().trim().min(10).max(500);
 const testReference = z.string().trim().toUpperCase().regex(/^SBX-[A-Z0-9][A-Z0-9-]{3,75}$/);
-const settlementSource = 'payout.sandbox.manual.settle';
-const reversalSource = 'payout.sandbox.manual.reversal';
-const clearingScope = 'sandbox:manual-payouts';
-const feeScope = 'platform:sandbox:manual:fees';
+export const manualPayoutLedger = {
+  settlementSource: 'payout.sandbox.manual.settle', reversalSource: 'payout.sandbox.manual.reversal',
+  clearingScope: 'sandbox:manual-payouts', feeScope: 'platform:sandbox:manual:fees',
+};
+const { settlementSource, reversalSource, clearingScope, feeScope } = manualPayoutLedger;
 export const manualSandboxStatus = z.enum(['awaiting_review', 'settled', 'review_required', 'reversed']);
 export const manualSandboxRecord = z.object({
   testReference, amountMinor: positive, destinationRevision: positive, reason,
