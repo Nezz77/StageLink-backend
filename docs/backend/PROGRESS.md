@@ -2,6 +2,12 @@
 
 Updated 14 December 2026 against the combined backend preview release. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 14 December payment rehearsal preflight
+
+The payment preflight checks the selected gateways in the staging API environment before creating a checkout. It requires the receipt issuer and gateway settings, including separate PayHere retrieval credentials. A refund rehearsal can also check the execution flags. Reports contain setting categories and pass or fail results. All 144 local unit tests passed. The current Mac environment passed Stripe checkout configuration and reported the missing receipt issuer, disabled Stripe refund execution and absent PayHere checkout, retrieval and refund settings. [Run the payment preflight](README.md#sandbox-payment-reconciliation).
+
+A read-only Stripe test lookup confirmed that the Singapore account lists LKR for card payments. It lists no LKR bank settlement currency, has no connected account or positive available LKR card balance, and did not list Sri Lanka as a transfer destination. Stripe's Country Specs endpoint returned no Sri Lanka entry for this account. The P12 transfer gate still needs a supported destination and funding. [Stripe country specifications](https://docs.stripe.com/api/country_specs/object).
+
 ## 14 December hosted Stripe capture recovery and private receipt
 
 Mac image `f317d38e874be7bd8d4b31200ab3441ad536587b7d4666bea933bb26365d09a9` opened an SGD 23.34 Stripe test Checkout session for an LKR 6,000 booking advance. Stripe confirmed the correct Vercel return URL and order. Starting checkout again reused the session, and the backend denied a modified quote, a provider account and an untrusted origin. The first paid session delivered a signed callback that matched Stripe retrieval and the posted capture. Its disposable environment had no configured issuer, so the receipt audit failed. The fresh browser reached Vercel sign-in after payment, leaving the signed-in return screen outside this rehearsal. [Earlier signed-in booking and Stripe refund](#13-december-protected-stripe-test-payment-and-refund) · [Stripe test mode](https://docs.stripe.com/testing).
