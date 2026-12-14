@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { providerStatus } from '../shared/payments/reconciliation.js';
-import { stripeBankPayoutEvidence, stripeBankPayoutId } from '../shared/payments/stripe-bank-payouts.js';
+import { stripeBankPayoutCheck, stripeBankPayoutId } from '../shared/payments/stripe-bank-payouts.js';
 import { stripeAccountId, stripeCapabilities } from '../shared/payments/stripe-capabilities.js';
 
 const httpsOrigin = z.url({ protocol: /^https$/ }).refine(raw => {
@@ -53,7 +53,6 @@ export const settledRefundAudit = z.object({
   providerStatus: z.enum(['confirmed', 'unconfirmed', 'unavailable', 'not_checked', 'changed']), passed: z.boolean(),
   checks: z.object({ approvedRefund: z.boolean(), originalReservation: z.boolean(), settlementPosted: z.boolean(), receiptLinked: z.boolean() }),
 });
-const bankPayoutCheck = stripeBankPayoutEvidence.extend({ transferId: z.uuid(), bankPayoutId: stripeBankPayoutId });
 const bankSettlements = z.object({ settlements: z.array(z.object({
   transferId: z.uuid(), bankPayoutId: stripeBankPayoutId, balanceTransactionId: z.string().nullable(),
   state: z.enum(['settled', 'review_required']), journalId: z.uuid().nullable(), reversalJournalId: z.uuid().nullable(),
@@ -197,10 +196,12 @@ export async function runPaymentSmoke(config: ReturnType<typeof paymentSmokeConf
       payoutsEnabled: connectedAccount?.payoutsEnabled ?? null,
       lkrBankCurrencyListed: connectedAccount?.lkrBankCurrencyListed ?? null,
       destinationCountryListed: connectedAccount?.destinationCountryListed ?? null,
+      automaticLkrBankPayoutReady: connectedAccount?.automaticLkrBankPayoutReady ?? null,
     };
-    // The separate bank payout check verifies a historical settlement even if that payout consumed the prior balance.
-    const fundingReady = config.stripeBankPayout !== undefined || evidence.hasAvailableLkrCardBalance === true;
-    const passed = status === 'checked' && matchesAccount && fundingReady && evidence.chargesEnabled === true &&
+    // The bank payout check verifies the historical route and may succeed after the balance or bank details change.
+    const routeReady = config.stripeBankPayout !== undefined ||
+      (evidence.hasAvailableLkrCardBalance === true && evidence.automaticLkrBankPayoutReady === true);
+    const passed = status === 'checked' && matchesAccount && routeReady && evidence.chargesEnabled === true &&
       evidence.lkrChargeCurrencyListed === true && evidence.platformControlsAccount === true &&
       evidence.transfersActive === true && evidence.payoutsEnabled === true &&
       evidence.lkrBankCurrencyListed === true && evidence.destinationCountryListed === true;
@@ -245,21 +246,22 @@ export async function runPaymentSmoke(config: ReturnType<typeof paymentSmokeConf
     const check = 'stripe_bank_payout_settlement';
     const path = `admin/payouts/${payoutOrderId}/stripe-transfer`;
     const query = new URLSearchParams({ bankPayoutId });
-    const current = await read(path + '/bank-payout?' + query, bankPayoutCheck);
+    const current = await read(path + '/bank-payout?' + query, stripeBankPayoutCheck);
     if ('failure' in current) return unavailable(check, current);
     const stored = await read(path + '/bank-settlements', bankSettlements);
     if ('failure' in stored) return unavailable(check, stored);
     const provider = current.value;
     const payoutMatches = provider.bankPayoutId === bankPayoutId;
+    const matchesConnectedAccount = config.connectedAccountId ? provider.stripeAccountId === config.connectedAccountId : null;
     const included = payoutMatches && provider.status === 'included' && provider.stripePayoutStatus === 'paid' &&
       provider.balanceTransactionId !== null;
     const settlement = stored.value.settlements.find(row => row.transferId === provider.transferId && row.bankPayoutId === bankPayoutId);
     const journalRecorded = settlement?.state === 'settled' && settlement.journalId !== null && settlement.reversalJournalId === null;
     const matchesBalanceTransaction = included && settlement?.balanceTransactionId === provider.balanceTransactionId;
     return {
-      check, status: journalRecorded && matchesBalanceTransaction ? 'pass' : 'review',
+      check, status: journalRecorded && matchesBalanceTransaction && matchesConnectedAccount !== false ? 'pass' : 'review',
       evidence: {
-        payoutMatches, providerStatus: provider.status, stripePayoutStatus: provider.stripePayoutStatus,
+        payoutMatches, matchesConnectedAccount, providerStatus: provider.status, stripePayoutStatus: provider.stripePayoutStatus,
         settlementRecorded: settlement !== undefined, journalRecorded, matchesBalanceTransaction,
       },
     };

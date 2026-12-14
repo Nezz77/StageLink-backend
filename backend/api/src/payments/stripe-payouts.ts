@@ -6,7 +6,7 @@ import { z } from 'zod';
 import type { Prisma, StripeBankPayoutSettlement, StripePayoutTransfer } from '../../../generated/prisma/client.js';
 import { databaseNow } from '../../../shared/database-clock.js';
 import { postedBalance } from '../../../shared/payments/journal.js';
-import { checkStripeBankPayout, stripeBankPayoutEvidence, stripeBankPayoutId } from '../../../shared/payments/stripe-bank-payouts.js';
+import { checkStripeBankPayout, stripeBankPayoutCheck, stripeBankPayoutEvidence, stripeBankPayoutId } from '../../../shared/payments/stripe-bank-payouts.js';
 import { readStripeTestAccounts, supportsAutomaticLkrBankPayout } from '../../../shared/payments/stripe-capabilities.js';
 import { processStripePayoutTransfer, stripeTransferRejection, verifyStripeTransferCapture } from '../../../shared/payments/stripe-transfers.js';
 import { PublicError } from '../auth/errors.js';
@@ -248,19 +248,20 @@ export function makeStripePayoutTransfersController(auth: AuthService) {
     @Header('Cache-Control', 'no-store')
     @ApiParam({ name: 'id', format: 'uuid' })
     @ApiQuery({ name: 'bankPayoutId', type: String })
-    @ApiOkResponse({ schema: schema(stripeBankPayoutEvidence.extend({ transferId: uuid, bankPayoutId: stripeBankPayoutId })) })
+    @ApiOkResponse({ schema: schema(stripeBankPayoutCheck) })
     async bankPayout(@Req() req: Request, @Param('id') rawId: string, @Query('bankPayoutId') rawBankPayoutId: unknown) {
       const actor = await admin(req);
       const bankPayoutId = parse(stripeBankPayoutId, rawBankPayoutId);
       const payout = await loadPayout(db, parse(uuid, rawId));
       const { attempt, evidence } = await readBankEvidence(actor, payout, bankPayoutId);
+      const reference = { transferId: attempt.id, bankPayoutId, stripeAccountId: attempt.destination.stripeAccountId };
       if (evidence.status === 'included') {
         const current = (await loadPayout(db, payout.id)).stripeTransfers[0];
         if (current?.id !== attempt.id || current.status !== 'transferred' || current.reversedMinor !== 0) {
-          return { transferId: attempt.id, bankPayoutId, ...evidence, status: 'review_required', balanceTransactionId: null };
+          return { ...reference, ...evidence, status: 'review_required', balanceTransactionId: null };
         }
       }
-      return { transferId: attempt.id, bankPayoutId, ...evidence };
+      return { ...reference, ...evidence };
     }
 
     @Get('bank-settlements')

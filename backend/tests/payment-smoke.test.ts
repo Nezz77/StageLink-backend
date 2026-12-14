@@ -29,7 +29,7 @@ const capabilities = {
     availableLkrCardMinor: '120000' },
   connectedAccount: {
     id: config.connectedAccountId, country: 'US', platformControlsAccount: true, transfersCapability: 'active',
-    payoutsEnabled: true, lkrBankCurrencyListed: true, destinationCountryListed: true,
+    payoutsEnabled: true, lkrBankCurrencyListed: true, destinationCountryListed: true, automaticLkrBankPayoutReady: true,
   },
 };
 
@@ -110,6 +110,22 @@ test('Connect preflight requires available LKR card funds, even when the aggrega
   }
 });
 
+test('country-level evidence cannot clear the Connect preflight without the automatic LKR bank route', async () => {
+  const scope = paymentSmokeConfig({ ...env, STAGELINK_SMOKE_GATEWAY: 'stripe', STAGELINK_SMOKE_RECOVERY_ORDER_ID: undefined }, token);
+  for (const bankReady of [false, null, undefined]) {
+    const report = await runPaymentSmoke(scope, async input => {
+      const { pathname } = new URL(String(input));
+      if (pathname.endsWith('/health/ready')) return Response.json(readiness);
+      if (pathname.endsWith('/stripe-capabilities')) return Response.json({
+        ...capabilities, connectedAccount: { ...capabilities.connectedAccount, automaticLkrBankPayoutReady: bankReady },
+      });
+      return Response.json(order(stripeOrder, 'stripe'));
+    });
+    assert.equal(report.passed, false);
+    assert.equal(report.checks[2]?.status, 'review');
+  }
+});
+
 test('a failed readiness request stops before sending credentials', async () => {
   let requests = 0;
   const report = await runPaymentSmoke(config, async (_input, init) => {
@@ -175,6 +191,7 @@ const settlementConfig = paymentSmokeConfig(settlementEnv, token);
 const bankEvidence = {
   bankPayoutId: settlementEnv.STAGELINK_SMOKE_STRIPE_BANK_PAYOUT_ID, transferId: 'ce00230d-7b9b-4355-a374-f26b19bbbc5d',
   status: 'included', stripePayoutStatus: 'paid', balanceTransactionId: 'txn_settlementFixture',
+  stripeAccountId: settlementEnv.STAGELINK_SMOKE_STRIPE_ACCOUNT_ID,
 };
 const journalId = '18ff5d5f-33d8-42a1-8a10-ee254c8c0f01';
 const bankSettlement = {
@@ -236,11 +253,11 @@ test('payment smoke matches a PayHere refund audit and a fresh bank payout with 
       recoveryRecorded: true, matchesExecution: true, matchesAmount: true,
     } },
     { check: 'stripe_bank_payout_settlement', status: 'pass', evidence: {
-      payoutMatches: true, providerStatus: 'included', stripePayoutStatus: 'paid',
+      payoutMatches: true, matchesConnectedAccount: true, providerStatus: 'included', stripePayoutStatus: 'paid',
       settlementRecorded: true, journalRecorded: true, matchesBalanceTransaction: true,
     } },
   ]);
-  assert.doesNotMatch(JSON.stringify(report), /signature|private operator|provider_payment|245000|po_settlement|txn_settlement|18ff5d5f|ce00230d/);
+  assert.doesNotMatch(JSON.stringify(report), /signature|private operator|provider_payment|245000|po_settlement|txn_settlement|18ff5d5f|ce00230d|acct_fixture/);
 });
 
 test('an independently verified settled payout does not need leftover card funds', async () => {
@@ -248,11 +265,25 @@ test('an independently verified settled payout does not need leftover card funds
   const report = await runPaymentSmoke(settlementConfig, async (input, init) => {
     if (new URL(String(input)).pathname.endsWith('/stripe-capabilities')) return Response.json({
       ...capabilities, platform: { ...capabilities.platform, availableLkrMinor: '0', availableLkrCardMinor: '0' },
+      connectedAccount: { ...capabilities.connectedAccount, automaticLkrBankPayoutReady: false },
     });
     return send(input, init);
   });
   assert.equal(report.passed, true);
   assert.equal(report.checks.find(check => check.check === 'stripe_bank_payout_settlement')?.status, 'pass');
+});
+
+test('a matching payout journal cannot verify a different or unidentified connected account', async () => {
+  for (const stripeAccountId of ['acct_other', undefined]) {
+    const report = await runPaymentSmoke(settlementConfig, settlementFixture(
+      { ...bankEvidence, stripeAccountId }, bankSettlement, refundAudit,
+    ));
+    assert.equal(report.passed, false);
+    const result = report.checks.find(check => check.check === 'stripe_bank_payout_settlement');
+    assert.equal(result?.status, 'review');
+    assert.equal(result?.status === 'review' && result.evidence?.matchesConnectedAccount, false);
+    assert.doesNotMatch(JSON.stringify(report), /acct_other|acct_fixture/);
+  }
 });
 
 test('payment smoke flags missing or mismatched refund evidence and reversed or stale bank settlements', async () => {
