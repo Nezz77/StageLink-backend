@@ -2,6 +2,12 @@
 
 Updated 14 December 2026 against the local payout branch, the pull requests below and the latest confirmed Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 14 December current protected Vercel verification
+
+Signed-in Safari reached the protected StageLink readiness route and returned build `f00a2793d99fc48872fb4525de197dbbb64bf2e072549df5e16aeba376cef027`, schema `20261214033000_booking_document_integrity` and healthy PostgreSQL and Redis. These values matched the direct Mac HTTPS response. The unsigned Vercel request returned HTTP 302.
+
+With access to the Vercel preview and without a StageLink session, the private booking PDF download and administrator Stripe transfer reads returned StageLink `UNAUTHORIZED` for synthetic identifiers. No booking records or provider accounts were needed for these two access checks. [Protected readiness route](https://stagelink-git-frontend-nezz77.vercel.app/api/v1/health/ready) · [Combined release PR #219](https://github.com/Nezz77/StageLink-backend/pull/219).
+
 ## 14 December current release PDF reader verification
 
 The exact Mac worker image on fingerprint `9c31aea789023b5cffc1d2b9b59399e27f4e3774ed88c1718b9648c3e3ebfdbd` rendered all twelve synthetic booking PDFs with networking disabled. All twelve passed veraPDF 1.30.4 PDF/UA-1 validation and Poppler's tagged heading and label/value order checks. The PDFs matched the earlier Safari accessibility tree samples byte for byte. A visual check reviewed the rendered pages, including the long issuer and address fields, two-currency Stripe receipts and both settlement reversals.
@@ -26,7 +32,7 @@ The last read-only check of the configured Singapore Stripe test platform listed
 
 Transfer and settlement checks now match both sides of the original reserve journal. They require the service booking's available account, the rental claim's provider reserve, or the arbitration decision's exact provider and fee allocations. A fully credited reserve funded by another booking returned HTTP 409 without submitting a transfer, creating an attempt or changing the reserve. An arbitration regression also rejected a changed provider and fee split with the same gross amount. All 136 unit tests and 59 PostgreSQL integration tests passed. Both migration commands and the generated contract comparison passed. [Backend PR #218](https://github.com/Nezz77/StageLink-backend/pull/218).
 
-The active Mac database passed a restore drill. The new release passed all eleven Mac HTTPS checks on fingerprint `f00a2793d99fc48872fb4525de197dbbb64bf2e072549df5e16aeba376cef027` and schema `20261214033000_booking_document_integrity`. An isolated HTTPS rehearsal on this exact image matched the arbitration reserves to the ledger and reporting period, rejected stale or unauthorized decisions, and created one journal under concurrent replay. It removed the disposable services and made no provider calls. Signed-in Vercel verification, hosted transfers and bank settlement remain open.
+The active Mac database passed a restore drill. The new release passed all eleven Mac HTTPS checks on fingerprint `f00a2793d99fc48872fb4525de197dbbb64bf2e072549df5e16aeba376cef027` and schema `20261214033000_booking_document_integrity`. An isolated HTTPS rehearsal on this exact image matched the arbitration reserves to the ledger and reporting period, rejected stale or unauthorized decisions, and created one journal under concurrent replay. It removed the disposable services and made no provider calls. Signed-in Vercel readiness matched this build. Hosted transfers and bank settlement remain open. [Protected preview evidence](#14-december-current-protected-vercel-verification).
 
 ## 13 December encrypted reminder and campaign receipt rehearsal
 

@@ -481,7 +481,7 @@ These are feature gates, not requests to paste secrets into chat. Create sanitiz
 
 ## 14. Current release priorities
 
-The backend build checklist records 119 of 127 items complete. The free Mac preview serves the API and worker with PostgreSQL, Redis and FastAPI. The current build passed the Mac release checks and isolated payout and financial reporting tests. The earlier payout build matched signed-in Vercel readiness. The current build is awaiting the same protected check. [Current Mac release](PROGRESS.md#14-december-payout-reservation-funding) · [Ordered completion backlog](StageLink-Completion-Backlog.md#remaining-work-in-order).
+The backend build checklist records 119 of 127 items complete. The free Mac preview serves the API and worker with PostgreSQL, Redis and FastAPI. The current build passed the Mac release checks and isolated payout and financial reporting tests. Signed-in Vercel verified readiness for the current Mac build. [Protected preview verification](PROGRESS.md#14-december-current-protected-vercel-verification). [Current Mac release](PROGRESS.md#14-december-payout-reservation-funding) · [Ordered completion backlog](StageLink-Completion-Backlog.md#remaining-work-in-order).
 
 | Remaining work | Start when | Evidence needed |
 | --- | --- | --- |
