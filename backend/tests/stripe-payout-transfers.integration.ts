@@ -5,6 +5,7 @@ import { SignJWT } from 'jose';
 import { createApp } from '../api/src/app.js';
 import { csrfFor } from '../api/src/auth/security.js';
 import { recordCapture } from '../api/src/payments/capture.js';
+import { payoutReservationAccount } from '../api/src/payments/payout-eligibility.js';
 import { payoutStatementSmokeConfig, runPayoutStatementSmoke } from '../scripts/payout-statement-smoke.js';
 import { documentKey, issueDocument, processBookingDocuments } from '../shared/booking-documents.js';
 import { readConfig } from '../shared/config.js';
@@ -41,6 +42,8 @@ test('a provider-only arbitration payout settles without a customer refund execu
   checkPayoutReconciliation(t, { arbitrationAward: true, awardRefundMinor: 0 }));
 test('payout preparation uses the current hold, approved destination, and reviewed amounts', t =>
   checkPayoutReconciliation(t, { prepareOnly: true }));
+test('an exact payout credit from another booking cannot authorize a transfer', t =>
+  checkPayoutReconciliation(t, { wrongFunding: true }));
 test('independent manual sandbox confirmation settles the original reserve once', t =>
   checkPayoutReconciliation(t, { manualDecision: 'confirm' }));
 test('a corrected sandbox payout preserves the audit and reverses its settlement exactly once', t =>
@@ -49,9 +52,10 @@ test('a corrected sandbox payout preserves the audit and reverses its settlement
 async function checkPayoutReconciliation(
   t: TestContext,
   { initialReversedMinor = 0, rejectFirst = false, useWebhooks = false, damageDeduction = false, arbitrationAward = false,
-    awardRefundMinor = 50000, manualDecision, expireReplay = false, prepareOnly = false }:
+    awardRefundMinor = 50000, manualDecision, expireReplay = false, prepareOnly = false, wrongFunding = false }:
     { initialReversedMinor?: number; rejectFirst?: boolean; useWebhooks?: boolean; damageDeduction?: boolean; arbitrationAward?: boolean;
-      awardRefundMinor?: number; manualDecision?: 'confirm' | 'flag'; expireReplay?: boolean; prepareOnly?: boolean } = {},
+      awardRefundMinor?: number; manualDecision?: 'confirm' | 'flag'; expireReplay?: boolean; prepareOnly?: boolean;
+      wrongFunding?: boolean } = {},
 ) {
   const config = {
     ...testConfig, AUTH_RATE_PREFIX: 'stripe-transfer-test-' + randomUUID(),
@@ -67,6 +71,7 @@ async function checkPayoutReconciliation(
   let serviceRefundedMinor = 0;
   let reversedMinor = 0;
   let bankPayoutStatus = 'paid';
+  let bankAccountStatus = 'new';
   let transfer: Record<string, unknown> | null = null;
   let transferVisible = true;
   let submissions = 0;
@@ -106,6 +111,24 @@ async function checkPayoutReconciliation(
       return Response.json({
         object: 'account', id: url.pathname === '/v1/account' ? platformAccountId : stripeId, country: 'US',
         charges_enabled: true, payouts_enabled: true, controller: { is_controller: true }, capabilities: { transfers: 'active' },
+        settings: { payouts: { schedule: { interval: 'daily' } } },
+      });
+    }
+    if (url.pathname === '/v1/country_specs/US') {
+      assert.equal(init?.method, 'GET');
+      return Response.json({
+        object: 'country_spec', id: 'US', supported_payment_currencies: ['lkr'],
+        supported_bank_account_currencies: { lkr: ['US'] },
+      });
+    }
+    if (url.pathname === '/v1/accounts/' + stripeId + '/external_accounts') {
+      assert.equal(init?.method, 'GET');
+      assert.equal(url.searchParams.get('object'), 'bank_account');
+      return Response.json({
+        object: 'list', has_more: false, data: [{
+          id: 'ba_fixture', object: 'bank_account', account: stripeId, country: 'US', currency: 'lkr',
+          default_for_currency: true, status: bankAccountStatus, available_payout_methods: ['standard'],
+        }],
       });
     }
     if (url.pathname === '/v1/balance') {
@@ -164,7 +187,7 @@ async function checkPayoutReconciliation(
         destination: stripeId, destination_payment: 'py_fixture', transfer_group: body.get('transfer_group'), livemode: false,
         metadata: { stagelink_payout_transfer: executionId }, reversed: false, amount_reversed: 0,
       };
-      if (damageDeduction || arbitrationAward || submissions > 1) return Response.json(transfer);
+      if (damageDeduction || arbitrationAward || wrongFunding || submissions > 1) return Response.json(transfer);
       sent();
       await waitForResponse;
       return new Response(null, { status: 500 });
@@ -343,6 +366,11 @@ async function checkPayoutReconciliation(
       assert.equal(award.grossMinor, 100000);
       const account = await deps.db.financialAccount.findFirstOrThrow({ where: { scope: 'sandbox:payout:' + award.id, kind: 'reserved' } });
       assert.equal(await postedBalance(deps.db, account.id), 100000n);
+      const awardOrder = await deps.db.payoutOrder.findUniqueOrThrow({ where: { id: award.id } });
+      assert.equal(await payoutReservationAccount(deps.db, awardOrder), account.id);
+      assert.equal(await payoutReservationAccount(deps.db, {
+        ...awardOrder, netMinor: awardOrder.netMinor - 1, platformFeeMinor: awardOrder.platformFeeMinor + 1,
+      }), null, 'the same gross amount does not prove the expected arbitration split');
       const original = await deps.db.financialAccount.findMany({
         where: { scope: { startsWith: 'sandbox:arbitration:' + decision.id + ':' }, kind: 'reserved' },
       });
@@ -472,7 +500,14 @@ async function checkPayoutReconciliation(
     const reserved = await deps.db.$transaction(async tx => {
       const id = randomUUID();
       const fund = { currency: 'LKR', purpose: 'service' } as const;
-      const available = await openAccount(tx, { ...fund, scope: 'sandbox:booking:' + booking.id, kind: 'available' });
+      const fundingScope = 'sandbox:booking:' + (wrongFunding ? randomUUID() : booking.id);
+      const available = await openAccount(tx, { ...fund, scope: fundingScope, kind: 'available' });
+      if (wrongFunding) {
+        const clearing = await openAccount(tx, { ...fund, scope: 'sandbox:fixture:' + id, kind: 'clearing' });
+        await postJournal(tx, { ...fund, source: 'fixture.other.booking.capture', reference: id }, [
+          { accountId: clearing.id, amountMinor: -100000n }, { accountId: available.id, amountMinor: 100000n },
+        ]);
+      }
       const account = await openAccount(tx, { ...fund, scope: 'sandbox:payout:' + id, kind: 'reserved' });
       const reservationId = await postJournal(tx, { ...fund, source: 'payout.sandbox.reserve', reference: booking.id }, [
         { accountId: available.id, amountMinor: -100000n }, { accountId: account.id, amountMinor: 100000n },
@@ -964,6 +999,16 @@ async function checkPayoutReconciliation(
       method: 'POST', headers: actor.headers, body: JSON.stringify({ bankPayoutId }),
     });
     const submit = (actor = admin, body: object = {}) => fetch(path, { method: 'POST', headers: actor.headers, body: JSON.stringify(body) });
+    if (wrongFunding) {
+      assert.equal(await postedBalance(deps.db, reserved.account.id), 100000n);
+      const rejected = await submit();
+      assert.equal(rejected.status, 409);
+      assert.equal((await rejected.json()).code, 'STRIPE_TRANSFER_NOT_ELIGIBLE');
+      assert.equal(submissions, 0);
+      assert.equal(await deps.db.stripePayoutTransfer.count({ where: { payoutId } }), 0);
+      assert.equal(await postedBalance(deps.db, reserved.account.id), 100000n);
+      return;
+    }
     const webhookEvent = (type: string, reversal: number, details: object = {}) => ({
       id: 'evt_' + randomUUID().replaceAll('-', ''), object: 'event', type, livemode: false, created: Math.floor(Date.now() / 1000),
       data: { object: { ...(transfer ?? {}), amount_reversed: reversal, reversed: reversal === 95000 } }, ...details,
@@ -1046,6 +1091,13 @@ async function checkPayoutReconciliation(
     cardBalanceMinor = 90000;
     assert.equal((await submit()).status, 409);
     cardBalanceMinor = 100000;
+    if (expireReplay) {
+      bankAccountStatus = 'errored';
+      assert.equal((await submit()).status, 409);
+      assert.equal(await deps.db.stripePayoutTransfer.count({ where: { payoutId } }), 0);
+      assert.equal(await postedBalance(deps.db, reserved.account.id), 100000n);
+      bankAccountStatus = 'new';
+    }
     disputed = true;
     assert.equal((await submit()).status, 409);
     assert.equal(submissions, 0);
@@ -1130,6 +1182,7 @@ async function checkPayoutReconciliation(
         assert.equal(await postedBalance(deps.db, reserved.account.id), 100000n);
       });
       transferVisible = true;
+      bankAccountStatus = 'errored';
       const reconciled = await (await submit(admin, { reconcileOnly: true })).json();
       assert.equal(reconciled.id, firstOutcome.id);
       assert.equal(reconciled.state, 'transferred');

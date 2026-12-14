@@ -7,7 +7,7 @@ import type { Prisma, StripeBankPayoutSettlement, StripePayoutTransfer } from '.
 import { databaseNow } from '../../../shared/database-clock.js';
 import { postedBalance } from '../../../shared/payments/journal.js';
 import { checkStripeBankPayout, stripeBankPayoutEvidence, stripeBankPayoutId } from '../../../shared/payments/stripe-bank-payouts.js';
-import { readStripeTestAccounts } from '../../../shared/payments/stripe-capabilities.js';
+import { readStripeTestAccounts, supportsAutomaticLkrBankPayout } from '../../../shared/payments/stripe-capabilities.js';
 import { processStripePayoutTransfer, stripeTransferRejection, verifyStripeTransferCapture } from '../../../shared/payments/stripe-transfers.js';
 import { PublicError } from '../auth/errors.js';
 import type { AuthService, Identity } from '../auth/service.js';
@@ -432,6 +432,7 @@ export function makeStripePayoutTransfersController(auth: AuthService) {
         stripeDestination.country === destination.accountCountry && stripeDestination.capabilities?.transfers === 'active' &&
         (funds?.source_types?.card ?? 0) >= source.netMinor;
       const canSubmit = Boolean(gatewayReady && candidate &&
+        await supportsAutomaticLkrBankPayout(key, remote.platform.country, stripeDestination) &&
         (await Promise.all(candidate.captures.map(capture => verifyStripeTransferCapture(key, capture)))).every(Boolean));
 
       const claim = await db.$transaction(async tx => {

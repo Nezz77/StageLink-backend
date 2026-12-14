@@ -8,6 +8,9 @@ const account = z.object({
   charges_enabled: z.boolean(), payouts_enabled: z.boolean(),
   controller: z.object({ is_controller: z.boolean().optional() }).nullish(),
   capabilities: z.object({ transfers: z.string().max(30).optional() }).nullish(),
+  settings: z.object({
+    payouts: z.object({ schedule: z.object({ interval: z.string().max(30) }).nullish() }).nullish(),
+  }).nullish(),
 });
 const countrySpec = z.object({
   object: z.literal('country_spec'), id: country,
@@ -21,6 +24,15 @@ const balance = z.object({
     currency, amount: z.number().int(),
     source_types: z.object({ card: z.number().int().optional() }).nullish(),
   })).max(300),
+});
+const externalBankAccounts = z.object({
+  object: z.literal('list'), has_more: z.boolean(),
+  data: z.array(z.object({
+    id: z.string().max(150).regex(/^ba_[A-Za-z0-9_]+$/), object: z.literal('bank_account'),
+    account: stripeAccountId.nullish(), country, currency,
+    default_for_currency: z.boolean().nullish(), status: z.string().max(60),
+    available_payout_methods: z.array(z.string().max(30)).max(10).nullish(),
+  })).max(100),
 });
 
 export const stripeCapabilities = z.object({
@@ -64,6 +76,39 @@ export async function readStripeTestAccounts(key: string, destinationId?: string
 
 export async function readStripeTestPlatform(key: string, send = fetch) {
   return key.startsWith('sk_test_') ? stripeRead(key, send)('account', account) : null;
+}
+
+export async function supportsAutomaticLkrBankPayout(
+  key: string, platformCountry: string, destination: z.infer<typeof account>, send = fetch,
+) {
+  const interval = destination.settings?.payouts?.schedule?.interval;
+  if (!key.startsWith('sk_test_') || !destination.payouts_enabled ||
+      (interval !== 'daily' && interval !== 'weekly' && interval !== 'monthly')) return false;
+
+  const read = stripeRead(key, send);
+  const destinationCountry = read('country_specs/' + destination.country, countrySpec);
+  const [origin, location] = await Promise.all([
+    platformCountry === destination.country ? destinationCountry : read('country_specs/' + platformCountry, countrySpec),
+    destinationCountry,
+  ]);
+  const bankCountries = location?.supported_bank_account_currencies.lkr;
+  if (origin?.id !== platformCountry || location?.id !== destination.country || !bankCountries?.length ||
+      (platformCountry !== destination.country && !origin.supported_transfer_countries?.includes(destination.country))) return false;
+
+  const query = new URLSearchParams({ object: 'bank_account', limit: '100' });
+  const visited = new Set<string>();
+  for (;;) {
+    const page = await read('accounts/' + destination.id + '/external_accounts?' + query, externalBankAccounts);
+    if (!page) return false;
+    if (page.data.some(bank => bank.account === destination.id && bank.currency === 'lkr' &&
+        bank.default_for_currency === true && bankCountries.includes(bank.country) &&
+        (bank.status === 'new' || bank.status === 'validated' || bank.status === 'verified') &&
+        bank.available_payout_methods?.includes('standard'))) return true;
+    const cursor = page.data.at(-1)?.id;
+    if (!page.has_more || !cursor || visited.has(cursor)) return false;
+    visited.add(cursor);
+    query.set('starting_after', cursor);
+  }
 }
 
 export async function verifyStripeTestDestination(key: string | undefined, accountId: string, send = fetch) {

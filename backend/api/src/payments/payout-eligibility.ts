@@ -43,17 +43,38 @@ export async function assertPayoutProvider(
 
 export async function payoutReservationAccount(tx: Prisma.TransactionClient, payout: PayoutOrder) {
   const { purpose, currency } = payoutFund(payout);
-  const posting = await tx.journalEntry.findFirst({
+  const gross = BigInt(payout.grossMinor);
+  if (gross <= 0n || (payout.arbitrationId && payout.damageClaimId)) return null;
+  const journal = await tx.journalTransaction.findUnique({
     where: {
-      transactionId: payout.reservationId, amountMinor: BigInt(payout.grossMinor),
-      transaction: {
-        postedAt: { not: null }, source: payoutReservationSource(payout),
-        reference: payout.arbitrationId ?? payout.damageClaimId ?? payout.bookingId,
-      },
-      account: { scope: 'sandbox:payout:' + payout.id, kind: 'reserved', currency, purpose },
-    }, select: { accountId: true },
+      id: payout.reservationId, postedAt: { not: null }, source: payoutReservationSource(payout),
+      reference: payout.arbitrationId ?? payout.damageClaimId ?? payout.bookingId, currency, purpose,
+    },
+    select: { entries: { select: { accountId: true, amountMinor: true,
+      account: { select: { kind: true, scope: true } },
+    } } },
   });
-  return posting?.accountId ?? null;
+  if (!journal) return null;
+  const credit = journal.entries.find(entry => entry.account.kind === 'reserved' &&
+    entry.account.scope === 'sandbox:payout:' + payout.id && entry.amountMinor === gross);
+  if (!credit) return null;
+
+  if (payout.arbitrationId) {
+    const scope = 'sandbox:arbitration:' + payout.arbitrationId;
+    const funding = [
+      { scope: scope + ':provider', amountMinor: payout.netMinor },
+      { scope: scope + ':fee', amountMinor: payout.platformFeeMinor },
+    ].filter(entry => entry.amountMinor > 0);
+    const exactFunding = journal.entries.length === funding.length + 1 &&
+      funding.every(source => journal.entries.some(entry => entry.account.kind === 'reserved' &&
+        entry.account.scope === source.scope && entry.amountMinor === -BigInt(source.amountMinor)));
+    return exactFunding ? credit.accountId : null;
+  }
+  const scope = payout.damageClaimId ? 'sandbox:damage:' + payout.damageClaimId + ':provider' : 'sandbox:booking:' + payout.bookingId;
+  const kind = payout.damageClaimId ? 'reserved' : 'available';
+  const exactFunding = journal.entries.length === 2 && journal.entries.some(entry =>
+    entry.account.kind === kind && entry.account.scope === scope && entry.amountMinor === -gross);
+  return exactFunding ? credit.accountId : null;
 }
 
 export function payoutFund(payout: Pick<PayoutOrder, 'damageClaimId'>) {
