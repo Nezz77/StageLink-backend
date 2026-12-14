@@ -2,6 +2,12 @@
 
 Updated 14 December 2026 against the combined backend preview release. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 14 December booking invoice agreement audit
+
+A verified administrator can check whether a sandbox invoice matches its accepted quotation and agreement, contains saved issuer details, and has a private PDF matching its recorded size and SHA-256. The audit rejected an altered and rehashed agreement, a different invoice amount, missing issuer details and an incorrect source. It reported separate outcomes for damaged, missing, pending and older PDFs without a fingerprint. The test issued and downloaded the invoice through the normal rental booking and worker flow. Both migrations, all 141 unit tests and all 59 PostgreSQL integration tests passed. The active Mac database passed its restore drill. Production document issuance still requires an authorized issuer and a confirmed production transaction. [Invoice audit instructions](README.md#booking-documents).
+
+All eleven Mac release checks passed. The Mac HTTPS gateway returned HTTP 401 and `private, no-store` for an anonymous audit. Signed-in Vercel reached the new route and rejected access without a StageLink session. Its readiness response matched the Mac fingerprint `532101f3bd59225a00c4b1956741c3fcebe1f52b41e5a48ce4fa687eb6bbdebb` and schema `20261214033000_booking_document_integrity`, with PostgreSQL and Redis healthy. [Protected preview readiness](https://stagelink-git-frontend-nezz77.vercel.app/api/v1/health/ready).
+
 ## 14 December Stripe rental and arbitration payout statement verification
 
 The staging checker matches each Stripe bank settlement PDF to the document ID returned by the payout ledger audit. Active payouts require fresh Stripe evidence for the same paid bank payout, account, transfer and balance transaction. Historical reversals require both private PDFs and exact compensating ledger entries. Rental and arbitration checks also match the payout, retained fee and confirmed customer refunds to the approved allocation.

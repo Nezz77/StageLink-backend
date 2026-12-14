@@ -68,6 +68,21 @@ function presentAgreement(record: BookingAgreement) {
   return { id, bookingId, quotationId, digest, algorithm: 'SHA-256', createdAt: createdAt.toISOString() };
 }
 
+export function acceptedQuotationArtifact(booking: Booking, quotation: BookingQuotation, acceptedBy: string, acceptedAt: Date) {
+  const listing = snapshot.parse(booking.snapshot);
+  const policy = depositPolicy.parse(listing.depositPolicy);
+  const depositMinor = policy.mode === 'none' ? 0 : policy.mode === 'fixed' ? policy.amountMinor
+    : Number((BigInt(quotation.totalMinor) * BigInt(policy.basisPoints) + 5000n) / 10000n);
+  return {
+    version: 1, bookingId: booking.id, quotationId: quotation.id, quotationVersion: quotation.version,
+    customerId: booking.customerId, providerId: booking.providerId, offeredBy: quotation.authorId, acceptedBy,
+    startsAt: booking.startsAt.toISOString(), endsAt: booking.endsAt.toISOString(), acceptedAt: acceptedAt.toISOString(),
+    listingVersion: booking.targetVersion, listing,
+    currency: 'LKR', lines: lines.parse(quotation.lines), terms: quotation.terms, totalMinor: quotation.totalMinor,
+    serviceAdvanceMinor: Math.round(quotation.totalMinor / 2), depositMinor,
+  };
+}
+
 export function makeQuotationsController(auth: AuthService) {
   const db = auth.deps.db;
   const profiles = new ProfileService(auth);
@@ -171,17 +186,8 @@ export function makeQuotationsController(auth: AuthService) {
         });
         let evidence = null;
         if (accepted) {
-          const policy = depositPolicy.parse(snapshot.parse(booking.snapshot).depositPolicy);
-          const depositMinor = policy.mode === 'none' ? 0 : policy.mode === 'fixed' ? policy.amountMinor
-            : Number((BigInt(latest.totalMinor) * BigInt(policy.basisPoints) + 5000n) / 10000n);
-          const content = JSON.stringify({
-            version: 1, bookingId: booking.id, quotationId, quotationVersion: latest.version,
-            customerId: booking.customerId, providerId: booking.providerId, offeredBy: latest.authorId, acceptedBy: actorId,
-            startsAt: booking.startsAt.toISOString(), endsAt: booking.endsAt.toISOString(), acceptedAt: now.toISOString(),
-            listingVersion: booking.targetVersion, listing: snapshot.parse(booking.snapshot),
-            currency: 'LKR', lines: lines.parse(latest.lines), terms: latest.terms, totalMinor: latest.totalMinor,
-            serviceAdvanceMinor: Math.round(latest.totalMinor / 2), depositMinor,
-          });
+          const terms = acceptedQuotationArtifact(booking, latest, actorId, now);
+          const content = JSON.stringify(terms);
           const acceptedAgreement = await tx.bookingAgreement.create({
             data: { bookingId: booking.id, quotationId, artifact: content, digest: createHash('sha256').update(content).digest('hex'), createdAt: now },
           });
@@ -189,8 +195,8 @@ export function makeQuotationsController(auth: AuthService) {
           evidence = presentAgreement(acceptedAgreement);
           await issueDocument(tx, booking.id, acceptedAgreement.id, {
             version: 1, kind: 'invoice', issuedAt: now.toISOString(), agreementDigest: acceptedAgreement.digest,
-            totalMinor: latest.totalMinor, advanceMinor: Math.round(latest.totalMinor / 2), depositMinor,
-            startsAt: booking.startsAt.toISOString(), endsAt: booking.endsAt.toISOString(),
+            totalMinor: terms.totalMinor, advanceMinor: terms.serviceAdvanceMinor, depositMinor: terms.depositMinor,
+            startsAt: terms.startsAt, endsAt: terms.endsAt,
           }, auth.config.BOOKING_DOCUMENT_ISSUER);
         } else {
           await notifyUsers(tx, [latest.authorId], 'quotation', booking.id, quotationId + ':declined');

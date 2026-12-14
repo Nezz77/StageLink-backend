@@ -68,6 +68,8 @@ export async function issueDocument(
 
 export const documentKey = (id: string, renderId: string) => 'booking-documents/' + id + '/' + renderId + '.pdf';
 export const maxBookingDocumentBytes = 1024 * 1024;
+export const bookingDocumentBytesMatch = (record: Pick<BookingDocument, 'pdfByteLength' | 'pdfSha256'>, bytes: Buffer) =>
+  bytes.length === record.pdfByteLength && createHash('sha256').update(bytes).digest('hex') === record.pdfSha256;
 export const documentNumber = (kind: BookingDocumentKind, id: string) =>
   ({ invoice: 'INV', receipt: 'RCT', settlement: 'SET' })[kind] + '-' + id.toUpperCase();
 
