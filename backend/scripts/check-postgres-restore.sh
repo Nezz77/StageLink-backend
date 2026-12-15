@@ -18,8 +18,19 @@ case "$#:${1:-}" in
       exit 1
     fi
     ;;
+  1:--neon-source)
+    : "${STAGELINK_RESTORE_SOURCE_DATABASE:?Missing Neon database name}"
+    : "${STAGELINK_RESTORE_SOURCE_HOST:?Missing direct Neon host}"
+    : "${STAGELINK_RESTORE_SOURCE_USER:?Missing Neon user}"
+    : "${STAGELINK_RESTORE_SOURCE_PASSWORD:?Missing Neon password}"
+    source_db=$STAGELINK_RESTORE_SOURCE_DATABASE
+    if [[ ! $STAGELINK_RESTORE_SOURCE_HOST =~ ^ep-[a-z0-9-]+\.[a-z0-9.-]+\.neon\.tech$ || $STAGELINK_RESTORE_SOURCE_HOST == *-pooler.* ]]; then
+      printf '%s\n' 'The Neon drill requires a direct Neon endpoint.' >&2
+      exit 1
+    fi
+    ;;
   *)
-    printf '%s\n' 'Usage: bash -s -- [--local-preview DATABASE]' >&2
+    printf '%s\n' 'Usage: bash -s -- [--local-preview DATABASE | --neon-source]' >&2
     exit 1
     ;;
 esac
@@ -30,6 +41,23 @@ if [[ ${POSTGRES_USER:-} != stagelink ]]; then
 fi
 
 connection=(--host=/var/run/postgresql --username=stagelink --no-password)
+local_connection() (
+  export PGHOST=/var/run/postgresql PGUSER=stagelink
+  exec "$@"
+)
+
+source_connection() (
+  if [[ ${1:-} == --neon-source ]]; then
+    shift
+    export PGHOST=$STAGELINK_RESTORE_SOURCE_HOST PGPORT=5432
+    export PGUSER=$STAGELINK_RESTORE_SOURCE_USER PGPASSWORD=$STAGELINK_RESTORE_SOURCE_PASSWORD
+    export PGSSLMODE=verify-full PGSSLROOTCERT="$workdir/source-ca.pem" PGCHANNELBINDING=require PGCONNECT_TIMEOUT=15
+    exec "$@"
+  fi
+  local_connection "$@"
+)
+source_args=()
+if [[ ${1:-} == --neon-source ]]; then source_args=(--neon-source); fi
 umask 077
 workdir=$(mktemp -d /tmp/stagelink-postgres-restore.XXXXXXXX)
 restore_db="stagelink_restore_${workdir##*.}_test"
@@ -42,7 +70,7 @@ cleanup() {
     printf '%s\n' 'Could not remove the scratch restore database.' >&2
     result=1
   fi
-  rm -f -- "$workdir/archive.dump" "$workdir/source.snapshot" "$workdir/restore.snapshot" || result=1
+  rm -f -- "$workdir/archive.dump" "$workdir/source-ca.pem" "$workdir/source.snapshot" "$workdir/restore.snapshot" || result=1
   rmdir -- "$workdir" || result=1
   exit "$result"
 }
@@ -50,10 +78,18 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+if [[ ${1:-} == --neon-source ]]; then
+  : "${STAGELINK_RESTORE_CA_PEM:?Missing the deployed API certificate bundle}"
+  printf '%s\n' "$STAGELINK_RESTORE_CA_PEM" > "$workdir/source-ca.pem"
+  unset STAGELINK_RESTORE_CA_PEM
+fi
+
 snapshot() {
+  local database=$1 capture_archive=$2
+  shift 2
   STAGELINK_RESTORE_ARCHIVE="$workdir/archive.dump" \
-    STAGELINK_RESTORE_DATABASE="$1" \
-    psql "${connection[@]}" --dbname="$1" -XAtq -v ON_ERROR_STOP=1 -v capture_archive="${2:-false}" <<'SQL'
+    STAGELINK_RESTORE_DATABASE="$database" \
+    "$@" psql --no-password --dbname="$database" -XAtq -v ON_ERROR_STOP=1 -v capture_archive="$capture_archive" <<'SQL'
 BEGIN ISOLATION LEVEL REPEATABLE READ;
 SET LOCAL TIME ZONE 'UTC';
 
@@ -61,7 +97,7 @@ SET LOCAL TIME ZONE 'UTC';
 \if :capture_archive
 SELECT pg_catalog.pg_export_snapshot() AS snapshot_id \gset
 \setenv STAGELINK_RESTORE_SNAPSHOT :snapshot_id
-\! pg_dump --host=/var/run/postgresql --username=stagelink --no-password --dbname="$STAGELINK_RESTORE_DATABASE" --snapshot="$STAGELINK_RESTORE_SNAPSHOT" --format=custom --file="$STAGELINK_RESTORE_ARCHIVE"
+\! pg_dump --no-password --dbname="$STAGELINK_RESTORE_DATABASE" --snapshot="$STAGELINK_RESTORE_SNAPSHOT" --format=custom --file="$STAGELINK_RESTORE_ARCHIVE"
 \if :SHELL_ERROR
 DO $$ BEGIN RAISE EXCEPTION 'Could not create the PostgreSQL restore archive'; END $$;
 \endif
@@ -120,18 +156,18 @@ COMMIT;
 SQL
 }
 
-migrations=$(psql "${connection[@]}" --dbname="$source_db" -XAtq -v ON_ERROR_STOP=1 \
+migrations=$(source_connection "${source_args[@]}" psql --no-password --dbname="$source_db" -XAtq -v ON_ERROR_STOP=1 \
   -c 'SELECT count(*) FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL')
 if [[ $migrations -eq 0 ]]; then
   printf '%s\n' 'Run the StageLink migrations before the restore drill.' >&2
   exit 1
 fi
 
-snapshot "$source_db" true > "$workdir/source.snapshot"
+snapshot "$source_db" true source_connection "${source_args[@]}" > "$workdir/source.snapshot"
 createdb "${connection[@]}" --maintenance-db=postgres --template=template0 "$restore_db"
 created=true
 pg_restore "${connection[@]}" --dbname="$restore_db" --single-transaction --no-owner --no-privileges "$workdir/archive.dump"
-snapshot "$restore_db" > "$workdir/restore.snapshot"
+snapshot "$restore_db" false local_connection > "$workdir/restore.snapshot"
 
 if ! cmp -s "$workdir/source.snapshot" "$workdir/restore.snapshot"; then
   printf '%s\n' 'The restored PostgreSQL data or schema checks differ from the source.' >&2

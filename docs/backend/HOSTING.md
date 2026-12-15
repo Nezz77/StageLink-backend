@@ -238,13 +238,15 @@ The Mac PostgreSQL container still holds the pre-cutover data. The active databa
 
 ## Verify the Mac-hosted preview
 
-Run the PostgreSQL restore drill from the backend repository root. Choose a quiet window for the sequence checks and run it between deployments.
+Run the PostgreSQL restore drill from the backend repository root. Choose a quiet window for the sequence checks and run it between deployments. The live Mac deployment uses Neon.
 
 ```sh
-bash backend/scripts/check-preview-postgres-restore.sh
+bash backend/scripts/check-preview-postgres-restore.sh --neon
 ```
 
-The preview command finds the database configured in the running API and worker, including a database restored during a rollout. It restores a temporary archive into a scratch database, compares the restored rows and schema, cleans up, and confirms the same services are still running. The CI command uses `stagelink_test`. The dump and row checks use one exported PostgreSQL snapshot, so commits after the snapshot are excluded from both. Sequence counters can advance outside the snapshot. If a sequence differs, pause writes that advance it and repeat the drill. Private media, encryption keys and a deployment rollback require their own recovery checks. [PostgreSQL snapshot synchronization](https://www.postgresql.org/docs/17/functions-admin.html#FUNCTIONS-SNAPSHOT-SYNCHRONIZATION) · [PostgreSQL sequence behavior](https://www.postgresql.org/docs/17/transaction-iso.html)
+The Neon check matches the direct URL in the private `.env.local` to the database selected by both running services. It opens a TLS-verified direct connection to take the snapshot, then restores it on the Mac inside a disposable PostgreSQL 17.12 container. The temporary archive, database, container and network are removed when the check finishes. The drill compares table contents, sequences, constraints, indexes, triggers and routines and confirms the original services are still running.
+
+Run the same command without `--neon` when the Mac preview uses the local PostgreSQL container. The CI command uses `stagelink_test`. The dump and row checks use one exported PostgreSQL snapshot, so commits after the snapshot are excluded from both. Sequence counters can advance outside the snapshot. If a sequence differs, pause writes that advance it and repeat the drill. Private media, encryption keys and deployment rollback require their own recovery checks. [PostgreSQL snapshot synchronization](https://www.postgresql.org/docs/17/functions-admin.html#FUNCTIONS-SNAPSHOT-SYNCHRONIZATION) · [PostgreSQL sequence behavior](https://www.postgresql.org/docs/17/transaction-iso.html)
 
 ### 4 December 2026 protected booking preview
 
