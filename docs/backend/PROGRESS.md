@@ -2,6 +2,12 @@
 
 Updated 15 December 2026 against the Mac preview release. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 15 December refund PDF verification for rental and dispute payouts
+
+The payout release check requires verified private refund PDFs for rental deductions and dispute awards. The manual PayHere read returns PDF integrity alongside its existing ledger result. In disposable PostgreSQL and object storage, the check passed for a synthetic rental deduction and dispute award. Replacing the rental refund PDF made the release check fail while the ledger audit still passed. The fixture used synthetic PayHere responses. All 146 unit tests, 59 PostgreSQL integration tests and both migration runs passed. [Payout verification procedure](README.md#verify-payout-statements-on-staging) · [PR #240](https://github.com/Nezz77/StageLink-backend/pull/240).
+
+The Mac passed eleven release checks. Direct HTTPS and signed-in Vercel reported fingerprint `1d47b95dc1c1f01d0fd18d25cba38ea8392304bade04b0cd544e8ac3a1ab9d18` and schema `20261214204500_stripe_reviewed_capture_refunds`. The audit denied requests without a StageLink session on both paths. Direct HTTPS also confirmed `Cache-Control: private, no-store`. The previous Mac image is available for rollback. P14 and P16 still require hosted PayHere and payout evidence. [Protected readiness](https://stagelink-git-frontend-nezz77.vercel.app/api/v1/health/ready).
+
 ## 15 December Stripe review refund release audit
 
 The payment release check now verifies the same capture-review refund in the current Stripe reconciliation and the private receipt audit. Both expected currency amounts must match. The receipt audit verifies the original capture, ledger, issuer snapshot and stored PDF. The regression rejected a mismatched amount and a mismatched PDF hash. All 146 unit tests, 59 PostgreSQL integration tests and both migration runs passed. A disposable Mac deployment matched the existing refunded Stripe test payment of SGD 23.34 to a LKR 6,000 ledger entry and returned verified private PDF integrity. The rehearsal retrieved the existing Stripe records and cleaned up its temporary services. [Payment release check](README.md#stripe-test-refund-execution) · [Refund audit PR #239](https://github.com/Nezz77/StageLink-backend/pull/239).
