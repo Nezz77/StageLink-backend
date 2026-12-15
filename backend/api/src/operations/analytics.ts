@@ -8,6 +8,7 @@ import { PublicError } from '../auth/errors.js';
 import type { AuthService } from '../auth/service.js';
 import { schema } from '../payments/orders.js';
 import { ProfileService } from '../profiles/service.js';
+import { payoutSettlementFacts } from './payout-settlement-facts.js';
 
 const dayMs = 86_400_000;
 const date = z.iso.date().refine(value => value >= '2000-01-01');
@@ -78,7 +79,7 @@ async function financialFacts(tx: Prisma.TransactionClient, period: Period, prov
   const provider = providerId ? Prisma.sql`AND b.provider_id = ${providerId}::uuid` : Prisma.empty;
   return tx.$queryRaw<Fact[]>`
     WITH journal AS (
-      SELECT id, source, reference, posted_at, purpose FROM journal_transactions
+      SELECT id, source, reference, posted_at, currency, purpose FROM journal_transactions
       WHERE posted_at >= ${period.from} AND posted_at < ${period.to} AND currency = ${period.currency}
     ),
     captures AS (
@@ -95,25 +96,7 @@ async function financialFacts(tx: Prisma.TransactionClient, period: Period, prov
       JOIN payment_orders o ON o.id = a.order_id
       WHERE j.source = 'stripe.test.capture'
     ),
-    bank_journals AS (
-      SELECT j.id, j.posted_at, s.transfer_id
-      FROM journal j JOIN stripe_bank_payout_settlements s ON s.journal_id = j.id
-      WHERE j.source = 'stripe.test.bank_payout.settled'
-      UNION ALL
-      SELECT j.id, j.posted_at, s.transfer_id
-      FROM journal j JOIN stripe_bank_payout_settlements s ON s.reversal_journal_id = j.id
-      WHERE j.source = 'stripe.test.bank_payout.reversal'
-    ),
-    manual_journals AS (
-      SELECT j.id, j.posted_at, m.payout_id
-      FROM journal j JOIN manual_sandbox_payouts m ON m.journal_id = j.id
-      WHERE j.source = 'payout.sandbox.manual.settle'
-      UNION ALL
-      SELECT j.id, j.posted_at, m.payout_id
-      FROM journal j JOIN manual_sandbox_payout_reversals r ON r.journal_id = j.id
-      JOIN manual_sandbox_payouts m ON m.id = r.settlement_id
-      WHERE j.source = 'payout.sandbox.manual.reversal'
-    ),
+    ${payoutSettlementFacts},
     gateway_refunds AS (
       SELECT j.id, j.posted_at, j.purpose, r.order_id, r.amount_minor,
         r.request_id, r.damage_claim_id, r.arbitration_id, 'gateway:stripe:test' AS clearing_scope
@@ -175,24 +158,9 @@ async function financialFacts(tx: Prisma.TransactionClient, period: Period, prov
       JOIN financial_accounts a ON a.id = e.account_id AND a.kind = 'clearing' AND a.scope = 'sandbox:payhere:manual-refunds'
       WHERE j.source = 'payhere.sandbox.manual.refund.settle' AND m.decision = 'confirmed'
       UNION ALL
-      SELECT j.posted_at, p.booking_id,
-        CASE WHEN a.scope = 'gateway:stripe:test:bank' THEN 'paidOutMinor' ELSE 'feeRevenueMinor' END,
-        e.amount_minor
-      FROM bank_journals j JOIN stripe_payout_transfers t ON t.id = j.transfer_id
-      JOIN payout_orders p ON p.id = t.payout_id
-      JOIN journal_entries e ON e.transaction_id = j.id
-      JOIN financial_accounts a ON a.id = e.account_id
-      WHERE (a.scope = 'gateway:stripe:test:bank' AND a.kind = 'clearing')
-         OR (a.scope = 'platform:stripe:test:fees' AND a.kind = 'available')
-      UNION ALL
-      SELECT j.posted_at, p.booking_id,
-        CASE WHEN a.scope = 'sandbox:manual-payouts' THEN 'paidOutMinor' ELSE 'feeRevenueMinor' END,
-        e.amount_minor
-      FROM manual_journals j JOIN payout_orders p ON p.id = j.payout_id
-      JOIN journal_entries e ON e.transaction_id = j.id
-      JOIN financial_accounts a ON a.id = e.account_id
-      WHERE (a.scope = 'sandbox:manual-payouts' AND a.kind = 'clearing')
-         OR (a.scope = 'platform:sandbox:manual:fees' AND a.kind = 'available')
+      SELECT p.posted_at, p.booking_id, split.metric, p.direction * split.minor
+      FROM validated_payout_movements p
+      CROSS JOIN LATERAL (VALUES ('paidOutMinor', p.net_minor), ('feeRevenueMinor', p.fee_minor)) AS split(metric, minor)
       UNION ALL
       SELECT j.posted_at, d.booking_id, 'feeRevenueMinor', e.amount_minor
       FROM journal j JOIN stripe_arbitration_fee_settlements s ON j.id = s.journal_id OR j.id = s.reversal_journal_id

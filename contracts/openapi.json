@@ -46237,6 +46237,113 @@
         ]
       }
     },
+    "/api/v1/admin/documents/{id}/invoice-audit": {
+      "get": {
+        "operationId": "DocumentsController_auditInvoice",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "documentId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "bookingId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "agreementId": {
+                      "nullable": true,
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "environment": {
+                      "type": "string",
+                      "enum": [
+                        "sandbox"
+                      ]
+                    },
+                    "passed": {
+                      "type": "boolean"
+                    },
+                    "checks": {
+                      "type": "object",
+                      "properties": {
+                        "acceptedAgreement": {
+                          "type": "boolean"
+                        },
+                        "agreementIntegrity": {
+                          "type": "boolean"
+                        },
+                        "invoiceMatchesAgreement": {
+                          "type": "boolean"
+                        },
+                        "issuerRecorded": {
+                          "type": "boolean"
+                        },
+                        "pdfIntegrity": {
+                          "type": "string",
+                          "enum": [
+                            "verified",
+                            "not_ready",
+                            "unavailable",
+                            "legacy_unverified",
+                            "mismatch"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "acceptedAgreement",
+                        "agreementIntegrity",
+                        "invoiceMatchesAgreement",
+                        "issuerRecorded",
+                        "pdfIntegrity"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "documentId",
+                    "bookingId",
+                    "agreementId",
+                    "environment",
+                    "passed",
+                    "checks"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Booking documents"
+        ]
+      }
+    },
     "/api/v1/documents/{id}/render-retry": {
       "post": {
         "operationId": "DocumentsController_retry",

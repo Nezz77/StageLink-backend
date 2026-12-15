@@ -2,6 +2,18 @@
 
 Updated 14 December 2026 against the combined backend preview release. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 14 December payout journal checks for finance reports
+
+Administrator and provider sandbox totals require the exact posting for a Stripe test bank settlement or manual payout. The report checks the journal reference, currency, purpose, accounts and amounts, including the payout debit and any retained fee. A reversal also requires a matching original settlement and offsets that posting on its own date. The integration fixtures exercise payout, reversal and replacement flows, a balanced Stripe settlement missing its fee, and a manually reviewed payout with the wrong debit account. Live financial reconciliation remains open. [Finance reporting rules](README.md#analytics).
+
+Both migration runs, all 141 unit tests and all 59 PostgreSQL integration tests passed. Both reports excluded the two incorrect postings, and regenerating API contracts produced no differences. The Mac preview database passed its restore drill and the updated build passed all eleven release checks. A read-only query verified that the 30-day payout totals matched the daily series and that live financial totals remained unavailable. Signed-in Vercel reported the same build fingerprint `95632c91e2c8a9d44f221eadbdfff0dd8873a6acf5fd9eb5101e99701b5c8f8b` and schema `20261214033000_booking_document_integrity` as the Mac. The financial report required a StageLink session on both HTTPS routes. [Protected readiness](https://stagelink-git-frontend-nezz77.vercel.app/api/v1/health/ready).
+
+## 14 December booking invoice agreement audit
+
+A verified administrator can check whether a sandbox invoice matches its accepted quotation and agreement, contains saved issuer details, and has a private PDF matching its recorded size and SHA-256. The audit rejected an altered and rehashed agreement, a different invoice amount, missing issuer details and an incorrect source. It reported separate outcomes for damaged, missing, pending and older PDFs without a fingerprint. The test issued and downloaded the invoice through the normal rental booking and worker flow. Both migrations, all 141 unit tests and all 59 PostgreSQL integration tests passed. The active Mac database passed its restore drill. Production document issuance still requires an authorized issuer and a confirmed production transaction. [Invoice audit instructions](README.md#booking-documents).
+
+All eleven Mac release checks passed. The Mac HTTPS gateway returned HTTP 401 and `private, no-store` for an anonymous audit. Signed-in Vercel reached the new route and rejected access without a StageLink session. Its readiness response matched the Mac fingerprint `532101f3bd59225a00c4b1956741c3fcebe1f52b41e5a48ce4fa687eb6bbdebb` and schema `20261214033000_booking_document_integrity`, with PostgreSQL and Redis healthy. [Protected preview readiness](https://stagelink-git-frontend-nezz77.vercel.app/api/v1/health/ready).
+
 ## 14 December Stripe rental and arbitration payout statement verification
 
 The staging checker matches each Stripe bank settlement PDF to the document ID returned by the payout ledger audit. Active payouts require fresh Stripe evidence for the same paid bank payout, account, transfer and balance transaction. Historical reversals require both private PDFs and exact compensating ledger entries. Rental and arbitration checks also match the payout, retained fee and confirmed customer refunds to the approved allocation.

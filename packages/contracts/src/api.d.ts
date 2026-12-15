@@ -2997,6 +2997,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/documents/{id}/invoice-audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["DocumentsController_auditInvoice"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{id}/render-retry": {
         parameters: {
             query?: never;
@@ -19409,6 +19425,45 @@ export interface operations {
                                 originalJournalId: string;
                             };
                         });
+                    };
+                };
+            };
+        };
+    };
+    DocumentsController_auditInvoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        documentId: string;
+                        /** Format: uuid */
+                        bookingId: string;
+                        /** Format: uuid */
+                        agreementId: string | null;
+                        /** @enum {string} */
+                        environment: "sandbox";
+                        passed: boolean;
+                        checks: {
+                            acceptedAgreement: boolean;
+                            agreementIntegrity: boolean;
+                            invoiceMatchesAgreement: boolean;
+                            issuerRecorded: boolean;
+                            /** @enum {string} */
+                            pdfIntegrity: "verified" | "not_ready" | "unavailable" | "legacy_unverified" | "mismatch";
+                        };
                     };
                 };
             };
