@@ -4,7 +4,7 @@ Backend changes go through feature branches and pull requests into `main` in [Ne
 
 ## Current status
 
-**119 of 127 backend build checklist items are complete (93.7%)** as of 12 December 2026. The protected Vercel preview reaches the Mac through a stable HTTPS relay. Its signed-in readiness response matched the Mac API build fingerprint. The hosted two-account rental test covered the request, chat, quotation, advance preparation and private invoice, with access denied to an unrelated account. Hosted Gemini generation and all five paired ranking cases passed. Eight checks still require provider or production evidence. [Hosted verification](docs/backend/PROGRESS.md#11-december-stable-mac-https-relay) · [Gemini verification](docs/backend/PROGRESS.md#12-december-hosted-gemini-verification) · [Completion checklist](docs/backend/StageLink-Completion-Backlog.md)
+**119 of 127 backend build checklist items are complete (93.7%)** as of 15 December 2026. The Mac API, public Vercel frontend and signed-in Vercel preview reported the same backend build. The public release check passed all 16 probes, including the private API checks, and the active PostgreSQL database passed a restore drill. Eight checklist items still require provider or production evidence. [Release verification](docs/backend/PROGRESS.md#15-december-public-frontend-release-verification) · [Completion checklist](docs/backend/StageLink-Completion-Backlog.md)
 
 The 4 December local checks covered mail relay readiness, member email preferences, and administrator email and SMS campaigns. [Communication evidence](docs/backend/PROGRESS.md#4-december-communication-operations)
 

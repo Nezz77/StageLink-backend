@@ -1,6 +1,16 @@
 # StageLink backend checkpoint
 
-Updated 15 December 2026 against the Mac preview release. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+Updated 15 December 2026 against the Mac preview release. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+
+## 15 December public frontend release verification
+
+A disposable checker using the deployed Mac image passed 16 readiness and access checks. The private API, worker and FastAPI were healthy. The direct Mac HTTPS relay and public Vercel frontend returned schema `20261214204500_stripe_reviewed_capture_refunds` and fingerprint `ec0776c0b4c59e6c42d9be67d8a92635631bf349919e53e02a0cbee872475092`. Both routes denied anonymous requests for administrator analytics, private booking PDFs, manual payout audits and member SMS campaign receipts with `401 UNAUTHORIZED` and `Cache-Control: private, no-store`. The signed-in Vercel preview matched that Mac build and returned StageLink's unauthorized response for administrator analytics without a StageLink session. [Release checker](README.md#check-readiness-after-deployment-or-rollback) · [Public readiness](https://stagelink-kohl.vercel.app/api/v1/health/ready) · [Protected readiness](https://stagelink-git-frontend-nezz77.vercel.app/api/v1/health/ready).
+
+The relay granted credentialed browser requests to the two configured StageLink frontend origins. It gave no CORS permission to an unrelated origin. The public frontend proxy and direct relay rejected three foreign-origin or cross-site sign-in requests with `403 ORIGIN_REJECTED` before account validation and issued no cookies.
+
+The active Mac PostgreSQL database passed a snapshot restore into a temporary database. The drill matched row contents, sequences, constraints, indexes, triggers and routines. The same API and worker remained in service. The local integration stack now assigns its own SMTP and inbox ports, allowing it to run while the Mac preview inbox is active. On Node 24.22.1, both migration runs, 147 unit tests, 59 integration tests and the test database restore passed. Regenerating the API contracts produced no changes.
+
+The current Mac configuration has Stripe test checkout and callbacks enabled. Its preflight reported that PayHere checkout and retrieval and a receipt issuer are unconfigured. Stripe refund execution and test payout transfers are disabled on this deployment. The worker uses Mailpit and has SMS delivery disabled. Existing provider verification and the eight open acceptance checks remain recorded in the backlog. [Required evidence](StageLink-Completion-Backlog.md#evidence-required-for-open-backend-checks).
 
 ## 15 December refund PDF verification for rental and dispute payouts
 
