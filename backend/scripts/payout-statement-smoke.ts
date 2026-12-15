@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
-import { documentNumber, documentSnapshot } from '../shared/booking-documents.js';
+import { bookingPdfIntegrityStatus, documentNumber, documentSnapshot } from '../shared/booking-documents.js';
 import { stripeBankPayoutCheck, stripeBankSettlementAudit } from '../shared/payments/stripe-bank-payouts.js';
 import { pdfBodyDigest } from './pdf-smoke-body.js';
 import { settledRefundAudit } from './payment-smoke.js';
@@ -42,6 +42,7 @@ const manualRefundHistory = z.object({ items: z.array(z.object({
 const manualRefundAudit = z.object({
   evidenceId: id, bookingId: id, orderId: id, claimId: id.nullable(), arbitrationId: id.nullable(),
   currency: z.literal('LKR'), mode: z.literal('sandbox'), amountMinor: positive, passed: z.boolean(),
+  receiptPdfIntegrity: bookingPdfIntegrityStatus,
   checks: z.object({
     approvedAllocation: z.boolean(), independentReview: z.boolean(), originalReservation: z.boolean(),
     settlementPosted: z.boolean(), receiptLinked: z.boolean(),
@@ -174,7 +175,7 @@ export async function runPayoutStatementSmoke(config: Config, send = fetch) {
     const audit = await readJson(path + '/' + latest.id + '/audit', config.admin, manualRefundAudit);
     return Boolean(audit?.passed && audit.evidenceId === latest.id && audit.orderId === orderId && audit.bookingId === config.bookingId &&
       audit.amountMinor === amountMinor && audit.claimId === claimId && audit.arbitrationId === arbitrationId &&
-      Object.values(audit.checks).every(Boolean));
+      audit.receiptPdfIntegrity === 'verified' && Object.values(audit.checks).every(Boolean));
   }
 
   async function verifyGatewayRefund(gateway: 'stripe' | 'payhere', orderId: string, amountMinor: number) {
@@ -187,7 +188,7 @@ export async function runPayoutStatementSmoke(config: Config, send = fetch) {
     const audit = await readJson(`/api/v1/admin/refund-executions/${gateway}/${execution.id}/audit`, config.admin, settledRefundAudit);
     return Boolean(audit?.passed && audit.executionId === execution.id && audit.gateway === gateway &&
       audit.amountMinor === amountMinor && audit.providerStatus === 'confirmed' && audit.source !== null &&
-      Object.values(audit.checks).every(Boolean));
+      audit.receiptPdfIntegrity === 'verified' && Object.values(audit.checks).every(Boolean));
   }
 
   async function download(check: string, documentId: string, accessToken: string) {

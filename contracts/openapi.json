@@ -59804,6 +59804,16 @@
                     "passed": {
                       "type": "boolean"
                     },
+                    "receiptPdfIntegrity": {
+                      "type": "string",
+                      "enum": [
+                        "verified",
+                        "not_ready",
+                        "unavailable",
+                        "legacy_unverified",
+                        "mismatch"
+                      ]
+                    },
                     "checks": {
                       "type": "object",
                       "properties": {
@@ -59843,6 +59853,7 @@
                     "currency",
                     "mode",
                     "passed",
+                    "receiptPdfIntegrity",
                     "checks"
                   ],
                   "additionalProperties": false
