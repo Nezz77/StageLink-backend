@@ -1,11 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import nodemailer from 'nodemailer';
 import { z } from 'zod';
-import type { Config } from './config.js';
+import { isWebOrigin, type Config } from './config.js';
 import type { Resources } from './resources.js';
 import { digest, unseal } from '../api/src/auth/security.js';
 import { databaseNow } from './database-clock.js';
-const payloadSchema = z.object({ to: z.string().email(), token: z.string().regex(/^[A-Za-z0-9_-]{43}$/), purpose: z.enum(['verify_email', 'password_reset', 'email_change']) }).strict();
+const payloadSchema = z.object({
+  to: z.email(), token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  purpose: z.enum(['verify_email', 'password_reset', 'email_change']), webOrigin: z.string().optional(),
+}).strict();
 const maxAttempts = 5;
 export function smtpSecurity(config: Config) {
   if (config.SMTP_SECURE === 'true') return 'implicit_tls';
@@ -60,11 +63,12 @@ export async function deliverAuthMail(deps: Resources, config: Config, transport
         continue;
       }
       const verify = data.purpose === 'verify_email';
+      const webOrigin = isWebOrigin(config, data.webOrigin) ? data.webOrigin : config.WEB_ORIGIN;
       const result = await transport.sendMail({ from: config.SMTP_FROM, to: data.to,
         subject: verify ? 'Verify your StageLink email' : data.purpose==='email_change'?'Confirm your StageLink email change':'Reset your StageLink password',
         messageId: `<${job.id}@${config.SMTP_FROM.split('@')[1]}>`,
         text: [verify ? 'Verify your email address.' : data.purpose==='email_change'?'Confirm your new account email. Your previous email remains active until you confirm.':'A password reset was requested for your account.',
-          `${config.WEB_ORIGIN}/#${verify ? 'verify' : data.purpose==='email_change'?'emailchange':'reset'}=${data.token}`,
+          `${webOrigin}/#${verify ? 'verify' : data.purpose==='email_change'?'emailchange':'reset'}=${data.token}`,
           `Your one-time code: ${data.token}`, 'If you did not request this, you can ignore this message.'].join('\n\n'),
       });
       if (!result.accepted?.length) throw new Error('SMTP_NOT_ACCEPTED');

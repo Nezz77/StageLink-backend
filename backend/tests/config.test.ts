@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Request, Response } from 'express';
 import { createApp } from '../api/src/app.js';
-import { readConfig } from '../shared/config.js';
+import { isWebOrigin, readConfig } from '../shared/config.js';
 import { MediaStore } from '../shared/media-store.js';
 const valid = { AUTH_JWT_SECRET: '01'.repeat(32), AUTH_MAIL_KEY: '02'.repeat(32), PAYOUT_DATA_KEY: '03'.repeat(32), DATABASE_URL: 'postgresql://user:secret@localhost/db', REDIS_URL: 'redis://localhost:6379' };
 test('configuration rejects missing, malformed and unsafe settings without leaking secrets', () => {
@@ -26,6 +26,17 @@ test('PayHere sandbox requires all three settings and an HTTPS webhook path', ()
   assert.throws(() => readConfig({ ...valid, ...sandbox, PAYHERE_SANDBOX_MERCHANT_SECRET: '' }));
   assert.throws(() => readConfig({ ...valid, ...sandbox, PAYHERE_SANDBOX_NOTIFY_URL: 'http://localhost:4000/api/v1/payments/webhooks/payhere' }));
   assert.equal(readConfig({ ...valid, PAYHERE_SANDBOX_MERCHANT_ID: '' }).PAYHERE_SANDBOX_MERCHANT_ID, undefined);
+});
+
+test('a second web origin requires an exact HTTPS origin', () => {
+  const config = readConfig({ ...valid, WEB_ADDITIONAL_ORIGIN: 'https://preview.stagelink.test' });
+  assert.ok(isWebOrigin(config, 'http://localhost:3000'));
+  assert.ok(isWebOrigin(config, 'https://preview.stagelink.test'));
+  assert.equal(isWebOrigin(config, 'https://other.stagelink.test'), false);
+  assert.equal(isWebOrigin(config, undefined), false);
+  for (const origin of ['*', 'https://*.stagelink.test', 'http://preview.stagelink.test', 'https://preview.stagelink.test/path']) {
+    assert.throws(() => readConfig({ ...valid, WEB_ADDITIONAL_ORIGIN: origin }), /WEB_ADDITIONAL_ORIGIN/);
+  }
 });
 
 test('Stripe requires paired test-mode configuration', () => {

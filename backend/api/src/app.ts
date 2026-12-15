@@ -135,7 +135,10 @@ export async function createApp(config: Config, dependencies: Resources = resour
   http.set('trust proxy', config.TRUSTED_PROXY_IPS.length ? config.TRUSTED_PROXY_IPS : false);
   http.disable('x-powered-by');
   app.setGlobalPrefix('api/v1');
-  app.enableCors({ origin: config.WEB_ORIGIN, credentials: true, exposedHeaders: ['Content-Disposition', 'X-Request-ID'] });
+  app.enableCors({
+    origin: config.WEB_ADDITIONAL_ORIGIN ? [config.WEB_ORIGIN, config.WEB_ADDITIONAL_ORIGIN] : config.WEB_ORIGIN,
+    credentials: true, exposedHeaders: ['Content-Disposition', 'X-Request-ID'],
+  });
   app.use((req: Request, res: Response, next: NextFunction) => {
     // Server-owned ID; never echo arbitrary untrusted header data into logs.
     res.locals.requestId = randomUUID();

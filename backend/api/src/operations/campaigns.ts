@@ -1,3 +1,4 @@
+import { isWebOrigin } from '../../../shared/config.js';
 import { Body, Controller, Get, Header, HttpCode, Param, Post, Put, Query, Req, UseInterceptors } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiNoContentResponse, ApiOkResponse, ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { NoFilesInterceptor } from '@nestjs/platform-express';
@@ -84,7 +85,7 @@ export function makeCampaignControllers(auth: AuthService) {
   const identity = (req: Request) => auth.authenticate(req.get('Authorization'));
 
   async function mutation<T>(req: Request, admin: boolean, work: (tx: Prisma.TransactionClient, actor: Awaited<ReturnType<typeof identity>>) => Promise<T>) {
-    if (req.get('Origin') !== auth.config.WEB_ORIGIN || req.get('Sec-Fetch-Site') === 'cross-site' || !req.is('application/json')) {
+    if (!isWebOrigin(auth.config, req.get('Origin')) || req.get('Sec-Fetch-Site') === 'cross-site' || !req.is('application/json')) {
       throw new PublicError(403, 'ORIGIN_REJECTED', 'Open StageLink in its own browser tab and try again.');
     }
     const signedIn = await identity(req);

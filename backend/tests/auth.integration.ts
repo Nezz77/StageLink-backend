@@ -17,9 +17,10 @@ if (config.NODE_ENV !== 'test' || !new URL(config.DATABASE_URL).pathname.endsWit
 const mailBase = process.env.MAILPIT_API_URL;
 async function pause() { await new Promise(resolve => setTimeout(resolve, 100)); }
 
-test('refresh cookie security follows the frontend scheme through sign-in, refresh and sign-out', async () => {
-  for (const [webOrigin, secure] of [['http://localhost:3000', false], ['https://preview.stagelink.test', true]] as const) {
-    const preview = { ...config, WEB_ORIGIN: webOrigin, AUTH_RATE_PREFIX: 'cookie-test-' + randomUUID() };
+test('both configured frontend origins can sign in and get scheme-appropriate refresh cookies', async () => {
+  const primaryOrigin = 'http://localhost:3000', secondaryOrigin = 'https://preview.stagelink.test';
+  for (const [webOrigin, secure] of [[primaryOrigin, false], [secondaryOrigin, true]] as const) {
+    const preview = { ...config, WEB_ORIGIN: primaryOrigin, WEB_ADDITIONAL_ORIGIN: secondaryOrigin, AUTH_RATE_PREFIX: 'cookie-test-' + randomUUID() };
     const deps = resources(preview);
     const { app } = await createApp(preview, deps);
     let userId: string | undefined;
@@ -52,6 +53,11 @@ test('refresh cookie security follows the frontend scheme through sign-in, refre
       }
       const login = await post('login', { email, password });
       assert.equal(login.status, 200);
+      assert.equal(login.headers.get('access-control-allow-origin'), webOrigin);
+      const untrusted = await post('login', { email, password }, { Origin: 'https://other.stagelink.test' });
+      assert.equal(untrusted.status, 403);
+      assert.equal(untrusted.headers.get('access-control-allow-origin'), null);
+      assert.equal((await post('login', { email, password }, { 'Sec-Fetch-Site': 'cross-site' })).status, 403);
       const signedIn = refreshCookie(login);
       const rotated = await post('refresh', {}, { Cookie: signedIn, 'X-CSRF-Token': (await login.json()).csrfToken });
       assert.equal(rotated.status, 200);
@@ -72,6 +78,7 @@ test('refresh cookie security follows the frontend scheme through sign-in, refre
 });
 
 test('two accounts, role guards, cookie rotation/replay, real SMTP recovery and revocation', { timeout: 90000 }, async () => {
+  const config = { ...readConfig({ ...process.env, AUTH_RATE_PREFIX: 'auth-test-' + randomUUID() }), WEB_ADDITIONAL_ORIGIN: 'https://preview.stagelink.test' };
   const deps = resources(config), transport = createMailer(config);
   const { app } = await createApp(config, deps);
   await app.listen(0, '127.0.0.1');
@@ -138,7 +145,9 @@ test('two accounts, role guards, cookie rotation/replay, real SMTP recovery and 
     assert.equal(registered.response.status, 202);
     const duplicate = await call('auth/register', { email: emailA, password: newPassword, displayName: 'Do not overwrite', role: 'renter' });
     assert.equal(duplicate.response.status, 202); assert.deepEqual(registered.data, duplicate.data);
-    assert.equal((await call('auth/register', { email: emailB, password, displayName: 'Artist B', role: 'artist' })).response.status, 202);
+    assert.equal((await call('auth/register', { email: emailB, password, displayName: 'Artist B', role: 'artist' }, undefined,
+      { origin: config.WEB_ADDITIONAL_ORIGIN })).response.status, 202);
+    assert.ok((await emailMessage(emailB, 'Verify your StageLink email')).includes(config.WEB_ADDITIONAL_ORIGIN + '/#verify='));
     const a = await login(emailA), b = await login(emailB);
     assert.notEqual(a.user.id, b.user.id); assert.deepEqual(b.user.roles, ['customer', 'artist']);
     assert.equal((await call('me', undefined, a)).data.email, emailA);

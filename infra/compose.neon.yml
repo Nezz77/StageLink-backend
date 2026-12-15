@@ -1,0 +1,11 @@
+services:
+  migrate:
+    environment:
+      DATABASE_URL: ${STAGELINK_NEON_DIRECT_URL:-${DATABASE_URL_UNPOOLED:?Set the direct Neon connection URL}}
+    depends_on: !reset []
+  api:
+    environment:
+      DATABASE_URL: ${STAGELINK_NEON_DATABASE_URL:-${DATABASE_URL:?Set the pooled Neon connection URL}}
+  worker:
+    environment:
+      DATABASE_URL: ${STAGELINK_NEON_DATABASE_URL:-${DATABASE_URL:?Set the pooled Neon connection URL}}

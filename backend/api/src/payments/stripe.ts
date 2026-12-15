@@ -104,7 +104,7 @@ export function makeStripeController(auth: AuthService) {
         const order = await currencyOrder(req, orderId);
         if (!order.stripeAttempt && foreignEnabled && !order.payhereAttempt && order.status === 'open') rates = await loadRates();
       }
-      const { attempt, amountMinor, bookingId } = await access.write(req, async (tx, actor) => {
+      const { attempt, amountMinor, bookingId } = await access.write(req, async (tx, actor, webOrigin) => {
         const { booking } = await readOrder(tx, orderId, actor.user.id);
         if (booking.customerId !== actor.user.id) {
           throw new PublicError(403, 'PAYMENT_CUSTOMER_REQUIRED', 'Only the booking customer can start checkout.');
@@ -133,7 +133,7 @@ export function makeStripeController(auth: AuthService) {
         const quote = stripeCurrencyOptions(order.amountMinor, rates);
         const charge = quote.options.find(option => option.currency === (selection?.currency ?? 'LKR'));
         if (!charge || (selection && charge.amountMinor !== selection.amountMinor)) currencyQuoteChanged();
-        const redirect = new URL(auth.config.WEB_ORIGIN);
+        const redirect = new URL(webOrigin);
         redirect.searchParams.set('paymentOrder', orderId);
         const attempt = await tx.stripeAttempt.create({
           data: {

@@ -155,7 +155,7 @@ Railway gives each service a public URL like `https://stagelink-api-production.u
 
 Deploy the API and worker first, run the migrations, and confirm the API and worker are ready. Use the API's public HTTPS origin as the frontend upstream.
 
-1. Set `WEB_ORIGIN` on the API to the exact HTTPS address people use for the frontend. For the current public frontend, that address is `https://stagelink-kohl.vercel.app`. For staging, use the stable staging frontend address and a separate API configuration.
+1. Set `WEB_ORIGIN` to the canonical frontend HTTPS origin. If the free Mac backend also serves the protected preview, set `WEB_ADDITIONAL_ORIGIN` to the preview's exact HTTPS origin. For StageLink these are `https://stagelink-kohl.vercel.app` and `https://stagelink-git-frontend-nezz77.vercel.app` respectively. Account email links and new checkout returns use the origin where the request started. The two hosts use separate host-only browser cookies.
 2. Use the frontend branch with StageLink's [same-origin Vercel routing](https://github.com/Nezz77/StageLink/pull/14). In the Vercel project's environment settings, set `VITE_STAGELINK_API_ORIGIN=same-origin` and `STAGELINK_API_UPSTREAM` to the API's HTTPS origin without a route suffix.
 3. Redeploy the API and frontend. Request `/api/v1/health/ready` through the frontend and confirm it returns the API's JSON readiness response. Sign in, reload the page, and change a saved item to verify that strict session cookies and protected writes work through the frontend's own origin.
 
@@ -210,6 +210,31 @@ First run the [administrator communication check](README.md#communication-readin
 ## Configure Text.lk on the preview
 
 Keep `SMS_VERIFICATION_ENABLED`, `BOOKING_SMS_REMINDERS` and `PROMOTIONAL_SMS_DELIVERY` off for a preview that only checks Text.lk credentials. When any of these flags is on in production, configure an approved sender. Production startup rejects the `TextLKDemo` sender with delivery enabled. Text.lk describes the demo as a testing environment. Live handset delivery requires a paid account and an approved sender. The free Mac preview keeps all three sending flags off. [Text.lk demo and sender rules](https://text.lk/faq/).
+
+## Connect the Mac deployment to Neon PostgreSQL
+
+Create a StageLink project on Neon's Free plan and use PostgreSQL 17 to match the current Mac database. From the linked backend checkout, `neon deploy` pulls `DATABASE_URL` and `DATABASE_URL_UNPOOLED` into the Git-ignored `.env.local` when there is no root `.env`. Both URLs should use SSL and target the same database, branch and role. [Neon connection settings](https://neon.com/docs/connect/connect-from-any-app).
+
+Add `--env-file .env.local` after the usual environment file and `-f infra/compose.neon.yml` after the Mac preview Compose files. The API and worker use `DATABASE_URL`, which is pooled. The migration job uses the direct `DATABASE_URL_UNPOOLED`. You can also use the earlier private file `local-preview/.env.neon.local` with `STAGELINK_NEON_DATABASE_URL` and `STAGELINK_NEON_DIRECT_URL`. Keep these URLs on the backend. Vercel keeps its existing HTTPS upstream to the Mac API. The Mac still runs the API, worker, mail relay, media store and FastAPI.
+
+Before a cutover, rehearse a full dump and restore from the Mac database used by the running API into a dedicated Neon database. Use PostgreSQL 17 or newer client tools. Restore through the direct URL with `--no-owner --no-privileges --exit-on-error --single-transaction`. Preserve the Prisma migration history. Compare the schema and representative counts for accounts, bookings and financial records, then check API and worker readiness with the rehearsal database in isolation. [Neon migration instructions](https://neon.com/docs/import/migrate-from-postgres).
+
+For the final copy, pause writes and stop the Mac API and worker before the dump. Restore into an empty target and run the migration job through the direct URL. Start only the API and worker with the Neon override, then check direct Mac and Vercel readiness, sign-in, a persisted test write, and worker health. Keep the original database and pre-cutover configuration until verification passes. Before reopening writes, you can roll back by removing the override and the Neon environment file from the Compose command and recreating the API and worker. After Neon accepts writes, reconcile or transfer those writes before switching back.
+
+On 15 December 2026, Neon CLI 9.16.2 linked the StageLink project and deployed its Postgres-only policy. An expiring test branch applied all 99 migrations directly, then reported no pending migrations on a second run. The isolated API and worker passed readiness through the pooler. Registration, confirmation, sign-in and sign-out returned HTTP 202, 200, 200 and 204.
+
+The authorized cutover restored the Mac database into Neon PostgreSQL 17 and matched all 113 table counts and 99 completed migrations before reopening traffic. The public Vercel site and signed-in preview both returned healthy PostgreSQL and Redis for the same backend build. A new demo customer and verified administrator signed in through the public API. The administrator opened the support queue and wrote a staff-only note, and the customer received HTTP 403 from the administrator access endpoint. [Admin demo](../../README.md#admin-demo).
+
+When recreating the running API and worker on the Mac, include the Neon settings and override.
+
+```sh
+docker compose -p stagelink-local-vercel \
+  --env-file local-preview/.env.local-preview --env-file .env.local \
+  -f infra/compose.backend.yml -f local-preview/compose.local-preview.yml \
+  -f infra/compose.neon.yml up -d --no-deps --no-build --wait api worker
+```
+
+The Mac PostgreSQL container still holds the pre-cutover data. The active database is Neon. Reconcile any new Neon writes before reversing the switch.
 
 ## Verify the Mac-hosted preview
 

@@ -1,3 +1,4 @@
+import { isWebOrigin } from '../../../shared/config.js';
 import { Body, Controller, Get, Header, HttpCode, Param, Post, Put, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiParam, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
@@ -32,7 +33,7 @@ const campaignDelivery = z.object({
 const conflict = () => new PublicError(409, 'SMS_REVISION_CONFLICT', 'Reload your SMS contact before changing it.');
 export function makeSmsContactsController(auth: AuthService) {
     const db = auth.deps.db, profiles = new ProfileService(auth);
-    async function mutation(req: Request) { if (req.get('Origin') !== auth.config.WEB_ORIGIN || req.get('Sec-Fetch-Site') === 'cross-site' || !req.is('application/json'))
+    async function mutation(req: Request) { if (!isWebOrigin(auth.config, req.get('Origin')) || req.get('Sec-Fetch-Site') === 'cross-site' || !req.is('application/json'))
         throw new PublicError(403, 'ORIGIN_REJECTED', 'Open StageLink in its own browser tab and try again.'); const actor = await auth.authenticate(req.get('Authorization')); profiles.checkCsrf(actor, req.get('X-CSRF-Token')); return actor; }
     async function present(userId: string) { const contact = await db.smsContact.findUnique({ where: { userId } }), pending = contact?.pendingId ? await db.smsVerification.findFirst({ where: { id: contact.pendingId, userId, expiresAt: { gt: await databaseNow(db) }, codeDigest: { not: null } } }) : null; return view.parse({ revision: contact?.revision ?? 0, enabled: auth.config.SMS_VERIFICATION_ENABLED === 'true', verified: !!contact?.verifiedAt, last4: contact?.last4 ?? null, verifiedAt: contact?.verifiedAt?.toISOString() ?? null, bookingConsent: contact?.bookingConsent ?? false, marketingConsent: contact?.marketingConsent ?? false, pending: pending ? { id: pending.id, last4: pending.last4, expiresAt: pending.expiresAt.toISOString(), status: pending.status } : null }); }
     @ApiTags('SMS contact and consent')

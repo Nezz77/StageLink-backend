@@ -140,7 +140,7 @@ export class ProfileService {
     return{pending:pending&&pending.expiresAt>await databaseNow(this.db)
       ? {email:pending.newEmail,expiresAt:pending.expiresAt.toISOString()} : null};
   }
-  async requestEmail(identity:Identity,email:string,password:string,csrf:string|undefined){
+  async requestEmail(identity:Identity,email:string,password:string,csrf:string|undefined,webOrigin?:string){
     this.checkCsrf(identity,csrf);await this.auth.limits.check('email-change',identity.user.id,3,3600);await this.challenge(identity,password);
     await this.db.$transaction(async tx=>{
       const actor=await this.actor(tx,identity);if(actor.user.passwordHash!==identity.user.passwordHash)throw unauthorized();
@@ -151,7 +151,7 @@ export class ProfileService {
       const token=opaqueToken(),tokenDigest=digest(token),expiresAt=new Date(issuedAt.getTime()+900_000);
       await tx.pendingEmailChange.create({data:{userId:actor.user.id,fromEmail:actor.user.email,newEmail:email,tokenDigest,expiresAt}});
       await tx.authToken.create({data:{userId:actor.user.id,purpose:'email_change',email,digest:tokenDigest,expiresAt}});
-      if(deliver)await tx.authMail.create({data:{userId:actor.user.id,expiresAt,sealedPayload:seal(this.auth.config.AUTH_MAIL_KEY,{to:email,token,purpose:'email_change'})}});
+      if(deliver)await tx.authMail.create({data:{userId:actor.user.id,expiresAt,sealedPayload:seal(this.auth.config.AUTH_MAIL_KEY,{to:email,token,purpose:'email_change',webOrigin})}});
       await this.audit(tx,actor.user.id,actor.user.id,'email','requested',0);
     });return{message:'If this address is available, a confirmation email will arrive. Your current email is unchanged until confirmation.'};
   }
