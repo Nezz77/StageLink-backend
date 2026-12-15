@@ -211,6 +211,21 @@ First run the [administrator communication check](README.md#communication-readin
 
 Keep `SMS_VERIFICATION_ENABLED`, `BOOKING_SMS_REMINDERS` and `PROMOTIONAL_SMS_DELIVERY` off for a preview that only checks Text.lk credentials. When any of these flags is on in production, configure an approved sender. Production startup rejects the `TextLKDemo` sender with delivery enabled. Text.lk describes the demo as a testing environment. Live handset delivery requires a paid account and an approved sender. The free Mac preview keeps all three sending flags off. [Text.lk demo and sender rules](https://text.lk/faq/).
 
+## Connect the Mac deployment to Neon PostgreSQL
+
+Create a StageLink project on Neon's Free plan. Use PostgreSQL 17 to match the current Mac database. In Neon's Connect panel, get both URLs for the same database, branch and role. Save them in the Git-ignored file `local-preview/.env.neon.local`. Use SSL. [Neon connection settings](https://neon.com/docs/connect/connect-from-any-app).
+
+```dotenv
+STAGELINK_NEON_DATABASE_URL=<pooled Neon connection string>
+STAGELINK_NEON_DIRECT_URL=<direct Neon connection string>
+```
+
+Add `--env-file local-preview/.env.neon.local` after the usual environment file and `-f infra/compose.neon.yml` after the Mac preview Compose files. The API and worker use the pooled URL. The migration job uses the direct URL. Keep both URLs on the backend. Vercel keeps its existing HTTPS upstream to the Mac API. The Mac still runs the API, worker, Redis, mail relay, media store and FastAPI.
+
+Before a cutover, rehearse a full dump and restore from the Mac database used by the running API into a dedicated Neon database. Use PostgreSQL 17 or newer client tools. Restore through the direct URL with `--no-owner --no-privileges --exit-on-error --single-transaction`. Preserve the Prisma migration history. Compare the schema and representative counts for accounts, bookings and financial records, then check API and worker readiness with the rehearsal database in isolation. [Neon migration instructions](https://neon.com/docs/import/migrate-from-postgres).
+
+For the final copy, pause writes and stop the Mac API and worker before the dump. Restore into an empty target and run the migration job through the direct URL. Start only the API and worker with the Neon override, then check direct Mac and Vercel readiness, sign-in, a persisted test write, and worker health. Keep the original database and pre-cutover configuration until verification passes. Before reopening writes, you can roll back by removing the override and the Neon environment file from the Compose command and recreating the API and worker. After Neon accepts writes, reconcile or transfer those writes before switching back.
+
 ## Verify the Mac-hosted preview
 
 Run the PostgreSQL restore drill from the backend repository root. Choose a quiet window for the sequence checks and run it between deployments.
