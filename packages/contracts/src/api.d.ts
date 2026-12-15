@@ -23538,6 +23538,8 @@ export interface operations {
                         /** @enum {string} */
                         mode: "sandbox";
                         passed: boolean;
+                        /** @enum {string} */
+                        receiptPdfIntegrity: "verified" | "not_ready" | "unavailable" | "legacy_unverified" | "mismatch";
                         checks: {
                             approvedAllocation: boolean;
                             independentReview: boolean;

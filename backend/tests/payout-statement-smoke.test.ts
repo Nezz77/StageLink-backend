@@ -174,7 +174,11 @@ test('a Stripe rental refund requires a current audit matching the approved depo
     STAGELINK_SMOKE_DAMAGE_CLAIM_ID: claimId,
   }, credentials);
   const original = transport(undefined, claimId);
-  for (const [change, passed] of [[{}, true], [{ providerStatus: 'unconfirmed' }, false], [{ amountMinor: 51 }, false]] as const) {
+  for (const [change, passed] of [
+    [{}, true], [{ providerStatus: 'unconfirmed' }, false], [{ amountMinor: 51 }, false],
+    [{ receiptPdfIntegrity: 'mismatch' }, false], [{ receiptPdfIntegrity: 'legacy_unverified' }, false],
+    [{ receiptPdfIntegrity: undefined }, false],
+  ] as const) {
     const report = await runPayoutStatementSmoke(fixture, (input, init) => {
       const { pathname } = new URL(String(input));
       const actor = new Headers(init?.headers).get('Authorization');
@@ -198,7 +202,7 @@ test('a Stripe rental refund requires a current audit matching the approved depo
       }
       assert.equal(pathname, `/api/v1/admin/refund-executions/stripe/${executionId}/audit`);
       return Promise.resolve(Response.json({ executionId, gateway: 'stripe', currency: 'LKR', environment: 'sandbox',
-        amountMinor: 50, source: 'provider', providerStatus: 'confirmed', passed: true, ...change,
+        amountMinor: 50, source: 'provider', providerStatus: 'confirmed', passed: true, receiptPdfIntegrity: 'verified', ...change,
         checks: { approvedRefund: true, originalReservation: true, settlementPosted: true, receiptLinked: true } }));
     });
     assert.equal(report.passed, passed);

@@ -1201,6 +1201,7 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.equal((await auditManual(depositOrderId, firstEvidence.id, old)).status, 403);
     const pendingAudit = await (await auditManual(depositOrderId, firstEvidence.id)).json();
     assert.equal(pendingAudit.passed, false);
+    assert.equal(pendingAudit.receiptPdfIntegrity, 'not_ready');
     assert.deepEqual(pendingAudit.checks, {
       approvedAllocation: true, independentReview: false, originalReservation: true, settlementPosted: false, receiptLinked: false,
     });
@@ -1237,7 +1238,7 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     const depositAudit = await depositAuditResponse.json();
     assert.deepEqual(depositAudit, {
       evidenceId: evidence.id, orderId: depositOrderId, bookingId: partial.bookingId, claimId: partial.id, arbitrationId: null,
-      amountMinor: damageRefundMinor, currency: 'LKR', mode: 'sandbox', passed: true,
+      amountMinor: damageRefundMinor, currency: 'LKR', mode: 'sandbox', passed: true, receiptPdfIntegrity: 'not_ready',
       checks: { approvedAllocation: true, independentReview: true, originalReservation: true, settlementPosted: true, receiptLinked: true },
     });
     assert.ok(!JSON.stringify(depositAudit).includes(correctedCommand.transferReference));
@@ -1434,6 +1435,25 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       assert.doesNotMatch(JSON.stringify(wrongAmount), /private-audit-fixture/);
       assert.deepEqual(report.checks.find(check => check.check === 'manual_payhere_refunds_match_allocation'),
         { check: 'manual_payhere_refunds_match_allocation', passed: true });
+      if (item.payoutId === deductionPayout.id) {
+        const readyReceipt = await deps.db.bookingDocument.findUniqueOrThrow({ where: { id: manualReceipt.id } });
+        assert.ok(readyReceipt.renderId && readyReceipt.pdfByteLength);
+        const key = documentKey(readyReceipt.id, readyReceipt.renderId);
+        const originalPdf = await store.get(key, readyReceipt.pdfByteLength);
+        try {
+          await store.put(key, Buffer.from('%PDF-Modified refund evidence'), 'application/pdf');
+          const modified = await (await auditManual(depositOrderId, evidence.id)).json();
+          assert.equal(modified.passed, true);
+          assert.equal(modified.receiptPdfIntegrity, 'mismatch');
+          const corrupted = await runPayoutStatementSmoke(smoke, checkTransport);
+          assert.equal(corrupted.passed, false);
+          assert.deepEqual(corrupted.checks.filter(check => !check.passed), [
+            { check: 'manual_payhere_refunds_match_allocation', passed: false },
+          ]);
+        } finally {
+          await store.put(key, originalPdf, 'application/pdf');
+        }
+      }
       if (item.payoutId === awardPayout.id) {
         assert.deepEqual(report.checks.find(check => check.check === 'gateway_refunds_match_allocation'),
           { check: 'gateway_refunds_match_allocation', passed: true });
