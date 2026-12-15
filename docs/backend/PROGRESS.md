@@ -2,6 +2,12 @@
 
 Updated 14 December 2026 against the combined backend preview release. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 14 December Stripe review refund reconciliation status
+
+The ordinary administrator reconciliation read reports a separately verified settlement for a Stripe refund of funds held in review. It requires the exact capture and compensating ledger entries, and fresh Stripe evidence for the original payment and full refund. The original order stays in `review` for booking and payout decisions. The integration test verified a settled refund and rejected evidence for a different charge or capture journal. The released image passed both migration checks, all 145 unit tests and all 59 PostgreSQL integration tests. A read-only replay of the existing hosted Stripe test refund in a disposable database returned `refunded`, `consistent` and `settlementVerified: true`. [Administrator reconciliation](README.md#stripe-test-refund-execution).
+
+The Mac database restore drill and all eleven release checks passed. Direct Mac HTTPS and signed-in Vercel reported fingerprint `b2a36a4f7aec37d2eaf774db5c264312d4b6acd2b51694a8479deeab0d11fac1` and schema `20261214204500_stripe_reviewed_capture_refunds`. Both denied the reconciliation route without a StageLink session. [Protected Vercel readiness](https://stagelink-git-frontend-nezz77.vercel.app/api/v1/health/ready).
+
 ## 14 December Stripe refund for a capture held in review
 
 Verified administrators can reconcile an existing full Stripe test refund for money posted to a payment review account. StageLink matches the original signed or recovered capture and confirms the exact Stripe payment intent, charge, refund amount and currency. The transaction credits the gateway clearing account, consumes only the matching review balance and issues a private refund PDF. Repeated or concurrent requests return the same settlement. StageLink records the refund without applying the original capture to the booking. The finance report matches the refund to both ledger postings. [Reconciliation instructions](README.md#stripe-test-refund-execution).

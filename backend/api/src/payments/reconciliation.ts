@@ -30,6 +30,7 @@ const result = z.object({
   orderId: uuid, gateway: gateway.nullable(), localStatus: status, localCaptureRecorded: z.boolean(),
   captureEvidence: captureEvidence.nullable(), recoveryCaptureVerified: z.boolean(),
   providerStatus, assessment: z.enum(['consistent', 'needs_review', 'inconclusive']), checkedAt: z.iso.datetime(),
+  reviewRefund: z.object({ id: uuid, settlementVerified: z.boolean() }).optional(),
 });
 const captureReceiptAudit = z.object({
   orderId: uuid, receiptId: uuid.nullable(), gateway: gateway.nullable(), environment: z.literal('sandbox'),
@@ -65,7 +66,7 @@ function reviewedStripeAttempt(order: Order) {
   const evidence = recordedCaptureEvidence(order);
   if (order.status !== 'review' || order.currency !== 'LKR' || order.payhereAttempt || !stripe?.sessionId || !stripe.journalId ||
     (evidence !== 'signed_callback' && evidence !== 'audited_recovery') ||
-    matchesCapturePosting(order, 'stripe', stripe.sessionId, stripe.journal)) throw unavailableReviewedRefund();
+    matchesCapturePosting(order, 'stripe', stripe.sessionId, stripe.journal)) return null;
   return { ...stripe, journalId: stripe.journalId };
 }
 
@@ -88,6 +89,21 @@ const relations = {
   } },
 } satisfies Prisma.PaymentOrderInclude;
 type Order = Prisma.PaymentOrderGetPayload<{ include: typeof relations }>;
+
+type ReviewRefundPosting = Prisma.StripeReviewedCaptureRefundGetPayload<{ include: { journal: { select: typeof capturePostingSelect } } }>;
+
+function matchesReviewedRefundPosting(order: Order, refund: ReviewRefundPosting) {
+  const capture = reviewedStripeAttempt(order);
+  const { journal: posting } = refund;
+  const amount = BigInt(order.amountMinor);
+  return capture?.journalId === refund.captureId && order.id === refund.orderId && refund.amountMinor === order.amountMinor &&
+    posting.source === stripeReviewedRefundSource && posting.reference === refund.providerRefundId && posting.postedAt !== null &&
+    posting.currency === order.currency && posting.purpose === (order.purpose === 'deposit' ? 'deposit' : 'service') &&
+    posting.entries.length === 2 && posting.entries.some(({ account, amountMinor }) =>
+      account.scope === 'sandbox:review:' + order.id && account.kind === 'available' && amountMinor === -amount) &&
+    posting.entries.some(({ account, amountMinor }) => account.scope === captureGateways.stripe.clearingScope &&
+      account.kind === 'clearing' && amountMinor === amount);
+}
 
 function present(row: PaymentRecoveryAction) {
   const { id, orderId, actorId, gateway, reason, previousStatus, outcome, journalId, observedAt, createdAt } = row;
@@ -217,15 +233,31 @@ export function makePaymentReconciliationController(auth: AuthService, store: Me
       const order = await checkout(db, orderId);
       const observed = await observe(order, actor.user.id);
       await assertAdmin(req);
-      const current = await checkout(db, orderId);
+      const { current, reviewedRefundRecord } = await db.$transaction(async tx => {
+        const current = await checkout(tx, orderId);
+        const reviewedRefundRecord = current.status === 'review' && current.stripeAttempt ? await tx.stripeReviewedCaptureRefund.findUnique({
+          where: { orderId }, include: { journal: { select: capturePostingSelect } },
+        }) : null;
+        return { current, reviewedRefundRecord };
+      }, { isolationLevel: 'RepeatableRead' });
       const localPayHere = current.payhereAttempt?.events[0];
       const localCaptureRecorded = Boolean(current.stripeAttempt?.journalId || localPayHere?.journalId);
       let evidence = sameProviderReference(order, current) ? observed : { status: 'unavailable' as const };
+      let reviewRefundVerified = false;
       if (current.stripeAttempt?.journalId && evidence.status === 'captured' && 'charge' in observed) {
         const { charge, paymentIntentId } = observed;
         const currency = charge.currency.toUpperCase();
-        const settled = await settledStripeRefundTotals(db, orderId, paymentIntentId, currency);
-        if (charge.amount_refunded !== settled.providerMinor) {
+        if (reviewedRefundRecord) {
+          const key = config.STRIPE_TEST_SECRET_KEY;
+          reviewRefundVerified = Boolean(key && charge.id && charge.amount_refunded === charge.amount_captured &&
+            reviewedRefundRecord.providerPaymentIntentId === paymentIntentId && reviewedRefundRecord.providerChargeId === charge.id &&
+            reviewedRefundRecord.chargeCurrency === currency && reviewedRefundRecord.chargeAmountMinor === charge.amount_captured &&
+            matchesReviewedRefundPosting(current, reviewedRefundRecord) && await readConfirmedStripeRefund(key, {
+              id: reviewedRefundRecord.providerRefundId, paymentIntentId, chargeId: charge.id, currency, amountMinor: charge.amount_captured,
+            }));
+          await assertAdmin(req);
+          evidence = unmatchedStripeRefund(charge.amount_refunded, charge.amount_captured);
+        } else if (charge.amount_refunded !== (await settledStripeRefundTotals(db, orderId, paymentIntentId, currency)).providerMinor) {
           evidence = unmatchedStripeRefund(charge.amount_refunded, charge.amount_captured);
         }
       }
@@ -238,7 +270,9 @@ export function makePaymentReconciliationController(auth: AuthService, store: Me
         orderId, gateway: gatewayFor(current), localStatus: current.status, localCaptureRecorded,
         captureEvidence: capture, recoveryCaptureVerified,
         providerStatus: evidence.status,
-        assessment: assessPayment(current.status, localCaptureRecorded, localPayHere?.reportedPaymentId ?? null, evidence),
+        assessment: reviewRefundVerified ? 'consistent' as const
+          : assessPayment(current.status, localCaptureRecorded, localPayHere?.reportedPaymentId ?? null, evidence),
+        ...(reviewedRefundRecord ? { reviewRefund: { id: reviewedRefundRecord.id, settlementVerified: reviewRefundVerified } } : {}),
         checkedAt: new Date().toISOString(),
       };
     }
@@ -400,6 +434,7 @@ export function makePaymentReconciliationController(auth: AuthService, store: Me
       const existing = await db.stripeReviewedCaptureRefund.findUnique({ where: { orderId } });
       if (existing) return verifyRefundRetry(existing, command);
       const capture = reviewedStripeAttempt(order);
+      if (!capture) throw unavailableReviewedRefund();
       const key = config.STRIPE_TEST_SECRET_KEY;
       const observed = await observe(order, actor.user.id);
       if (!key || observed.status !== 'captured' || !('charge' in observed) || !observed.charge.id ||
@@ -421,7 +456,7 @@ export function makePaymentReconciliationController(auth: AuthService, store: Me
         const duplicate = await tx.stripeReviewedCaptureRefund.findUnique({ where: { orderId } });
         if (duplicate) return verifyRefundRetry(duplicate, command);
         const current = await checkout(tx, orderId);
-        if (!sameProviderReference(order, current) || reviewedStripeAttempt(current).journalId !== capture.journalId) {
+        if (!sameProviderReference(order, current) || reviewedStripeAttempt(current)?.journalId !== capture.journalId) {
           throw unavailableReviewedRefund();
         }
         const fund = { currency: 'LKR', purpose: current.purpose === 'deposit' ? 'deposit' as const : 'service' as const };

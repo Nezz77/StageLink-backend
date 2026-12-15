@@ -287,6 +287,32 @@ for (const currency of ['LKR', 'SGD'] as const) test(`administrator reconciliati
       assert.equal(await postedBalance(deps.db, held.id), 0n);
       assert.equal((await reconcile(admin, { refundId, reason: 'A different reason cannot replace the original.' })).status, 409);
       assert.equal((await deps.db.paymentOrder.findUniqueOrThrow({ where: { id: lateOrder.id } })).status, 'review');
+      await deps.redis.del(`${config.AUTH_RATE_PREFIX}:reconciliation-gateway:${gatewayLimit}`);
+      const statusAdmin = await fixture('admin');
+      const lateStatus = async () => {
+        const response = await fetch(base + lateOrder.id + '/reconciliation', statusAdmin);
+        assert.equal(response.status, 200);
+        return response.json();
+      };
+      const reviewed = await lateStatus();
+      assert.equal(reviewed.localStatus, 'review');
+      assert.equal(reviewed.providerStatus, 'refunded');
+      assert.equal(reviewed.assessment, 'consistent');
+      assert.deepEqual(reviewed.reviewRefund, { id: first.id, settlementVerified: true });
+      refundChargeId = 'ch_unrelated';
+      const wrongProvider = await lateStatus();
+      assert.equal(wrongProvider.providerStatus, 'refunded');
+      assert.equal(wrongProvider.assessment, 'needs_review');
+      assert.deepEqual(wrongProvider.reviewRefund, { id: first.id, settlementVerified: false });
+      refundChargeId = 'ch_review_capture';
+      try {
+        await deps.db.stripeReviewedCaptureRefund.update({ where: { orderId: lateOrder.id }, data: { captureId: storedEvent.captureJournalId } });
+        const wrongPosting = await lateStatus();
+        assert.equal(wrongPosting.assessment, 'needs_review');
+        assert.deepEqual(wrongPosting.reviewRefund, { id: first.id, settlementVerified: false });
+      } finally {
+        await deps.db.stripeReviewedCaptureRefund.update({ where: { orderId: lateOrder.id }, data: { captureId: capture.journalId } });
+      }
       const receipt = await deps.db.bookingDocument.findFirstOrThrow({ where: { bookingId: lateBooking.id, sourceId: first.journalId } });
       assert.match(JSON.stringify(receipt.snapshot), /"refundContext":"capture_review"/);
       assert.match(JSON.stringify(receipt.snapshot), /StageLink Test Issuer/);
