@@ -61141,6 +61141,161 @@
         ]
       }
     },
+    "/api/v1/admin/payouts/{id}/stripe-transfer/bank-settlements/{settlementId}/audit": {
+      "get": {
+        "operationId": "StripePayoutTransfersController_bankSettlementAudit",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "settlementId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "settlementId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "payoutId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "transferId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "stripeAccountId": {
+                      "type": "string",
+                      "maxLength": 150,
+                      "pattern": "^acct_[A-Za-z0-9]+$"
+                    },
+                    "bankPayoutId": {
+                      "type": "string",
+                      "maxLength": 150,
+                      "pattern": "^po_[A-Za-z0-9_]+$"
+                    },
+                    "balanceTransactionId": {
+                      "nullable": true,
+                      "type": "string",
+                      "maxLength": 150,
+                      "pattern": "^txn_[A-Za-z0-9_]+$"
+                    },
+                    "journalId": {
+                      "nullable": true,
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "environment": {
+                      "type": "string",
+                      "enum": [
+                        "sandbox"
+                      ]
+                    },
+                    "currency": {
+                      "type": "string",
+                      "enum": [
+                        "LKR"
+                      ]
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "settled",
+                        "review_required"
+                      ]
+                    },
+                    "passed": {
+                      "type": "boolean"
+                    },
+                    "checks": {
+                      "type": "object",
+                      "properties": {
+                        "originalReservation": {
+                          "type": "boolean"
+                        },
+                        "transferPosted": {
+                          "type": "boolean"
+                        },
+                        "settlementPosted": {
+                          "type": "boolean"
+                        },
+                        "settlementStatement": {
+                          "type": "boolean"
+                        },
+                        "reversalPosted": {
+                          "nullable": true,
+                          "type": "boolean"
+                        },
+                        "reversalStatement": {
+                          "nullable": true,
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "originalReservation",
+                        "transferPosted",
+                        "settlementPosted",
+                        "settlementStatement",
+                        "reversalPosted",
+                        "reversalStatement"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "settlementId",
+                    "payoutId",
+                    "transferId",
+                    "stripeAccountId",
+                    "bankPayoutId",
+                    "balanceTransactionId",
+                    "journalId",
+                    "environment",
+                    "currency",
+                    "state",
+                    "passed",
+                    "checks"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Stripe test payout transfers"
+        ]
+      }
+    },
     "/api/v1/admin/payouts/{id}/stripe-transfer/attempts": {
       "get": {
         "operationId": "StripePayoutTransfersController_attempts",

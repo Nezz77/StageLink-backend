@@ -7,6 +7,11 @@ import { payoutBlocked, payoutFund, payoutReservationAccount } from './payout-el
 
 type Evidence = Awaited<ReturnType<typeof checkStripeBankPayout>>;
 
+export const stripeBankLedger = {
+  clearing: 'gateway:stripe:test', bank: 'gateway:stripe:test:bank', revenue: 'platform:stripe:test:fees',
+  settlementSource: 'stripe.test.bank_payout.settled', reversalSource: 'stripe.test.bank_payout.reversal',
+};
+
 export function activeBankSettlement(tx: Prisma.TransactionClient, transferId: string) {
   return tx.stripeBankPayoutSettlement.findFirst({ where: { transferId, reviewReason: null } });
 }
@@ -20,7 +25,7 @@ export async function reverseBankSettlement(
     where: { id: row.journalId! }, include: { entries: true },
   });
   const reversalJournalId = await postJournal(tx, {
-    currency: journal.currency, purpose: journal.purpose, source: 'stripe.test.bank_payout.reversal', reference: row.id,
+    currency: journal.currency, purpose: journal.purpose, source: stripeBankLedger.reversalSource, reference: row.id,
   }, journal.entries.map(entry => ({ accountId: entry.accountId, amountMinor: -entry.amountMinor })));
   return tx.stripeBankPayoutSettlement.update({
     where: { id: row.id }, data: {
@@ -54,15 +59,15 @@ export async function reconcileBankSettlement(
 
   const id = randomUUID();
   const fund = payoutFund(payout);
-  const stripe = await openAccount(tx, { ...fund, scope: 'gateway:stripe:test', kind: 'clearing' });
-  const bank = await openAccount(tx, { ...fund, scope: 'gateway:stripe:test:bank', kind: 'clearing' });
+  const stripe = await openAccount(tx, { ...fund, scope: stripeBankLedger.clearing, kind: 'clearing' });
+  const bank = await openAccount(tx, { ...fund, scope: stripeBankLedger.bank, kind: 'clearing' });
   const amount = BigInt(transfer.amountMinor);
   const entries = [{ accountId: stripe.id, amountMinor: -amount }, { accountId: bank.id, amountMinor: amount }];
   if (fee > 0n) {
-    const revenue = await openAccount(tx, { ...fund, scope: 'platform:stripe:test:fees', kind: 'available' });
+    const revenue = await openAccount(tx, { ...fund, scope: stripeBankLedger.revenue, kind: 'available' });
     entries.push({ accountId: reserved, amountMinor: -fee }, { accountId: revenue.id, amountMinor: fee });
   }
-  const journalId = await postJournal(tx, { ...fund, source: 'stripe.test.bank_payout.settled', reference: id }, entries);
+  const journalId = await postJournal(tx, { ...fund, source: stripeBankLedger.settlementSource, reference: id }, entries);
   return tx.stripeBankPayoutSettlement.create({
     data: { ...identity, id, actorId, journalId, balanceTransactionId: evidence.balanceTransactionId },
   });

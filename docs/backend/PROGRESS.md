@@ -1,6 +1,12 @@
 # StageLink backend checkpoint
 
-Updated 14 December 2026 against the signed-email release-verification branch, the pull requests below and the latest confirmed Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+Updated 14 December 2026 against the Stripe bank settlement audit branch, the pull requests below and the latest confirmed Mac preview. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
+
+## 14 December Stripe bank settlement journal audit
+
+A verified administrator can audit the original payout reserve, Stripe transfer, bank settlement, fee postings and linked settlement statement in one database snapshot. A historical reversal also checks the exact compensating postings and reversal statement. The staging checker now requires this audit to match fresh Stripe evidence for the same account, transfer and balance transaction.
+
+Both migration runs, 140 unit tests and 59 PostgreSQL integration tests passed, and the API contracts were regenerated. The integration suite verified the rehearsal's service payout, rental deduction and arbitration settlements, their reversals, and rejected a balanced journal that omitted the required fee. The release checker rejected missing evidence and mismatches. The active database passed its restore drill. All 11 Mac release checks passed and the new route refused anonymous requests with HTTP 401 and `private, no-store`. Signed-in Vercel returned fingerprint `b58f55ef4c22691ae75f39cb0bdef30a803b611c072f5b94c969894820d334db` and schema `20261214033000_booking_document_integrity`, matching the Mac. Provider-confirmed payouts and bank settlement remain open. [Stripe bank payout verification](README.md#sandbox-payment-reconciliation) · [Protected preview readiness](https://stagelink-git-frontend-nezz77.vercel.app/api/v1/health/ready).
 
 ## 14 December signed reminder and campaign release evidence
 
