@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, verify } from 'node:crypto';
 import { test } from 'node:test';
 import nodemailer from 'nodemailer';
-import { maxCampaignEmailBytes, verifyCampaignDkim } from '../scripts/campaign-dkim.js';
+import { maxSignedEmailBytes, verifyCampaignDkim } from '../scripts/email-dkim.js';
 import { runCommunicationsSmoke } from '../scripts/communications-smoke.js';
 import { createMailer } from '../shared/auth-mail.js';
 import { readConfig } from '../shared/config.js';
@@ -105,7 +105,7 @@ test('the configured mailer signs both one-click unsubscribe headers and detects
   assert.equal(verifyCampaignDkim(result.message, generateKeyPairSync('rsa', { modulusLength: 2048 })
     .publicKey.export({ type: 'spki', format: 'pem' }).toString(), identity), null);
   assert.equal(verifyCampaignDkim(result.message, publicKeyPem, { ...identity, selector: 'another' }), null);
-  assert.equal(verifyCampaignDkim(Buffer.alloc(maxCampaignEmailBytes + 1), publicKeyPem, identity), null);
+  assert.equal(verifyCampaignDkim(Buffer.alloc(maxSignedEmailBytes + 1), publicKeyPem, identity), null);
 
   const report = await runCommunicationsSmoke({
     origin: 'https://api.example.test', webOrigin: 'https://web.example.test',
