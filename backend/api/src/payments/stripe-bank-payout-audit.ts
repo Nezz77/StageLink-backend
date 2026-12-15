@@ -66,30 +66,35 @@ export async function auditStripeBankSettlement(
     matchesPosting(reversalJournal, fund, stripeBankLedger.reversalSource, row.id,
       expected.map(entry => ({ ...entry, amount: -entry.amount }))) : null;
 
-  const matchesStatement = async (posting: Journal | null, state: 'settled' | 'reversed') => {
-    if (!posting?.postedAt) return false;
+  const matchingStatementId = async (posting: Journal | null, state: 'settled' | 'reversed') => {
+    if (!posting?.postedAt) return null;
     const document = await tx.bookingDocument.findUnique({
       where: { bookingId_kind_sourceId: { bookingId: payout.bookingId, kind: 'settlement', sourceId: posting.id } },
-      select: { snapshot: true },
+      select: { id: true, snapshot: true },
     });
     const snapshot = documentSnapshot.safeParse(document?.snapshot);
-    if (!snapshot.success || snapshot.data.kind !== 'settlement' || snapshot.data.version !== 2) return false;
+    if (!document || !snapshot.success || snapshot.data.kind !== 'settlement' || snapshot.data.version !== 2) return null;
     const { bankSettlement, ...details } = snapshot.data;
-    return details.issuedAt === posting.postedAt.toISOString() && details.grossMinor === payout.grossMinor &&
+    const matches = details.issuedAt === posting.postedAt.toISOString() && details.grossMinor === payout.grossMinor &&
       details.netMinor === payout.netMinor && details.platformFeeMinor === payout.platformFeeMinor &&
       details.destinationRevision === payout.destinationRevision && details.damageClaimId === (payout.damageClaimId ?? undefined) &&
       details.arbitrationId === (payout.arbitrationId ?? undefined) && bankSettlement.state === state &&
       bankSettlement.settlementId === row.id && bankSettlement.journalId === posting.id &&
       (bankSettlement.state === 'settled' || (bankSettlement.originalJournalId === row.journalId && bankSettlement.reason === reviewReason));
+    return matches ? document.id : null;
   };
 
-  const [settlementStatement, reversalStatement] = await Promise.all([
-    matchesStatement(journal, 'settled'), reversed ? matchesStatement(reversalJournal, 'reversed') : null,
+  const [settlementDocumentId, reversalDocumentId] = await Promise.all([
+    matchingStatementId(journal, 'settled'), reversed ? matchingStatementId(reversalJournal, 'reversed') : null,
   ]);
-  const checks = { originalReservation: reserve !== null, transferPosted, settlementPosted, settlementStatement, reversalPosted, reversalStatement };
+  const checks = {
+    originalReservation: reserve !== null, transferPosted, settlementPosted, settlementStatement: settlementDocumentId !== null,
+    reversalPosted, reversalStatement: reversed ? reversalDocumentId !== null : null,
+  };
   return {
     settlementId: row.id, payoutId: payout.id, transferId: transfer.id, stripeAccountId: transfer.destination.stripeAccountId,
     bankPayoutId: row.bankPayoutId, balanceTransactionId: row.balanceTransactionId, journalId: row.journalId,
+    settlementDocumentId, reversalDocumentId,
     environment: 'sandbox', currency: 'LKR', state: reversed ? 'review_required' : 'settled',
     passed: !Object.values(checks).includes(false), checks,
   };

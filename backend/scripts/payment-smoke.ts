@@ -266,7 +266,8 @@ export async function runPaymentSmoke(config: ReturnType<typeof paymentSmokeConf
       ledgerMatches = audit.passed && audit.state === 'settled' && audit.settlementId === settlement.id &&
         audit.payoutId === payoutOrderId && audit.transferId === provider.transferId && audit.stripeAccountId === provider.stripeAccountId &&
         audit.bankPayoutId === bankPayoutId && audit.balanceTransactionId === provider.balanceTransactionId &&
-        audit.journalId === settlement.journalId && audit.checks.originalReservation && audit.checks.transferPosted &&
+        audit.journalId === settlement.journalId && audit.settlementDocumentId !== null && audit.reversalDocumentId === null &&
+        audit.checks.originalReservation && audit.checks.transferPosted &&
         audit.checks.settlementPosted && audit.checks.settlementStatement &&
         audit.checks.reversalPosted === null && audit.checks.reversalStatement === null;
     }

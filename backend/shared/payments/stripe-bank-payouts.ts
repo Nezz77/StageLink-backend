@@ -31,6 +31,7 @@ export const stripeBankPayoutCheck = stripeBankPayoutEvidence.extend({
 export const stripeBankSettlementAudit = z.object({
   settlementId: z.uuid(), payoutId: z.uuid(), transferId: z.uuid(), stripeAccountId,
   bankPayoutId: stripeBankPayoutId, balanceTransactionId: stripeBalanceTransactionId.nullable(), journalId: z.uuid().nullable(),
+  settlementDocumentId: z.uuid().nullable(), reversalDocumentId: z.uuid().nullable(),
   environment: z.literal('sandbox'), currency: z.literal('LKR'), state: z.enum(['settled', 'review_required']),
   passed: z.boolean(), checks: z.object({
     originalReservation: z.boolean(), transferPosted: z.boolean(), settlementPosted: z.boolean(),
