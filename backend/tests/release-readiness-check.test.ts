@@ -205,3 +205,63 @@ test('release check verifies the public HTTPS gateway and fails if a protected r
   assert.throws(() => releaseReadinessConfig({ ...env, STAGELINK_RELEASE_INGRESS_ORIGIN: 'http://staging-gateway.example.test' }),
     /STAGELINK_RELEASE_INGRESS_ORIGIN/);
 });
+
+test('release check independently verifies the public frontend API rewrite', async () => {
+  const frontend = 'https://staging-web.example.test';
+  const ingress = 'https://staging-gateway.example.test';
+  const config = releaseReadinessConfig({
+    ...env, STAGELINK_RELEASE_FRONTEND_ORIGIN: frontend + '/', STAGELINK_RELEASE_INGRESS_ORIGIN: ingress,
+  });
+  const internal = transport(readyWorker);
+  const unauthorized = () => Response.json({ statusCode: 401, code: 'UNAUTHORIZED' },
+    { status: 401, headers: { 'Cache-Control': 'private, no-store' } });
+  const readinessPath = '/api/v1/health/ready';
+  const privatePath = '/api/v1/admin/analytics';
+
+  function withFrontend(overrides: Record<string, () => Response> = {}): typeof fetch {
+    return async (input, init) => {
+      const url = new URL(String(input));
+      if (url.origin !== frontend && url.origin !== ingress) return internal(input, init);
+      assert.equal(init?.redirect, 'error');
+      const headers = new Headers(init?.headers);
+      assert.equal(headers.has('Authorization'), false);
+      assert.equal(headers.has('Cookie'), false);
+      const override = url.origin === frontend ? overrides[url.pathname] : undefined;
+      if (override) return override();
+      if (url.pathname === readinessPath) return Response.json(healthy);
+      if (url.pathname.startsWith('/api/v1/')) return unauthorized();
+      assert.equal(url.origin, ingress);
+      return new Response(null, { status: 404 });
+    };
+  }
+
+  const ready = await checkReleaseReadiness(config, withFrontend());
+  assert.equal(ready.passed, true);
+  assert.deepEqual(ready.checks.filter(check => check.service.startsWith('frontend')), [
+    { service: 'frontend', passed: true, httpStatus: 200 },
+    { service: 'frontend-admin', passed: true, httpStatus: 401 },
+    { service: 'frontend-document-download', passed: true, httpStatus: 401 },
+    { service: 'frontend-manual-payout-audit', passed: true, httpStatus: 401 },
+    { service: 'frontend-sms-campaign-receipt', passed: true, httpStatus: 401 },
+  ]);
+
+  for (const [path, service, response, reason] of [
+    [readinessPath, 'frontend', () => Response.json({ ...healthy, buildFingerprint: '0'.repeat(64) }), 'build_mismatch'],
+    [readinessPath, 'frontend', () => new Response('<html>SPA fallback</html>'), 'invalid_health_response'],
+    [privatePath, 'frontend-admin', () => new Response('Proxy authentication page', { status: 401, headers: { 'Cache-Control': 'private, no-store' } }), 'unexpected_admin_response'],
+    [privatePath, 'frontend-admin', () => Response.json({ statusCode: 401, code: 'UNAUTHORIZED' }, { status: 401 }), 'unsafe_cache_policy'],
+  ] as const) {
+    const result = await checkReleaseReadiness(config, withFrontend({ [path]: response }));
+    assert.equal(result.passed, false);
+    assert.ok(result.checks.find(check => check.service === 'ingress')?.passed);
+    const failure = result.checks.find(check => check.service === service);
+    assert.ok(failure && !failure.passed);
+    assert.equal(failure.reason, reason);
+    assert.doesNotMatch(JSON.stringify(result), /SPA fallback|Proxy authentication page/);
+  }
+
+  for (const value of ['http://staging-web.example.test', frontend + '/api', 'https://name:token@staging-web.example.test']) {
+    assert.throws(() => releaseReadinessConfig({ ...env, STAGELINK_RELEASE_FRONTEND_ORIGIN: value }),
+      /STAGELINK_RELEASE_FRONTEND_ORIGIN/);
+  }
+});

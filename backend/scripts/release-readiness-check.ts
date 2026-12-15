@@ -6,12 +6,14 @@ const serviceOrigin = z.url({ protocol: /^https?$/ }).refine(raw => {
   const { origin } = new URL(raw);
   return raw === origin || raw === origin + '/';
 }).transform(raw => new URL(raw).origin);
+const httpsOrigin = serviceOrigin.refine(origin => origin.startsWith('https://'));
 const aiCapability = z.enum(['prompt-preview', 'listing-embeddings']);
 type AiCapability = z.infer<typeof aiCapability>;
 const settings = z.object({
   STAGELINK_RELEASE_API_ORIGIN: serviceOrigin,
   STAGELINK_RELEASE_WORKER_ORIGIN: serviceOrigin,
-  STAGELINK_RELEASE_INGRESS_ORIGIN: serviceOrigin.refine(origin => origin.startsWith('https://')).optional(),
+  STAGELINK_RELEASE_INGRESS_ORIGIN: httpsOrigin.optional(),
+  STAGELINK_RELEASE_FRONTEND_ORIGIN: httpsOrigin.optional(),
   STAGELINK_RELEASE_AI_ORIGIN: serviceOrigin.optional(),
   STAGELINK_RELEASE_AI_CAPABILITIES: z.string()
     .transform(raw => [...new Set(raw.split(',').map(value => value.trim()))])
@@ -38,12 +40,14 @@ export function releaseReadinessConfig(env: NodeJS.ProcessEnv) {
     apiOrigin: result.data.STAGELINK_RELEASE_API_ORIGIN,
     workerOrigin: result.data.STAGELINK_RELEASE_WORKER_ORIGIN,
     ingressOrigin: result.data.STAGELINK_RELEASE_INGRESS_ORIGIN,
+    frontendOrigin: result.data.STAGELINK_RELEASE_FRONTEND_ORIGIN,
     aiOrigin: result.data.STAGELINK_RELEASE_AI_ORIGIN,
     requiredAiCapabilities: result.data.STAGELINK_RELEASE_AI_CAPABILITIES ?? [],
   };
 }
 
-type Service = 'api' | 'worker' | 'ai' | 'ingress';
+type PublicService = 'ingress' | 'frontend';
+type Service = 'api' | 'worker' | 'ai' | PublicService;
 type Check = { service: Service } & (
   { passed: true; httpStatus: 200 } |
   { passed: false; reason: 'request_failed' | 'not_ready' | 'invalid_health_response' | 'schema_mismatch' | 'build_mismatch'; httpStatus?: number } |
@@ -51,14 +55,14 @@ type Check = { service: Service } & (
 );
 const fixtureId = '00000000-0000-4000-8000-000000000000';
 const privateRoutes = {
-  'ingress-admin': { path: '/api/v1/admin/analytics', reason: 'unexpected_admin_response' },
-  'ingress-document-download': {
+  'admin': { path: '/api/v1/admin/analytics', reason: 'unexpected_admin_response' },
+  'document-download': {
     path: `/api/v1/documents/${fixtureId}/download`, reason: 'unexpected_document_response',
   },
-  'ingress-manual-payout-audit': {
+  'manual-payout-audit': {
     path: `/api/v1/admin/payouts/${fixtureId}/manual-sandbox-settlement/${fixtureId}/audit`, reason: 'unexpected_payout_audit_response',
   },
-  'ingress-sms-campaign-receipt': {
+  'sms-campaign-receipt': {
     path: `/api/v1/me/sms-campaign-deliveries/${fixtureId}`, reason: 'unexpected_campaign_receipt_response',
   },
 } as const;
@@ -70,7 +74,7 @@ const internalRoutes = {
 type PrivateRoute = keyof typeof privateRoutes;
 type InternalRoute = keyof typeof internalRoutes;
 type UnexpectedPrivateResponse = (typeof privateRoutes)[PrivateRoute]['reason'];
-type AccessCheck = { service: PrivateRoute | InternalRoute } & (
+type AccessCheck = { service: `${PublicService}-${PrivateRoute}` | InternalRoute } & (
   { passed: true; httpStatus: 401 | 404 } |
   { passed: false; reason: 'request_failed' | UnexpectedPrivateResponse |
     'unsafe_cache_policy' | 'unexpected_internal_response'; httpStatus?: number }
@@ -83,8 +87,9 @@ function request(send: typeof fetch, origin: string, path: string) {
   });
 }
 
-async function checkIngressAccess(service: PrivateRoute, origin: string, send: typeof fetch): Promise<AccessCheck> {
-  const { path, reason: unexpectedResponse } = privateRoutes[service];
+async function checkPrivateRoute(surface: PublicService, route: PrivateRoute, origin: string, send: typeof fetch): Promise<AccessCheck> {
+  const service = `${surface}-${route}` as const;
+  const { path, reason: unexpectedResponse } = privateRoutes[route];
   let response: Response;
   try {
     response = await request(send, origin, path);
@@ -146,19 +151,22 @@ export async function checkReleaseReadiness(config: ReturnType<typeof releaseRea
     check('worker', '/health/ready', config.workerOrigin),
   ];
   if (config.aiOrigin) pending.push(check('ai', '/health/ready', config.aiOrigin));
+  function checkPublicService(surface: PublicService, origin: string) {
+    pending.push(check(surface, '/api/v1/health/ready', origin));
+    for (const route of Object.keys(privateRoutes) as PrivateRoute[]) {
+      pending.push(checkPrivateRoute(surface, route, origin, send));
+    }
+  }
   if (config.ingressOrigin) {
     const origin = config.ingressOrigin;
+    checkPublicService('ingress', origin);
     pending.push(
-      check('ingress', '/api/v1/health/ready', origin),
-      checkIngressAccess('ingress-admin', origin, send),
-      checkIngressAccess('ingress-document-download', origin, send),
-      checkIngressAccess('ingress-manual-payout-audit', origin, send),
-      checkIngressAccess('ingress-sms-campaign-receipt', origin, send),
       checkInternalRoute('ingress-internal-readiness', origin, send),
       checkInternalRoute('ingress-api-docs', origin, send),
       checkInternalRoute('ingress-openapi', origin, send),
     );
   }
+  if (config.frontendOrigin) checkPublicService('frontend', config.frontendOrigin);
   const checks = await Promise.all(pending);
   return { passed: checks.every(row => row.passed), expectedSchemaVersion: MIGRATION, expectedBuildFingerprint: BUILD_FINGERPRINT, checks };
 }
