@@ -221,7 +221,20 @@ Before a cutover, rehearse a full dump and restore from the Mac database used by
 
 For the final copy, pause writes and stop the Mac API and worker before the dump. Restore into an empty target and run the migration job through the direct URL. Start only the API and worker with the Neon override, then check direct Mac and Vercel readiness, sign-in, a persisted test write, and worker health. Keep the original database and pre-cutover configuration until verification passes. Before reopening writes, you can roll back by removing the override and the Neon environment file from the Compose command and recreating the API and worker. After Neon accepts writes, reconcile or transfer those writes before switching back.
 
-On 15 December 2026, Neon CLI 9.16.2 linked the StageLink project and deployed its Postgres-only policy. Both production connections passed read-only checks against PostgreSQL 17. The target had no application tables. An expiring test branch applied all 99 migrations directly, then reported no pending migrations on a second run. The isolated StageLink API and worker both reported ready using the pooler. Registration, email confirmation, sign-in and sign-out returned HTTP 202, 200, 200 and 204. PostgreSQL recorded the verified test account and the revoked sign-in session. The Mac deployment still uses its existing database. Copying its real records to Neon requires separate authorization.
+On 15 December 2026, Neon CLI 9.16.2 linked the StageLink project and deployed its Postgres-only policy. An expiring test branch applied all 99 migrations directly, then reported no pending migrations on a second run. The isolated API and worker passed readiness through the pooler. Registration, confirmation, sign-in and sign-out returned HTTP 202, 200, 200 and 204.
+
+The authorized cutover restored the Mac database into Neon PostgreSQL 17 and matched all 113 table counts and 99 completed migrations before reopening traffic. The public Vercel site and signed-in preview both returned healthy PostgreSQL and Redis for the same backend build. A new demo customer and verified administrator signed in through the public API. The administrator opened the support queue and wrote a staff-only note, and the customer received HTTP 403 from the administrator access endpoint. [Admin demo](../../README.md#admin-demo).
+
+When recreating the running API and worker on the Mac, include the Neon settings and override.
+
+```sh
+docker compose -p stagelink-local-vercel \
+  --env-file local-preview/.env.local-preview --env-file .env.local \
+  -f infra/compose.backend.yml -f local-preview/compose.local-preview.yml \
+  -f infra/compose.neon.yml up -d --no-deps --no-build --wait api worker
+```
+
+The Mac PostgreSQL container still holds the pre-cutover data. The active database is Neon. Reconcile any new Neon writes before reversing the switch.
 
 ## Verify the Mac-hosted preview
 
