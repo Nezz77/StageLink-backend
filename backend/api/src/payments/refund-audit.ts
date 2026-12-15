@@ -15,6 +15,7 @@ import type { AuthService } from '../auth/service.js';
 import { ProfileService } from '../profiles/service.js';
 import { captureGateways, capturePostingSelect, matchesCapturePosting } from './capture.js';
 import { parse, schema, uuid } from './orders.js';
+import { matchesRefundReceiptDetails } from './refund-receipt.js';
 import { payHereRefundCapture, refundReservationAccount, refundTarget, settledStripeRefundTotals } from './refund-reservations.js';
 
 const gateways = z.enum(['stripe', 'payhere']);
@@ -75,8 +76,10 @@ async function localEvidence(tx: Prisma.TransactionClient, gateway: Gateway, exe
     snapshot.gateway === captureGateways[gateway].label && snapshot.orderId === row.orderId && snapshot.purpose === order?.purpose &&
     snapshot.refundContext === context && snapshot.refundExecutionId === row.id && snapshot.journalId === row.settlementId &&
     snapshot.issuedAt === journal?.postedAt?.toISOString() && snapshot.amountMinor === row.amountMinor &&
-    (!snapshot.stripeAmount || (snapshot.stripeAmount.currency === stripe?.providerCurrency &&
-      snapshot.stripeAmount.amountMinor === stripe?.providerAmountMinor)));
+    await matchesRefundReceiptDetails(tx, order, captureId, gateway, snapshot,
+      stripe && stripe.providerCurrency !== 'LKR'
+        ? { currency: stripe.providerCurrency, amountMinor: stripe.providerAmountMinor }
+        : undefined));
   const source: z.infer<typeof view>['source'] = row.providerRefundId ? 'provider' : recovered ? 'audited_recovery' : null;
   return {
     amountMinor: row.amountMinor, updatedAt: row.updatedAt, settlementId: row.settlementId, reservationId: target.reservationId, captureId,

@@ -2,6 +2,12 @@
 
 Updated 14 December 2026 against the combined backend preview release. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#current-implementation-and-remaining-gates) maps the verified build to each phase.
 
+## 14 December refund receipt amounts and issuer audit
+
+Gateway and manually reviewed PayHere refund audits cross-check the refund issuer against the original capture receipt for that booking, order, amount and payment purpose. The Stripe audit requires the saved currency and provider amount for foreign-currency refunds. Regression tests reject missing currency evidence, a changed or missing issuer, and a Stripe amount on manual PayHere receipts. Historical downloads retain their issued bytes. Both migration runs, all 140 unit tests, all 59 PostgreSQL integration tests and the generated contract comparison passed. The active Mac preview database passed its restore drill. Production issuance still requires an authorized issuer and a verified live financial record. [Refund audit](README.md#sandbox-payment-reconciliation).
+
+The deployed build passed all 11 Mac release checks, and the HTTPS gateway returned HTTP 401 with `private, no-store` on an anonymous refund audit. Signed-in Vercel and the Mac returned fingerprint `2ab100b58c129faf475b1a3daa453b98d4648e3bad08c50a3f377f49c7dc1b2d` on schema `20261214033000_booking_document_integrity`. [Protected readiness](https://stagelink-git-frontend-nezz77.vercel.app/api/v1/health/ready).
+
 ## 14 December combined preview release for main
 
 The release branch preserves the 24 verified commits from the current Mac build above main commit `1141091895364599df642aca20849a8fb1ad4844`. It includes PR #219 and all four follow-ups through the settlement audit. Both GitHub jobs passed for the deployed code commit `95639abd66ec27e6bb7d1d725fdf3e12ea3dde74`. The release branch adds the current documentation and leaves the runtime code identical to that commit. Direct Mac HTTPS and signed-in Vercel both returned fingerprint `b58f55ef4c22691ae75f39cb0bdef30a803b611c072f5b94c969894820d334db`, schema `20261214033000_booking_document_integrity`, and healthy PostgreSQL and Redis. [Verified code run](https://github.com/Nezz77/StageLink-backend/actions/runs/49225271942) · [Protected readiness](https://stagelink-git-frontend-nezz77.vercel.app/api/v1/health/ready).
