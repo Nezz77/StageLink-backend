@@ -71,7 +71,7 @@ cd ..
 sh backend/scripts/check-integration.sh
 ```
 
-Integration uses a separate Compose project, `stagelink_test`, PostgreSQL 55433, Redis 56380 and Mailpit 11025/18025. Tests reject non-test database names and remove only their own rows/jobs/Redis namespace. They do not truncate shared tables or flush Redis. Coverage includes migrations, outages, worker restart and duplicate delivery; accounts also test separate users, privilege rejection, rotation/replay, actual SMTP capture, single-use/expired tokens, password replacement and session revocation.
+Integration uses a separate Compose project, the `stagelink_test` database, PostgreSQL on port 55433 and Redis on port 56380. Docker assigns loopback ports for the test Mailpit SMTP and inbox endpoints. The script reads those ports from the test container so it can run alongside the Mac preview and its own inbox. Tests reject non-test database names and remove only their own rows, jobs and Redis namespace. Coverage includes migrations, outages, worker restart, duplicate delivery, actual SMTP capture, single-use and expired account tokens, password replacement and session revocation.
 
 The HTTP tests listen on a temporary loopback port.
 
