@@ -1,3 +1,4 @@
+import { isWebOrigin } from '../../../shared/config.js';
 import { Body, Controller, Get, Header, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiParam, ApiQuery, ApiTags, type SchemaObject } from '@nestjs/swagger';
 import type { Request } from 'express';
@@ -95,8 +96,9 @@ export function paymentAccess(auth: AuthService) {
   const identity = (req: Request) => auth.authenticate(req.get('Authorization'));
   return {
     identity,
-    async write<T>(req: Request, work: (tx: Prisma.TransactionClient, actor: Identity) => Promise<T>) {
-      if (req.get('Origin') !== auth.config.WEB_ORIGIN || req.get('Sec-Fetch-Site') === 'cross-site' || !req.is('application/json')) {
+    async write<T>(req: Request, work: (tx: Prisma.TransactionClient, actor: Identity, webOrigin: string) => Promise<T>) {
+      const webOrigin = req.get('Origin');
+      if (!isWebOrigin(auth.config, webOrigin) || req.get('Sec-Fetch-Site') === 'cross-site' || !req.is('application/json')) {
         throw new PublicError(403, 'ORIGIN_REJECTED', 'Open StageLink in its own browser tab and try again.');
       }
       const actor = await identity(req);
@@ -105,7 +107,7 @@ export function paymentAccess(auth: AuthService) {
         const current = await profiles.actor(tx, actor);
         if (!current.user.roles.includes('customer')) throw new PublicError(403, 'ROLE_FORBIDDEN', 'A customer membership is required.');
         profiles.verified(current);
-        return work(tx, current);
+        return work(tx, current, webOrigin);
       });
     },
   };

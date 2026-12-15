@@ -1,3 +1,4 @@
+import { isWebOrigin } from '../../../shared/config.js';
 import { Controller, Get, Header, HttpCode, Param, Post, Query, Req, StreamableFile } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiParam, ApiProduces, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
@@ -111,7 +112,7 @@ export function makeDocumentsController(auth: AuthService, store: MediaStore) {
     @ApiParam({ name: 'id', format: 'uuid' })
     @ApiOkResponse({ schema: schema(view) })
     async retry(@Req() req: Request, @Param('id') id: string) {
-      if (req.get('Origin') !== auth.config.WEB_ORIGIN || req.get('Sec-Fetch-Site') === 'cross-site' || !req.is('application/json')) {
+      if (!isWebOrigin(auth.config, req.get('Origin')) || req.get('Sec-Fetch-Site') === 'cross-site' || !req.is('application/json')) {
         throw new PublicError(403, 'ORIGIN_REJECTED', 'Open StageLink in its own browser tab and try again.');
       }
       const actor = await identity(req);

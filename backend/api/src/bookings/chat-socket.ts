@@ -1,3 +1,4 @@
+import { isWebOrigin } from '../../../shared/config.js';
 import { canReadSupport, supportSignals, type SupportChange } from '../support/realtime.js';
 import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
@@ -42,7 +43,7 @@ export function attachBookingChat(server: HttpServer, auth: AuthService, chat: B
     serveClient: false,
     maxHttpBufferSize: 32_768,
     connectTimeout: 5_000,
-    allowRequest: (req, done) => done(null, req.headers.origin === auth.config.WEB_ORIGIN),
+    allowRequest: (req, done) => done(null, isWebOrigin(auth.config, req.headers.origin)),
   });
   const room = (id: string) => 'booking:' + id;
   const inboxRoom = (id: string) => 'notifications:' + id;

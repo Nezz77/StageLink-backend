@@ -1,3 +1,4 @@
+import { isWebOrigin } from '../../../shared/config.js';
 import type { SupportChange } from './realtime.js';
 import { log } from '../../../shared/log.js';
 import { notifyUsers } from '../../../shared/notifications.js';
@@ -76,7 +77,7 @@ export function makeSupportController(auth: AuthService, notify?: (change: Suppo
     req: Request, staff: boolean, work: (tx: Prisma.TransactionClient, actorId: string) => Promise<T>,
     change?: SupportChange,
   ) {
-    if (req.get('Origin') !== auth.config.WEB_ORIGIN || req.get('Sec-Fetch-Site') === 'cross-site' || !req.is('application/json')) {
+    if (!isWebOrigin(auth.config, req.get('Origin')) || req.get('Sec-Fetch-Site') === 'cross-site' || !req.is('application/json')) {
       throw new PublicError(403, 'ORIGIN_REJECTED', 'Open StageLink in its own browser tab and try again.');
     }
     const actor = await identity(req);

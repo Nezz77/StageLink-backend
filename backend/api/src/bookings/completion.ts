@@ -1,3 +1,4 @@
+import { isWebOrigin } from '../../../shared/config.js';
 import { notifyUsers } from '../../../shared/notifications.js';
 import { databaseNow } from '../../../shared/database-clock.js';
 import { Body, Controller, Get, Header, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
@@ -92,7 +93,7 @@ export function makeCompletionController(auth: AuthService) {
   const identity = (req: Request) => auth.authenticate(req.get('Authorization'));
 
   async function write<T>(req: Request, bookingId: string, work: (tx: Prisma.TransactionClient, booking: Booking, actorId: string) => Promise<T>, admin = false) {
-    if (req.get('Origin') !== auth.config.WEB_ORIGIN || req.get('Sec-Fetch-Site') === 'cross-site' || !req.is('application/json')) {
+    if (!isWebOrigin(auth.config, req.get('Origin')) || req.get('Sec-Fetch-Site') === 'cross-site' || !req.is('application/json')) {
       throw new PublicError(403, 'ORIGIN_REJECTED', 'Open StageLink in its own browser tab and try again.');
     }
     const actor = await identity(req);

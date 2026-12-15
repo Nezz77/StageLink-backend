@@ -102,6 +102,12 @@ const schema = z.object({
       return ['http:', 'https:'].includes(url.protocol) && url.origin === value;
     } catch { return false; }
   }, 'Must be an HTTP origin without a trailing slash or path'),
+  WEB_ADDITIONAL_ORIGIN: optionalSetting(z.url().refine(value => {
+    try {
+      const url = new URL(value);
+      return url.protocol === 'https:' && url.origin === value && !url.hostname.includes('*');
+    } catch { return false; }
+  }, 'Must be an HTTPS origin without a trailing slash or path')),
 }).superRefine((config, ctx) => {
   for (const flag of smsDeliveryFlags) {
     if (config[flag] === 'true' && (!config.TEXTLK_TOKEN || !config.TEXTLK_SENDER)) {
@@ -151,6 +157,10 @@ const schema = z.object({
   if (config.NODE_ENV === 'production' && !config.WEB_ORIGIN.startsWith('https://')) ctx.addIssue({ code: 'custom', path: ['WEB_ORIGIN'], message: 'HTTPS required' });
 });
 export type Config = z.infer<typeof schema>;
+export function isWebOrigin(config: Config, origin: string | undefined): origin is string {
+  return origin !== undefined && (origin === config.WEB_ORIGIN || origin === config.WEB_ADDITIONAL_ORIGIN);
+}
+
 export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const result = schema.safeParse(env);
   // Never include values, passwords or URLs in configuration errors.
