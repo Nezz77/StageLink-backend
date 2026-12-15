@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { SignJWT } from 'jose';
 import { createApp } from '../api/src/app.js';
 import { csrfFor } from '../api/src/auth/security.js';
+import { analyticsPeriod, readAnalytics } from '../api/src/operations/analytics.js';
 import { recordCapture } from '../api/src/payments/capture.js';
 import { payoutStatementSmokeConfig, runPayoutStatementSmoke } from '../scripts/payout-statement-smoke.js';
 import { documentKey, processBookingDocuments, renderBookingDocument } from '../shared/booking-documents.js';
@@ -268,6 +269,7 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     const periodStart = new Date(now - 86_400_000).toISOString().slice(0, 10);
     const periodEnd = new Date(now + 2 * 86_400_000).toISOString().slice(0, 10);
     const selection = '?from=' + periodStart + '&to=' + periodEnd;
+    const reportPeriod = analyticsPeriod({ from: periodStart, to: periodEnd });
     const dashboard = async (actor = artist, environment = 'sandbox') => {
       const response = await fetch(base + 'me/analytics' + selection + '&environment=' + environment, actor);
       assert.equal(response.status, 200);
@@ -828,6 +830,7 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       assert.equal(mismatch.checks.originalPosting, false);
       assert.equal((await feeView()).stripeFeeState, 'review_required');
       assert.equal((await feeView()).execution, 'review_required');
+      assert.equal((await dashboard(arbitrationProvider)).settled.feeRevenueMinor, beforeFee.settled.feeRevenueMinor);
     } finally {
       await deps.db.stripeArbitrationFeeSettlement.update({ ...feeRow, data: { amountMinor: 10000 } });
     }
@@ -1260,6 +1263,17 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.equal(manualDepositView.claim.payHereRefundState, null);
     assert.doesNotMatch(JSON.stringify(manualDepositView), /fixture-/i);
     assert.equal(BigInt((await dashboard(renter)).settled.refundedMinor) - BigInt(beforeManual.settled.refundedMinor), BigInt(damageRefundMinor));
+    const discardAllocationMismatch = new Error('Discard the synthetic refund allocation mismatch');
+    await assert.rejects(deps.db.$transaction(async tx => {
+      const administratorTotals = (await readAnalytics(tx, reportPeriod)).settled;
+      await tx.damageClaim.update({
+        where: { id: partial.id }, data: { refundMinor: damageRefundMinor + deductionMinor, deductionMinor: 0 },
+      });
+      assert.equal((await readAnalytics(tx, reportPeriod, renter.id)).settled.refundedMinor, beforeManual.settled.refundedMinor);
+      assert.equal(BigInt((await readAnalytics(tx, reportPeriod)).settled.refundedMinor!) + BigInt(damageRefundMinor),
+        BigInt(administratorTotals.refundedMinor!));
+      throw discardAllocationMismatch;
+    }), error => error === discardAllocationMismatch);
     await assert.rejects(deps.db.$executeRaw`
       UPDATE manual_payhere_refund_evidence SET amount_minor = amount_minor + 1 WHERE id = ${evidence.id}::uuid
     `, error => hasJournalSqlState(error, '23514'));
@@ -1493,6 +1507,22 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       ...auditedFee, passed: false, checks: { ...auditedFee.checks, currentReserve: false },
     });
     await addReserve(-1n);
+    const discardWrongReversal = new Error('Discard the synthetic fee reversal');
+    await assert.rejects(deps.db.$transaction(async tx => {
+      const administratorTotals = (await readAnalytics(tx, reportPeriod)).settled;
+      const fund = { currency: 'LKR', purpose: 'service' as const };
+      const wrongDebit = await openAccount(tx, { ...fund, scope: 'test:fee-reversal:' + feeDecision.id, kind: 'clearing' });
+      const reversalJournalId = await postJournal(tx, { ...fund, source: 'arbitration.sandbox.manual.fee.reversal', reference: feeDecision.id }, [
+        { accountId: wrongDebit.id, amountMinor: -2000n }, { accountId: feeReserve.id, amountMinor: 2000n },
+      ]);
+      await tx.manualArbitrationFeeSettlement.update({
+        where: { arbitrationId: feeDecision.id }, data: { reversalJournalId, reversalRequestKey: randomUUID(),
+          reversedBy: manualReviewer.id, reversedAt: await databaseNow(tx), reversalReason: 'Synthetic reversal with an incorrect debit account.' },
+      });
+      assert.equal((await readAnalytics(tx, reportPeriod, arbitrationProvider.id)).settled.feeRevenueMinor, feePosted.feeRevenueMinor);
+      assert.deepEqual((await readAnalytics(tx, reportPeriod)).settled, administratorTotals);
+      throw discardWrongReversal;
+    }), error => error === discardWrongReversal);
     const manualFeeView = () => fetch(base + 'arbitrations/' + feeDecision.id, customer).then(response => response.json());
     assert.equal((await manualFeeView()).execution, 'settled');
     const reverseFeeCommand = { requestKey: randomUUID(), reason: 'Independently verified the adjustment to reverse the sandbox fee.' };

@@ -1,10 +1,30 @@
 import { Prisma } from '../../../generated/prisma/client.js';
+import { manualArbitrationFeeLedger, stripeArbitrationFeeLedger } from '../payments/arbitration-fee-journal.js';
 import { manualPayoutLedger } from '../payments/manual-sandbox-payouts.js';
 import { stripeBankLedger } from '../payments/stripe-bank-payout-settlement.js';
 
 // The caller supplies the period's journal CTE. A reversal can reference an original outside that period.
-export const payoutSettlementFacts = Prisma.sql`
-  payout_movements AS (
+export const payoutAndFeeFacts = Prisma.sql`
+  standalone_fee_movements AS (
+    SELECT j.id, j.posted_at, j.currency, j.purpose, f.arbitration_id, f.amount_minor, f.journal_id,
+      CASE WHEN j.id = f.journal_id THEN 1 ELSE -1 END AS direction,
+      ${stripeArbitrationFeeLedger.source}::text AS original_source, ${stripeArbitrationFeeLedger.revenueScope}::text AS fee_scope
+    FROM journal j
+    JOIN stripe_arbitration_fee_settlements f ON
+      (j.source = ${stripeArbitrationFeeLedger.source} AND f.journal_id = j.id) OR
+      (j.source = ${stripeArbitrationFeeLedger.reversalSource} AND f.reversal_journal_id = j.id)
+    WHERE j.reference = f.arbitration_id::text AND j.purpose = 'service'
+    UNION ALL
+    SELECT j.id, j.posted_at, j.currency, j.purpose, f.arbitration_id, f.amount_minor, f.journal_id,
+      CASE WHEN j.id = f.journal_id THEN 1 ELSE -1 END,
+      ${manualArbitrationFeeLedger.source}::text, ${manualArbitrationFeeLedger.revenueScope}::text
+    FROM journal j
+    JOIN manual_arbitration_fee_settlements f ON
+      (j.source = ${manualArbitrationFeeLedger.source} AND f.journal_id = j.id) OR
+      (j.source = ${manualArbitrationFeeLedger.reversalSource} AND f.reversal_journal_id = j.id)
+    WHERE j.reference = f.arbitration_id::text AND j.purpose = 'service'
+  ),
+  provider_settlement_movements AS (
     SELECT j.id, j.posted_at, j.currency, j.purpose, p.booking_id,
       s.journal_id AS original_id, ${stripeBankLedger.settlementSource}::text AS original_source, s.id AS original_reference,
       CASE WHEN j.id = s.journal_id THEN 1 ELSE -1 END AS direction,
@@ -39,10 +59,24 @@ export const payoutSettlementFacts = Prisma.sql`
     JOIN payout_orders p ON p.id = m.payout_id
     WHERE m.amount_minor = p.net_minor AND m.reviewed_at IS NOT NULL AND m.reviewed_by <> m.recorded_by
       AND j.purpose::text = CASE WHEN p.damage_claim_id IS NULL THEN 'service' ELSE 'deposit' END
+    UNION ALL
+    SELECT f.id, f.posted_at, f.currency, f.purpose, d.booking_id,
+      f.journal_id, f.original_source, a.id, f.direction,
+      reserve.scope, reserve.scope, 'reserved', f.amount_minor,
+      f.fee_scope, 0, 0, f.fee_scope, f.amount_minor
+    FROM standalone_fee_movements f
+    JOIN arbitration_decisions a ON a.id = f.arbitration_id AND a.payout_minor = 0 AND a.fee_minor = f.amount_minor
+    JOIN booking_disputes d ON d.id = a.dispute_id
+    JOIN journal_transactions allocation ON allocation.id = a.reservation_id
+      AND allocation.source = 'arbitration.sandbox.reserve' AND allocation.reference = d.id::text
+      AND allocation.currency = f.currency AND allocation.purpose = f.purpose AND allocation.posted_at <= f.posted_at
+    JOIN journal_entries credit ON credit.transaction_id = allocation.id AND credit.amount_minor = f.amount_minor
+    JOIN financial_accounts reserve ON reserve.id = credit.account_id AND reserve.kind = 'reserved'
+      AND reserve.scope = 'sandbox:arbitration:' || a.id || ':fee'
   ),
-  validated_payout_movements AS (
+  validated_provider_settlements AS (
     SELECT m.posted_at, m.booking_id, m.direction, m.net_minor, m.fee_minor
-    FROM payout_movements m
+    FROM provider_settlement_movements m
     JOIN journal_transactions original ON original.id = m.original_id
       AND original.reference = m.original_reference::text AND original.source = m.original_source
       AND original.currency = m.currency AND original.purpose = m.purpose AND original.posted_at <= m.posted_at

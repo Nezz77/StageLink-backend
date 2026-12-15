@@ -2,6 +2,15 @@ import type { ArbitrationDecision, Prisma } from '../../../generated/prisma/clie
 
 const fund = { currency: 'LKR', purpose: 'service' } as const;
 
+export const stripeArbitrationFeeLedger = {
+  source: 'stripe.test.arbitration.fee.settle', reversalSource: 'stripe.test.arbitration.fee.reversal',
+  revenueScope: 'platform:stripe:test:fees',
+};
+export const manualArbitrationFeeLedger = {
+  source: 'arbitration.sandbox.manual.fee.settle', reversalSource: 'arbitration.sandbox.manual.fee.reversal',
+  revenueScope: 'platform:sandbox:manual:fees',
+};
+
 export function arbitrationFeeReserve(decision: Pick<ArbitrationDecision, 'id' | 'disputeId'>) {
   return { ...fund, source: 'arbitration.sandbox.reserve', reference: decision.disputeId, scope: 'sandbox:arbitration:' + decision.id + ':fee' };
 }
