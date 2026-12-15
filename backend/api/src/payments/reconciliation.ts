@@ -1,17 +1,26 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiParam, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
-import type { PaymentRecoveryAction, Prisma } from '../../../generated/prisma/client.js';
+import type { PaymentRecoveryAction, Prisma, StripeReviewedCaptureRefund } from '../../../generated/prisma/client.js';
 import type { AuthService } from '../auth/service.js';
 import { PublicError } from '../auth/errors.js';
 import { lockBooking } from '../bookings/lifecycle.js';
 import { ProfileService } from '../profiles/service.js';
+import { bookingPdfIntegrity, bookingPdfIntegrityStatus, documentSnapshot, issueDocument } from '../../../shared/booking-documents.js';
+import { databaseNow } from '../../../shared/database-clock.js';
+import type { MediaStore } from '../../../shared/media-store.js';
+import { notifyUsers } from '../../../shared/notifications.js';
+import { openAccount, postJournal, postedBalance } from '../../../shared/payments/journal.js';
 import { assessPayment, makePayHereSandboxClient, observeStripe, providerStatus } from '../../../shared/payments/reconciliation.js';
+import { stripeCurrencyOption } from '../../../shared/payments/stripe-currencies.js';
+import { readConfirmedStripeRefund, stripeRefundId } from '../../../shared/payments/stripe-refunds.js';
 import { readStripeCapturedCharge } from '../../../shared/payments/stripe-transfers.js';
-import { capturePostingSelect, lockPaymentOrder, matchesCapturePosting, recordCapture, updatePaymentStatus } from './capture.js';
+import { captureGateways, capturePostingSelect, lockPaymentOrder, matchesCapturePosting, recordCapture, stripeReviewedRefundSource, updatePaymentStatus } from './capture.js';
 import { parse, schema, uuid } from './orders.js';
-import { settledStripeRefundTotals } from './refund-reservations.js';
+import { matchesRefundReceiptDetails } from './refund-receipt.js';
+import { requireRecentIndependentAdmin, settledStripeRefundTotals } from './refund-reservations.js';
 
 const gateway = z.enum(['stripe', 'payhere']);
 const captureEvidence = z.enum(['signed_callback', 'audited_recovery', 'unverified']);
@@ -22,25 +31,86 @@ const result = z.object({
   orderId: uuid, gateway: gateway.nullable(), localStatus: status, localCaptureRecorded: z.boolean(),
   captureEvidence: captureEvidence.nullable(), recoveryCaptureVerified: z.boolean(),
   providerStatus, assessment: z.enum(['consistent', 'needs_review', 'inconclusive']), checkedAt: z.iso.datetime(),
+  reviewRefund: z.object({ id: uuid, settlementVerified: z.boolean() }).optional(),
+});
+const captureReceiptAudit = z.object({
+  orderId: uuid, receiptId: uuid.nullable(), gateway: gateway.nullable(), environment: z.literal('sandbox'),
+  captureEvidence: captureEvidence.nullable(), passed: z.boolean(),
+  checks: z.object({
+    captureVerified: z.boolean(), receiptMatchesCapture: z.boolean(), issuerRecorded: z.boolean(),
+    pdfIntegrity: bookingPdfIntegrityStatus,
+  }),
 });
 const recoveryCommand = z.object({ requestKey: uuid, expectedOutcome: outcome, reason }).strict();
 const recoveryResult = z.object({
   id: uuid, orderId: uuid, actorId: uuid, gateway, reason, previousStatus: status, outcome,
   journalId: uuid.nullable(), observedAt: z.iso.datetime(), createdAt: z.iso.datetime(),
 });
+const reviewedRefundCommand = z.object({ refundId: stripeRefundId, reason }).strict();
+const reviewedRefund = z.object({
+  id: uuid, orderId: uuid, actorId: uuid, journalId: uuid, captureId: uuid,
+  amountMinor: z.number().int().positive(), currency: z.literal('LKR'),
+  chargeCurrency: z.string().regex(/^[A-Z]{3}$/), chargeAmountMinor: z.number().int().positive(),
+  reason, observedAt: z.iso.datetime(),
+});
+const reviewedRefundReceiptAudit = z.object({
+  orderId: uuid, environment: z.literal('sandbox'),
+  refund: reviewedRefund.pick({ id: true, amountMinor: true, currency: true, chargeCurrency: true, chargeAmountMinor: true }).extend({
+    receiptId: uuid.nullable(), receiptLinked: z.boolean(), pdfIntegrity: bookingPdfIntegrityStatus,
+  }).nullable(),
+});
+const unavailableReviewedRefund = () => new PublicError(409, 'REVIEWED_CAPTURE_REFUND_NOT_ELIGIBLE',
+  'A confirmed full Stripe test refund of the payment held for review is required.');
+
+function presentReviewedRefund(row: StripeReviewedCaptureRefund) {
+  const { id, orderId, actorId, journalId, captureId, amountMinor, chargeCurrency, chargeAmountMinor, reason, observedAt } = row;
+  return { id, orderId, actorId, journalId, captureId, amountMinor, currency: 'LKR' as const,
+    chargeCurrency, chargeAmountMinor, reason, observedAt: observedAt.toISOString() };
+}
+
+function reviewedStripeAttempt(order: Order) {
+  const stripe = order.stripeAttempt;
+  const evidence = recordedCaptureEvidence(order);
+  if (order.status !== 'review' || order.currency !== 'LKR' || order.payhereAttempt || !stripe?.sessionId || !stripe.journalId ||
+    (evidence !== 'signed_callback' && evidence !== 'audited_recovery') ||
+    matchesCapturePosting(order, 'stripe', stripe.sessionId, stripe.journal)) return null;
+  return { ...stripe, journalId: stripe.journalId };
+}
+
+function verifyRefundRetry(row: StripeReviewedCaptureRefund, command: z.infer<typeof reviewedRefundCommand>) {
+  if (row.providerRefundId !== command.refundId || row.reason !== command.reason) {
+    throw new PublicError(409, 'REVIEWED_CAPTURE_REFUND_RECORDED', 'A refund has already been reconciled for this payment.');
+  }
+  return presentReviewedRefund(row);
+}
 
 const journal = { select: {
   ...capturePostingSelect,
-  stripeCaptureEvent: { select: { attemptId: true, eventType: true } },
-  paymentRecovery: { select: { orderId: true, attemptId: true, gateway: true, outcome: true, providerReference: true } },
+  stripeCaptureEvent: { select: { attemptId: true, eventType: true, createdAt: true } },
+  paymentRecovery: { select: { orderId: true, attemptId: true, gateway: true, outcome: true, providerReference: true, observedAt: true } },
 } } as const;
 const relations = {
   stripeAttempt: { select: { id: true, sessionId: true, expiresAt: true, chargeCurrency: true, chargeAmountMinor: true, journalId: true, journal } },
   payhereAttempt: { select: {
-    id: true, events: { where: { statusCode: '2' }, select: { journalId: true, reportedPaymentId: true, source: true, journal } },
+    id: true, events: { where: { statusCode: '2' }, select: { journalId: true, reportedPaymentId: true, source: true, receivedAt: true, journal } },
   } },
 } satisfies Prisma.PaymentOrderInclude;
 type Order = Prisma.PaymentOrderGetPayload<{ include: typeof relations }>;
+
+type ReviewRefundPosting = Prisma.StripeReviewedCaptureRefundGetPayload<{ include: { journal: { select: typeof capturePostingSelect } } }>;
+
+function matchesReviewedRefundPosting(order: Order, refund: ReviewRefundPosting) {
+  const capture = reviewedStripeAttempt(order);
+  const { journal: posting } = refund;
+  const amount = BigInt(order.amountMinor);
+  return capture?.journalId === refund.captureId && order.id === refund.orderId && refund.amountMinor === order.amountMinor &&
+    posting.source === stripeReviewedRefundSource && posting.reference === refund.providerRefundId && posting.postedAt !== null &&
+    posting.currency === order.currency && posting.purpose === (order.purpose === 'deposit' ? 'deposit' : 'service') &&
+    posting.entries.length === 2 && posting.entries.some(({ account, amountMinor }) =>
+      account.scope === 'sandbox:review:' + order.id && account.kind === 'available' && amountMinor === -amount) &&
+    posting.entries.some(({ account, amountMinor }) => account.scope === captureGateways.stripe.clearingScope &&
+      account.kind === 'clearing' && amountMinor === amount);
+}
 
 function present(row: PaymentRecoveryAction) {
   const { id, orderId, actorId, gateway, reason, previousStatus, outcome, journalId, observedAt, createdAt } = row;
@@ -105,7 +175,7 @@ function unmatchedStripeRefund(refundedMinor: number, capturedMinor: number) {
   return { status: refundedMinor === capturedMinor ? 'refunded' as const : 'mismatch' as const };
 }
 
-export function makePaymentReconciliationController(auth: AuthService) {
+export function makePaymentReconciliationController(auth: AuthService, store: MediaStore) {
   const db = auth.deps.db;
   const profiles = new ProfileService(auth);
   const config = auth.config;
@@ -170,15 +240,31 @@ export function makePaymentReconciliationController(auth: AuthService) {
       const order = await checkout(db, orderId);
       const observed = await observe(order, actor.user.id);
       await assertAdmin(req);
-      const current = await checkout(db, orderId);
+      const { current, reviewedRefundRecord } = await db.$transaction(async tx => {
+        const current = await checkout(tx, orderId);
+        const reviewedRefundRecord = current.status === 'review' && current.stripeAttempt ? await tx.stripeReviewedCaptureRefund.findUnique({
+          where: { orderId }, include: { journal: { select: capturePostingSelect } },
+        }) : null;
+        return { current, reviewedRefundRecord };
+      }, { isolationLevel: 'RepeatableRead' });
       const localPayHere = current.payhereAttempt?.events[0];
       const localCaptureRecorded = Boolean(current.stripeAttempt?.journalId || localPayHere?.journalId);
       let evidence = sameProviderReference(order, current) ? observed : { status: 'unavailable' as const };
+      let reviewRefundVerified = false;
       if (current.stripeAttempt?.journalId && evidence.status === 'captured' && 'charge' in observed) {
         const { charge, paymentIntentId } = observed;
         const currency = charge.currency.toUpperCase();
-        const settled = await settledStripeRefundTotals(db, orderId, paymentIntentId, currency);
-        if (charge.amount_refunded !== settled.providerMinor) {
+        if (reviewedRefundRecord) {
+          const key = config.STRIPE_TEST_SECRET_KEY;
+          reviewRefundVerified = Boolean(key && charge.id && charge.amount_refunded === charge.amount_captured &&
+            reviewedRefundRecord.providerPaymentIntentId === paymentIntentId && reviewedRefundRecord.providerChargeId === charge.id &&
+            reviewedRefundRecord.chargeCurrency === currency && reviewedRefundRecord.chargeAmountMinor === charge.amount_captured &&
+            matchesReviewedRefundPosting(current, reviewedRefundRecord) && await readConfirmedStripeRefund(key, {
+              id: reviewedRefundRecord.providerRefundId, paymentIntentId, chargeId: charge.id, currency, amountMinor: charge.amount_captured,
+            }));
+          await assertAdmin(req);
+          evidence = unmatchedStripeRefund(charge.amount_refunded, charge.amount_captured);
+        } else if (charge.amount_refunded !== (await settledStripeRefundTotals(db, orderId, paymentIntentId, currency)).providerMinor) {
           evidence = unmatchedStripeRefund(charge.amount_refunded, charge.amount_captured);
         }
       }
@@ -191,7 +277,9 @@ export function makePaymentReconciliationController(auth: AuthService) {
         orderId, gateway: gatewayFor(current), localStatus: current.status, localCaptureRecorded,
         captureEvidence: capture, recoveryCaptureVerified,
         providerStatus: evidence.status,
-        assessment: assessPayment(current.status, localCaptureRecorded, localPayHere?.reportedPaymentId ?? null, evidence),
+        assessment: reviewRefundVerified ? 'consistent' as const
+          : assessPayment(current.status, localCaptureRecorded, localPayHere?.reportedPaymentId ?? null, evidence),
+        ...(reviewedRefundRecord ? { reviewRefund: { id: reviewedRefundRecord.id, settlementVerified: reviewRefundVerified } } : {}),
         checkedAt: new Date().toISOString(),
       };
     }
@@ -205,6 +293,52 @@ export function makePaymentReconciliationController(auth: AuthService) {
       await checkout(db, orderId);
       const actions = await db.paymentRecoveryAction.findMany({ where: { orderId }, orderBy: { createdAt: 'desc' }, take: 20 });
       return { items: actions.map(present) };
+    }
+
+    @Get(':id/capture-receipt-audit')
+    @Header('Cache-Control', 'private, no-store')
+    @ApiParam({ name: 'id', format: 'uuid' })
+    @ApiOkResponse({ schema: schema(captureReceiptAudit) })
+    async auditReceipt(@Req() req: Request, @Param('id') rawId: string) {
+      const actor = await assertAdmin(req);
+      const orderId = parse(uuid, rawId);
+      await auth.limits.check('capture-receipt-audit-admin', actor.user.id, 30, 60);
+      const audit = await db.$transaction(async tx => {
+        const order = await checkout(tx, orderId);
+        const gateway = gatewayFor(order);
+        const evidence = recordedCaptureEvidence(order);
+        const stripe = order.stripeAttempt;
+        const payHereEvent = order.payhereAttempt?.events[0];
+        const posting = stripe?.journal ?? payHereEvent?.journal;
+        const journalId = stripe?.journalId ?? payHereEvent?.journalId;
+        const callbackAt = stripe ? posting?.stripeCaptureEvent?.createdAt : payHereEvent?.receivedAt;
+        const capturedAt = evidence === 'audited_recovery' ? posting?.paymentRecovery?.observedAt
+          : evidence === 'signed_callback' ? callbackAt : undefined;
+        const receipt = journalId ? await tx.bookingDocument.findUnique({
+          where: { bookingId_kind_sourceId: { bookingId: order.bookingId, kind: 'receipt', sourceId: journalId } },
+        }) : null;
+        const snapshot = documentSnapshot.safeParse(receipt?.snapshot).data;
+        const captureVerified = Boolean(capturedAt);
+        const booked = gateway && matchesCapturePosting(order, gateway, stripe?.sessionId ?? order.payhereAttempt?.id ?? null, posting);
+        const foreignCharge = stripe && stripe.chargeCurrency !== 'LKR' ? stripeCurrencyOption.safeParse({
+          currency: stripe.chargeCurrency, amountMinor: stripe.chargeAmountMinor,
+        }) : null;
+        const receiptMatchesCapture = Boolean(gateway && capturedAt && snapshot?.kind === 'receipt' && snapshot.version === 1 &&
+          snapshot.gateway === captureGateways[gateway].label && snapshot.orderId === order.id && snapshot.purpose === order.purpose &&
+          snapshot.amountMinor === order.amountMinor && snapshot.issuedAt === capturedAt.toISOString() &&
+          snapshot.disposition === (booked ? 'captured' : 'review') &&
+          foreignCharge?.success !== false && isDeepStrictEqual(snapshot.stripeAmount, foreignCharge?.data));
+        return { receipt, gateway, evidence, checks: {
+          captureVerified, receiptMatchesCapture,
+          issuerRecorded: Boolean(snapshot?.kind === 'receipt' && snapshot.version === 1 && snapshot.issuer),
+        } };
+      }, { isolationLevel: 'RepeatableRead' });
+      const pdfIntegrity = audit.receipt ? await bookingPdfIntegrity(store, audit.receipt) : 'not_ready';
+      return {
+        orderId, receiptId: audit.receipt?.id ?? null, gateway: audit.gateway, environment: 'sandbox' as const,
+        captureEvidence: audit.evidence, passed: Object.values(audit.checks).every(Boolean) && pdfIntegrity === 'verified',
+        checks: { ...audit.checks, pdfIntegrity },
+      };
     }
 
     @Post(':id/reconciliation/recover')
@@ -271,6 +405,132 @@ export function makePaymentReconciliationController(auth: AuthService) {
             outcome: command.expectedOutcome, journalId, observedAt,
           },
         }));
+      });
+    }
+
+    @Get(':id/reconciliation/stripe-review-refund')
+    @Header('Cache-Control', 'private, no-store')
+    @ApiParam({ name: 'id', format: 'uuid' })
+    @ApiOkResponse({ schema: schema(z.object({ refund: reviewedRefund.nullable() })) })
+    async reviewedCaptureRefund(@Req() req: Request, @Param('id') rawId: string) {
+      await assertAdmin(req);
+      const orderId = parse(uuid, rawId);
+      await checkout(db, orderId);
+      const row = await db.stripeReviewedCaptureRefund.findUnique({ where: { orderId } });
+      return { refund: row && presentReviewedRefund(row) };
+    }
+
+    @Get(':id/reconciliation/stripe-review-refund/receipt-audit')
+    @Header('Cache-Control', 'private, no-store')
+    @ApiParam({ name: 'id', format: 'uuid' })
+    @ApiOkResponse({ schema: schema(reviewedRefundReceiptAudit) })
+    async auditReviewedRefundReceipt(@Req() req: Request, @Param('id') rawId: string) {
+      const actor = await assertAdmin(req);
+      const orderId = parse(uuid, rawId);
+      await auth.limits.check('capture-receipt-audit-admin', actor.user.id, 30, 60);
+      const audit = await db.$transaction(async tx => {
+        const order = await checkout(tx, orderId);
+        const row = await tx.stripeReviewedCaptureRefund.findUnique({
+          where: { orderId }, include: { journal: { select: capturePostingSelect } },
+        });
+        if (!row) return null;
+        const receipt = await tx.bookingDocument.findUnique({
+          where: { bookingId_kind_sourceId: { bookingId: order.bookingId, kind: 'receipt', sourceId: row.journalId } },
+        });
+        const snapshot = documentSnapshot.safeParse(receipt?.snapshot).data;
+        const stripeAmount = row.chargeCurrency === 'LKR' ? undefined : { currency: row.chargeCurrency, amountMinor: row.chargeAmountMinor };
+        const receiptLinked = Boolean(matchesReviewedRefundPosting(order, row) && snapshot?.kind === 'receipt' &&
+          snapshot.version === 2 && snapshot.gateway === 'Stripe' && snapshot.orderId === orderId &&
+          snapshot.purpose === order.purpose && snapshot.amountMinor === row.amountMinor && snapshot.refundContext === 'capture_review' &&
+          snapshot.refundExecutionId === row.id && snapshot.journalId === row.journalId && snapshot.refundMethod === undefined &&
+          snapshot.issuedAt === row.journal.postedAt?.toISOString() &&
+          await matchesRefundReceiptDetails(tx, order, row.captureId, 'stripe', snapshot, stripeAmount, 'review'));
+        return { row, receipt, receiptLinked };
+      }, { isolationLevel: 'RepeatableRead' });
+      if (!audit) return { orderId, environment: 'sandbox' as const, refund: null };
+      const { row, receipt, receiptLinked } = audit;
+      const pdfIntegrity = receipt && receiptLinked ? await bookingPdfIntegrity(store, receipt) : 'not_ready';
+      return { orderId, environment: 'sandbox' as const, refund: {
+        id: row.id, currency: 'LKR' as const, amountMinor: row.amountMinor,
+        chargeCurrency: row.chargeCurrency, chargeAmountMinor: row.chargeAmountMinor,
+        receiptId: receipt?.id ?? null, receiptLinked, pdfIntegrity,
+      } };
+    }
+
+    @Post(':id/reconciliation/stripe-review-refund')
+    @HttpCode(200)
+    @Header('Cache-Control', 'private, no-store')
+    @ApiParam({ name: 'id', format: 'uuid' })
+    @ApiBody({ schema: schema(reviewedRefundCommand) })
+    @ApiOkResponse({ schema: schema(reviewedRefund) })
+    async reconcileReviewedCaptureRefund(@Req() req: Request, @Param('id') rawId: string, @Body() raw: unknown) {
+      if (req.get('Origin') !== config.WEB_ORIGIN || req.get('Sec-Fetch-Site') === 'cross-site' || !req.is('application/json')) {
+        throw new PublicError(403, 'ORIGIN_REJECTED', 'Open StageLink in its own browser tab and try again.');
+      }
+      const actor = await assertAdmin(req);
+      profiles.checkCsrf(actor, req.get('X-CSRF-Token'));
+      const orderId = parse(uuid, rawId);
+      const command = parse(reviewedRefundCommand, raw);
+      const order = await checkout(db, orderId);
+      const booking = await db.booking.findUniqueOrThrow({ where: { id: order.bookingId },
+        select: { id: true, customerId: true, providerId: true } });
+      requireRecentIndependentAdmin(actor, booking);
+      const existing = await db.stripeReviewedCaptureRefund.findUnique({ where: { orderId } });
+      if (existing) return verifyRefundRetry(existing, command);
+      const capture = reviewedStripeAttempt(order);
+      if (!capture) throw unavailableReviewedRefund();
+      const key = config.STRIPE_TEST_SECRET_KEY;
+      const observed = await observe(order, actor.user.id);
+      if (!key || observed.status !== 'captured' || !('charge' in observed) || !observed.charge.id ||
+        observed.charge.amount_refunded !== observed.charge.amount_captured || !await readConfirmedStripeRefund(key, {
+          id: command.refundId, paymentIntentId: observed.paymentIntentId, chargeId: observed.charge.id,
+          currency: observed.charge.currency, amountMinor: observed.charge.amount_captured,
+        })) throw unavailableReviewedRefund();
+      const { charge, paymentIntentId } = observed;
+      const chargeId = charge.id!;
+      const chargeCurrency = charge.currency.toUpperCase();
+      const chargeAmountMinor = charge.amount_captured;
+
+      return db.$transaction(async tx => {
+        const admin = await profiles.actor(tx, actor, undefined, true);
+        profiles.verified(admin);
+        await lockBooking(tx, booking.id);
+        await lockPaymentOrder(tx, orderId);
+        requireRecentIndependentAdmin(admin, booking);
+        const duplicate = await tx.stripeReviewedCaptureRefund.findUnique({ where: { orderId } });
+        if (duplicate) return verifyRefundRetry(duplicate, command);
+        const current = await checkout(tx, orderId);
+        if (!sameProviderReference(order, current) || reviewedStripeAttempt(current)?.journalId !== capture.journalId) {
+          throw unavailableReviewedRefund();
+        }
+        const fund = { currency: 'LKR', purpose: current.purpose === 'deposit' ? 'deposit' as const : 'service' as const };
+        const held = await openAccount(tx, { ...fund, scope: 'sandbox:review:' + orderId, kind: 'available' });
+        const amount = BigInt(current.amountMinor);
+        if (await postedBalance(tx, held.id) !== amount) throw unavailableReviewedRefund();
+        const clearing = await openAccount(tx, { ...fund, scope: captureGateways.stripe.clearingScope, kind: 'clearing' });
+        const journalId = await postJournal(tx, { ...fund, source: stripeReviewedRefundSource, reference: command.refundId }, [
+          { accountId: held.id, amountMinor: -amount }, { accountId: clearing.id, amountMinor: amount },
+        ]);
+        const row = await tx.stripeReviewedCaptureRefund.create({ data: {
+          orderId, actorId: admin.user.id, captureId: capture.journalId, journalId, providerRefundId: command.refundId,
+          providerPaymentIntentId: paymentIntentId, providerChargeId: chargeId, amountMinor: current.amountMinor,
+          chargeCurrency, chargeAmountMinor, reason: command.reason, observedAt: await databaseNow(tx),
+        } });
+        const original = await tx.bookingDocument.findUnique({ where: {
+          bookingId_kind_sourceId: { bookingId: booking.id, kind: 'receipt', sourceId: capture.journalId },
+        }, select: { snapshot: true } });
+        const snapshot = documentSnapshot.safeParse(original?.snapshot).data;
+        const issuer = snapshot?.kind === 'receipt' && snapshot.version === 1 && snapshot.disposition === 'review' &&
+          snapshot.orderId === orderId && snapshot.gateway === 'Stripe' && snapshot.purpose === current.purpose &&
+          snapshot.amountMinor === current.amountMinor ? snapshot.issuer : undefined;
+        const posting = await tx.journalTransaction.findUniqueOrThrow({ where: { id: journalId }, select: { postedAt: true } });
+        await issueDocument(tx, booking.id, journalId, { version: 2, kind: 'receipt', issuedAt: posting.postedAt!.toISOString(),
+          orderId, amountMinor: current.amountMinor, purpose: current.purpose, disposition: 'refunded', gateway: 'Stripe',
+          refundContext: 'capture_review', refundExecutionId: row.id, journalId,
+          ...(chargeCurrency !== 'LKR' ? { stripeAmount: stripeCurrencyOption.parse({ currency: chargeCurrency, amountMinor: chargeAmountMinor }) } : {}),
+        }, issuer);
+        await notifyUsers(tx, [booking.customerId, booking.providerId], 'payment', booking.id, 'stripe-review-refund:' + row.id);
+        return presentReviewedRefund(row);
       });
     }
   }

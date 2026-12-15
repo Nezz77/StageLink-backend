@@ -6,8 +6,11 @@ import { Prisma } from '../../../generated/prisma/client.js';
 import { databaseNow } from '../../../shared/database-clock.js';
 import { PublicError } from '../auth/errors.js';
 import type { AuthService } from '../auth/service.js';
+import { captureGateways, stripeReviewedRefundSource } from '../payments/capture.js';
 import { schema } from '../payments/orders.js';
 import { ProfileService } from '../profiles/service.js';
+import { refundPosting } from '../payments/refund-reservations.js';
+import { payoutAndFeeFacts } from './payout-settlement-facts.js';
 
 const dayMs = 86_400_000;
 const date = z.iso.date().refine(value => value >= '2000-01-01');
@@ -78,7 +81,7 @@ async function financialFacts(tx: Prisma.TransactionClient, period: Period, prov
   const provider = providerId ? Prisma.sql`AND b.provider_id = ${providerId}::uuid` : Prisma.empty;
   return tx.$queryRaw<Fact[]>`
     WITH journal AS (
-      SELECT id, source, reference, posted_at, purpose FROM journal_transactions
+      SELECT id, source, reference, posted_at, currency, purpose FROM journal_transactions
       WHERE posted_at >= ${period.from} AND posted_at < ${period.to} AND currency = ${period.currency}
     ),
     captures AS (
@@ -95,39 +98,42 @@ async function financialFacts(tx: Prisma.TransactionClient, period: Period, prov
       JOIN payment_orders o ON o.id = a.order_id
       WHERE j.source = 'stripe.test.capture'
     ),
-    bank_journals AS (
-      SELECT j.id, j.posted_at, s.transfer_id
-      FROM journal j JOIN stripe_bank_payout_settlements s ON s.journal_id = j.id
-      WHERE j.source = 'stripe.test.bank_payout.settled'
-      UNION ALL
-      SELECT j.id, j.posted_at, s.transfer_id
-      FROM journal j JOIN stripe_bank_payout_settlements s ON s.reversal_journal_id = j.id
-      WHERE j.source = 'stripe.test.bank_payout.reversal'
-    ),
-    manual_journals AS (
-      SELECT j.id, j.posted_at, m.payout_id
-      FROM journal j JOIN manual_sandbox_payouts m ON m.journal_id = j.id
-      WHERE j.source = 'payout.sandbox.manual.settle'
-      UNION ALL
-      SELECT j.id, j.posted_at, m.payout_id
-      FROM journal j JOIN manual_sandbox_payout_reversals r ON r.journal_id = j.id
-      JOIN manual_sandbox_payouts m ON m.id = r.settlement_id
-      WHERE j.source = 'payout.sandbox.manual.reversal'
-    ),
-    gateway_refunds AS (
+    ${payoutAndFeeFacts},
+    refund_settlements AS (
       SELECT j.id, j.posted_at, j.purpose, r.order_id, r.amount_minor,
-        r.request_id, r.damage_claim_id, r.arbitration_id, 'gateway:stripe:test' AS clearing_scope
+        r.request_id, r.damage_claim_id, r.arbitration_id, ${refundPosting.stripe.scope}::text AS clearing_scope,
+        NULL::uuid AS manual_reservation_id
       FROM journal j JOIN stripe_refund_executions r ON r.settlement_id = j.id
-      WHERE j.source = 'stripe.test.refund.settle' AND r.status = 'succeeded'
+      WHERE j.source = ${refundPosting.stripe.source} AND r.status = 'succeeded'
         AND j.reference = r.provider_refund_id
       UNION ALL
       SELECT j.id, j.posted_at, j.purpose, r.order_id, r.amount_minor,
-        r.request_id, r.damage_claim_id, r.arbitration_id, 'gateway:payhere:sandbox' AS clearing_scope
+        r.request_id, r.damage_claim_id, r.arbitration_id, ${refundPosting.payhere.scope}::text, NULL::uuid
       FROM journal j JOIN payhere_refund_executions r ON r.settlement_id = j.id
       LEFT JOIN payhere_refund_recoveries recovery ON recovery.execution_id = r.id
         AND recovery.journal_id = j.id AND recovery.payment_id = r.payment_id AND recovery.amount_minor = r.amount_minor
-      WHERE j.source = 'payhere.sandbox.refund.settle' AND r.status = 'succeeded'
+      WHERE j.source = ${refundPosting.payhere.source} AND r.status = 'succeeded'
         AND j.reference = COALESCE(r.provider_refund_id, 'recovery:' || recovery.execution_id)
+      UNION ALL
+      SELECT j.id, j.posted_at, j.purpose, m.order_id, m.amount_minor,
+        NULL::uuid, m.damage_claim_id, m.arbitration_id, ${refundPosting['payhere-manual'].scope}::text, m.reservation_id
+      FROM journal j JOIN manual_payhere_refund_evidence m ON m.settlement_id = j.id
+      JOIN payment_orders o ON o.id = m.order_id
+      WHERE j.source = ${refundPosting['payhere-manual'].source} AND j.reference = m.id::text AND m.decision = 'confirmed'
+        AND m.reviewed_by <> m.recorded_by AND m.amount_minor < o.amount_minor
+        AND (
+          EXISTS (
+            SELECT 1 FROM damage_claims claim
+            WHERE claim.id = m.damage_claim_id AND claim.booking_id = o.booking_id AND claim.deposit_order_id = m.order_id
+              AND claim.reservation_id = m.reservation_id AND claim.refund_minor = m.amount_minor
+          ) OR EXISTS (
+            SELECT 1 FROM arbitration_sources item
+            JOIN arbitration_decisions decision ON decision.id = item.decision_id
+            JOIN booking_disputes dispute ON dispute.id = decision.dispute_id
+            WHERE item.decision_id = m.arbitration_id AND item.order_id = m.order_id AND dispute.booking_id = o.booking_id
+              AND decision.reservation_id = m.reservation_id AND item.refund_minor = m.amount_minor
+          )
+        )
     ),
     events(at, booking_id, metric, minor) AS (
       SELECT c.posted_at, c.booking_id,
@@ -151,7 +157,7 @@ async function financialFacts(tx: Prisma.TransactionClient, period: Period, prov
       WHERE j.source = 'refund.sandbox.reserve'
       UNION ALL
       SELECT r.posted_at, o.booking_id, 'refundedMinor', e.amount_minor
-      FROM gateway_refunds r
+      FROM refund_settlements r
       JOIN payment_orders o ON o.id = r.order_id
       JOIN journal_entries e ON e.transaction_id = r.id AND e.amount_minor = r.amount_minor
       JOIN financial_accounts a ON a.id = e.account_id AND a.kind = 'clearing' AND a.scope = r.clearing_scope
@@ -166,50 +172,39 @@ async function financialFacts(tx: Prisma.TransactionClient, period: Period, prov
               WHEN r.damage_claim_id IS NOT NULL THEN 'sandbox:damage:' || r.damage_claim_id || ':customer'
               ELSE 'sandbox:refund:' || r.request_id || ':' || r.order_id
             END
+            AND (r.manual_reservation_id IS NULL OR EXISTS (
+              SELECT 1 FROM journal_entries funding
+              JOIN journal_transactions original ON original.id = funding.transaction_id AND original.posted_at <= r.posted_at
+              WHERE funding.transaction_id = r.manual_reservation_id AND funding.account_id = reserve.id
+                AND funding.amount_minor >= r.amount_minor
+            ))
         )
       UNION ALL
-      SELECT j.posted_at, o.booking_id, 'refundedMinor', e.amount_minor
-      FROM journal j JOIN manual_payhere_refund_evidence m ON m.settlement_id = j.id
-      JOIN payment_orders o ON o.id = m.order_id
-      JOIN journal_entries e ON e.transaction_id = j.id AND e.amount_minor = m.amount_minor
-      JOIN financial_accounts a ON a.id = e.account_id AND a.kind = 'clearing' AND a.scope = 'sandbox:payhere:manual-refunds'
-      WHERE j.source = 'payhere.sandbox.manual.refund.settle' AND m.decision = 'confirmed'
+      SELECT j.posted_at, o.booking_id, 'refundedMinor', credit.amount_minor
+      FROM journal j JOIN stripe_reviewed_capture_refunds r ON r.journal_id = j.id
+      JOIN payment_orders o ON o.id = r.order_id AND o.amount_minor = r.amount_minor AND o.currency = j.currency
+      JOIN stripe_attempts attempt ON attempt.order_id = o.id AND attempt.journal_id = r.capture_id
+      JOIN journal_transactions original ON original.id = r.capture_id AND original.posted_at <= j.posted_at
+        AND original.source = ${captureGateways.stripe.journalSource} AND original.reference = attempt.session_id
+        AND original.currency = j.currency AND original.purpose = j.purpose
+      JOIN journal_entries credit ON credit.transaction_id = j.id AND credit.amount_minor = r.amount_minor
+      JOIN financial_accounts clearing ON clearing.id = credit.account_id AND clearing.kind = 'clearing'
+        AND clearing.scope = ${captureGateways.stripe.clearingScope}
+      JOIN journal_entries debit ON debit.transaction_id = j.id AND debit.amount_minor = -r.amount_minor
+      JOIN financial_accounts held ON held.id = debit.account_id AND held.kind = 'available' AND held.scope = 'sandbox:review:' || o.id
+      WHERE j.source = ${stripeReviewedRefundSource} AND j.reference = r.provider_refund_id AND o.status = 'review'
+        AND j.purpose::text = CASE WHEN o.purpose = 'deposit' THEN 'deposit' ELSE 'service' END
+        AND (SELECT count(*) FROM journal_entries line WHERE line.transaction_id = j.id) = 2
+        AND (SELECT count(*) FROM journal_entries line WHERE line.transaction_id = original.id) = 2
+        AND EXISTS (SELECT 1 FROM journal_entries line WHERE line.transaction_id = original.id
+          AND line.account_id = debit.account_id AND line.amount_minor = r.amount_minor)
+        AND EXISTS (SELECT 1 FROM journal_entries line WHERE line.transaction_id = original.id
+          AND line.account_id = credit.account_id AND line.amount_minor = -r.amount_minor)
       UNION ALL
-      SELECT j.posted_at, p.booking_id,
-        CASE WHEN a.scope = 'gateway:stripe:test:bank' THEN 'paidOutMinor' ELSE 'feeRevenueMinor' END,
-        e.amount_minor
-      FROM bank_journals j JOIN stripe_payout_transfers t ON t.id = j.transfer_id
-      JOIN payout_orders p ON p.id = t.payout_id
-      JOIN journal_entries e ON e.transaction_id = j.id
-      JOIN financial_accounts a ON a.id = e.account_id
-      WHERE (a.scope = 'gateway:stripe:test:bank' AND a.kind = 'clearing')
-         OR (a.scope = 'platform:stripe:test:fees' AND a.kind = 'available')
-      UNION ALL
-      SELECT j.posted_at, p.booking_id,
-        CASE WHEN a.scope = 'sandbox:manual-payouts' THEN 'paidOutMinor' ELSE 'feeRevenueMinor' END,
-        e.amount_minor
-      FROM manual_journals j JOIN payout_orders p ON p.id = j.payout_id
-      JOIN journal_entries e ON e.transaction_id = j.id
-      JOIN financial_accounts a ON a.id = e.account_id
-      WHERE (a.scope = 'sandbox:manual-payouts' AND a.kind = 'clearing')
-         OR (a.scope = 'platform:sandbox:manual:fees' AND a.kind = 'available')
-      UNION ALL
-      SELECT j.posted_at, d.booking_id, 'feeRevenueMinor', e.amount_minor
-      FROM journal j JOIN stripe_arbitration_fee_settlements s ON j.id = s.journal_id OR j.id = s.reversal_journal_id
-      JOIN arbitration_decisions a ON a.id = s.arbitration_id
-      JOIN booking_disputes d ON d.id = a.dispute_id
-      JOIN journal_entries e ON e.transaction_id = j.id
-      JOIN financial_accounts f ON f.id = e.account_id AND f.scope = 'platform:stripe:test:fees' AND f.kind = 'available'
-      WHERE j.source IN ('stripe.test.arbitration.fee.settle', 'stripe.test.arbitration.fee.reversal')
-      UNION ALL
-      SELECT j.posted_at, d.booking_id, 'feeRevenueMinor', e.amount_minor
-      FROM journal j JOIN manual_arbitration_fee_settlements s ON j.id = s.journal_id OR j.id = s.reversal_journal_id
-      JOIN arbitration_decisions a ON a.id = s.arbitration_id
-      JOIN booking_disputes d ON d.id = a.dispute_id
-      JOIN journal_entries e ON e.transaction_id = j.id
-      JOIN financial_accounts f ON f.id = e.account_id AND f.scope = 'platform:sandbox:manual:fees' AND f.kind = 'available'
-      WHERE (j.source = 'arbitration.sandbox.manual.fee.settle' AND j.id = s.journal_id AND e.amount_minor = s.amount_minor)
-         OR (j.source = 'arbitration.sandbox.manual.fee.reversal' AND j.id = s.reversal_journal_id AND e.amount_minor = -s.amount_minor)
+      SELECT p.posted_at, p.booking_id, split.metric, p.direction * split.minor
+      FROM validated_provider_settlements p
+      CROSS JOIN LATERAL (VALUES ('paidOutMinor', p.net_minor), ('feeRevenueMinor', p.fee_minor)) AS split(metric, minor)
+      WHERE split.minor > 0
       UNION ALL
       SELECT j.posted_at, d.booking_id, split.metric, split.minor
       FROM journal j JOIN damage_claims d ON d.reservation_id = j.id

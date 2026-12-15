@@ -9,6 +9,7 @@ export const captureGateways = {
   stripe: { label: 'Stripe', clearingScope: 'gateway:stripe:test', journalSource: 'stripe.test.capture' },
   payhere: { label: 'PayHere', clearingScope: 'gateway:payhere:sandbox', journalSource: 'payhere.sandbox.capture' },
 } as const;
+export const stripeReviewedRefundSource = 'stripe.test.review-refund.settle';
 
 type Order = Pick<PaymentOrder, 'id' | 'bookingId' | 'purpose' | 'amountMinor' | 'currency' | 'status'>;
 

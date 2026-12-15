@@ -3,12 +3,14 @@ import { ApiBearerAuth, ApiOkResponse, ApiParam, ApiProduces, ApiQuery, ApiTags 
 import type { Request } from 'express';
 import { z } from 'zod';
 import type { BookingDocument, Prisma } from '../../../generated/prisma/client.js';
-import { documentKey, documentNumber, documentSnapshot } from '../../../shared/booking-documents.js';
+import { bookingDocumentBytesMatch, bookingPdfIntegrity, documentKey, documentNumber, documentSnapshot, maxBookingDocumentBytes } from '../../../shared/booking-documents.js';
+import { log } from '../../../shared/log.js';
 import type { MediaStore } from '../../../shared/media-store.js';
 import { PublicError } from '../auth/errors.js';
 import type { AuthService, Identity } from '../auth/service.js';
 import { parse, schema, uuid } from '../payments/orders.js';
 import { ProfileService } from '../profiles/service.js';
+import { invoiceAudit, readInvoiceAudit } from './invoice-audit.js';
 import { member } from './requests.js';
 
 const view = z.object({
@@ -87,6 +89,23 @@ export function makeDocumentsController(auth: AuthService, store: MediaStore) {
       return present(await read(db, parse(uuid, id), await identity(req)));
     }
 
+    @Get('admin/documents/:id/invoice-audit')
+    @Header('Cache-Control', 'private, no-store')
+    @ApiParam({ name: 'id', format: 'uuid' })
+    @ApiOkResponse({ schema: schema(invoiceAudit) })
+    async auditInvoice(@Req() req: Request, @Param('id') rawId: string) {
+      const actor = await identity(req);
+      if (!administratorAccess(actor)) throw new PublicError(403, 'ROLE_FORBIDDEN', 'Administrator access is required.');
+      const id = parse(uuid, rawId);
+      await auth.limits.check('invoice-audit-admin', actor.user.id, 30, 60);
+      const { row, agreementId, checks } = await db.$transaction(tx => readInvoiceAudit(tx, id), { isolationLevel: 'RepeatableRead' });
+      const pdfIntegrity = await bookingPdfIntegrity(store, row);
+      return {
+        documentId: row.id, bookingId: row.bookingId, agreementId, environment: 'sandbox' as const,
+        passed: Object.values(checks).every(Boolean) && pdfIntegrity === 'verified', checks: { ...checks, pdfIntegrity },
+      };
+    }
+
     @Post('documents/:id/render-retry')
     @HttpCode(200)
     @ApiParam({ name: 'id', format: 'uuid' })
@@ -101,7 +120,10 @@ export function makeDocumentsController(auth: AuthService, store: MediaStore) {
         const current = await profiles.actor(tx, actor);
         const row = await read(tx, parse(uuid, id), current);
         if (row.status !== 'failed') return present(row);
-        await tx.bookingDocument.updateMany({ where: { id: row.id, status: 'failed' }, data: { status: 'pending' } });
+        await tx.bookingDocument.updateMany({
+          where: { id: row.id, status: 'failed' },
+          data: { status: 'pending', pdfSha256: null, pdfByteLength: null },
+        });
         return present(await tx.bookingDocument.findUniqueOrThrow({ where: { id: row.id } }));
       });
     }
@@ -116,9 +138,13 @@ export function makeDocumentsController(auth: AuthService, store: MediaStore) {
       if (row.status !== 'ready' || !row.renderId) throw new PublicError(409, 'DOCUMENT_NOT_READY', 'This document is awaiting a successful render.');
       let bytes: Buffer;
       try {
-        bytes = await store.get(documentKey(row.id, row.renderId), 1024 * 1024);
+        bytes = await store.get(documentKey(row.id, row.renderId), maxBookingDocumentBytes);
       } catch {
         throw new PublicError(503, 'DOCUMENT_STORAGE_UNAVAILABLE', 'The document could not be retrieved.');
+      }
+      if (row.pdfSha256 !== null && !bookingDocumentBytesMatch(row, bytes)) {
+        log('booking_document.integrity_mismatch', { code: 'DOCUMENT_INTEGRITY_MISMATCH' });
+        throw new PublicError(503, 'DOCUMENT_INTEGRITY_MISMATCH', 'The document could not be verified.');
       }
       return new StreamableFile(bytes, {
         type: 'application/pdf', disposition: 'attachment; filename="' + documentNumber(row.kind, row.id) + '.pdf"',

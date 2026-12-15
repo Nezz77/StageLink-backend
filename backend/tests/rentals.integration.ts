@@ -527,6 +527,11 @@ test('renter owns revisions and public browse only shows approved published equi
     assert.equal((await call(customerHistory + '?cursor=' + winner.id, undefined, unrelatedCustomer)).status, 404);
     assert.equal((await call(customerHistory, undefined, unrelatedCustomer)).data.items.some((entry: { bookingId: string }) => entry.bookingId === winner.id), false);
     const documentPath = 'documents/' + invoice.id;
+    const invoiceAuditPath = 'admin/' + documentPath + '/invoice-audit';
+    assert.equal((await call(invoiceAuditPath)).status, 401);
+    assert.equal((await call(invoiceAuditPath, undefined, winnerCustomer)).status, 403);
+    assert.equal((await call(invoiceAuditPath, undefined, renter)).status, 403);
+    assert.equal((await call(invoiceAuditPath, undefined, admin)).data.checks.pdfIntegrity, 'not_ready');
     assert.equal((await call(documentPath, undefined, other)).status, 404);
     assert.equal((await call(documentPath + '/download', undefined, winnerCustomer)).status, 409);
     await deps.db.bookingDocument.update({ where: { id: invoice.id }, data: { status: 'failed' } });
@@ -566,6 +571,8 @@ test('renter owns revisions and public browse only shows approved published equi
       const waitingForStorage = await deps.db.bookingDocument.findUniqueOrThrow({ where: { id: invoice.id } });
       assert.equal(waitingForStorage.status, 'pending');
       assert.equal(waitingForStorage.renderId, null);
+      assert.equal(waitingForStorage.pdfSha256, null);
+      assert.equal(waitingForStorage.pdfByteLength, null);
       assert.ok(waitingForStorage.leaseUntil! > await databaseNow(deps.db));
       assert.equal((await call(documentPath + '/download', undefined, winnerCustomer)).status, 409);
       await assert.rejects(store.get(renderedDocuments.at(-1)!));
@@ -596,6 +603,8 @@ test('renter owns revisions and public browse only shows approved published equi
     assert.match(pdf.headers.get('Content-Type') ?? '', /^application\/pdf\b/);
     const pdfBytes = Buffer.from(await pdf.arrayBuffer());
     assert.equal(pdfBytes.subarray(0, 5).toString(), '%PDF-');
+    assert.equal(rendered.pdfSha256, createHash('sha256').update(pdfBytes).digest('hex'));
+    assert.equal(rendered.pdfByteLength, pdfBytes.length);
     assert.deepEqual((await call(documentsPath, undefined, admin)).data.items, [
       { ...invoice, status: 'ready' },
     ]);
@@ -604,11 +613,105 @@ test('renter owns revisions and public browse only shows approved published equi
     assert.equal(adminPdf.status, 200);
     assert.equal(adminPdf.headers.get('Cache-Control'), 'private, no-store');
     assert.deepEqual(Buffer.from(await adminPdf.arrayBuffer()), pdfBytes);
+    const audited = await fetch(base + '/api/v1/' + invoiceAuditPath, {
+      headers: { Authorization: 'Bearer ' + admin.accessToken },
+    });
+    assert.equal(audited.status, 200);
+    assert.equal(audited.headers.get('Cache-Control'), 'private, no-store');
+    const originalAudit = await audited.json();
+    assert.deepEqual(originalAudit, {
+      documentId: invoice.id, bookingId: winner.id, agreementId: agreement.data.id, environment: 'sandbox', passed: true,
+      checks: { acceptedAgreement: true, agreementIntegrity: true, invoiceMatchesAgreement: true, issuerRecorded: true, pdfIntegrity: 'verified' },
+    });
+    assert.doesNotMatch(JSON.stringify(originalAudit), /[a-f0-9]{64}|Registered address|Equipment hire/);
+
+    const savedAgreement = await deps.db.bookingAgreement.findUniqueOrThrow({ where: { id: agreement.data.id } });
+    try {
+      const altered = JSON.stringify({ ...JSON.parse(savedAgreement.artifact), terms: 'Different terms' });
+      await deps.db.bookingAgreement.update({ where: { id: savedAgreement.id }, data: {
+        artifact: altered, digest: createHash('sha256').update(altered).digest('hex'),
+      } });
+      const wrongAgreement = (await call(invoiceAuditPath, undefined, admin)).data;
+      assert.equal(wrongAgreement.checks.acceptedAgreement, true);
+      assert.equal(wrongAgreement.checks.agreementIntegrity, false);
+      assert.equal(wrongAgreement.passed, false);
+    } finally {
+      await deps.db.bookingAgreement.update({ where: { id: savedAgreement.id }, data: {
+        artifact: savedAgreement.artifact, digest: savedAgreement.digest,
+      } });
+    }
+    try {
+      await deps.db.bookingDocument.update({ where: { id: rendered.id }, data: { snapshot: {
+        ...invoice.snapshot, depositMinor: invoice.snapshot.depositMinor + 1,
+      } } });
+      const wrongAmount = (await call(invoiceAuditPath, undefined, admin)).data;
+      assert.equal(wrongAmount.checks.invoiceMatchesAgreement, false);
+      assert.equal(wrongAmount.checks.pdfIntegrity, 'verified');
+      assert.equal(wrongAmount.passed, false);
+      const { issuer: _, ...missingIssuer } = invoice.snapshot;
+      await deps.db.bookingDocument.update({ where: { id: rendered.id }, data: { snapshot: missingIssuer } });
+      const incompleteIssuer = (await call(invoiceAuditPath, undefined, admin)).data;
+      assert.equal(incompleteIssuer.checks.invoiceMatchesAgreement, true);
+      assert.equal(incompleteIssuer.checks.issuerRecorded, false);
+      assert.equal(incompleteIssuer.passed, false);
+      await deps.db.bookingDocument.update({ where: { id: rendered.id }, data: { sourceId: randomUUID() } });
+      const wrongSource = (await call(invoiceAuditPath, undefined, admin)).data;
+      assert.equal(wrongSource.agreementId, null);
+      assert.equal(wrongSource.checks.acceptedAgreement, false);
+      assert.equal(wrongSource.passed, false);
+    } finally {
+      await deps.db.bookingDocument.update({ where: { id: rendered.id }, data: {
+        snapshot: invoice.snapshot, sourceId: rendered.sourceId,
+      } });
+    }
+
+    const pdfKey = documentKey(rendered.id, rendered.renderId);
+    const modified = Buffer.from(pdfBytes);
+    modified[modified.length - 1] = modified[modified.length - 1]! ^ 1;
+    try {
+      for (const damaged of [modified, pdfBytes.subarray(0, -1)]) {
+        await store.put(pdfKey, damaged, 'application/pdf');
+        const rejected = await downloadInvoice(winnerCustomer);
+        assert.equal(rejected.status, 503);
+        assert.equal(rejected.headers.get('Cache-Control'), 'private, no-store');
+        assert.equal((await rejected.json()).code, 'DOCUMENT_INTEGRITY_MISMATCH');
+        const damagedAudit = (await call(invoiceAuditPath, undefined, admin)).data;
+        assert.equal(damagedAudit.passed, false);
+        assert.equal(damagedAudit.checks.pdfIntegrity, 'mismatch');
+      }
+      assert.equal((await downloadInvoice(unrelatedCustomer)).status, 404);
+      await store.remove(pdfKey);
+      const missing = await downloadInvoice(winnerCustomer);
+      assert.equal(missing.status, 503);
+      assert.equal((await missing.json()).code, 'DOCUMENT_STORAGE_UNAVAILABLE');
+      assert.equal((await call(invoiceAuditPath, undefined, admin)).data.checks.pdfIntegrity, 'unavailable');
+    } finally {
+      await store.put(pdfKey, pdfBytes, 'application/pdf');
+    }
+    const restored = await downloadInvoice(winnerCustomer);
+    assert.equal(restored.status, 200);
+    assert.deepEqual(Buffer.from(await restored.arrayBuffer()), pdfBytes);
+
+    await deps.db.bookingDocument.update({
+      where: { id: rendered.id }, data: { pdfSha256: null, pdfByteLength: null },
+    });
+    try {
+      const legacy = await downloadInvoice(winnerCustomer);
+      assert.equal(legacy.status, 200);
+      assert.deepEqual(Buffer.from(await legacy.arrayBuffer()), pdfBytes);
+      const legacyAudit = (await call(invoiceAuditPath, undefined, admin)).data;
+      assert.equal(legacyAudit.passed, false);
+      assert.equal(legacyAudit.checks.pdfIntegrity, 'legacy_unverified');
+    } finally {
+      await deps.db.bookingDocument.update({
+        where: { id: rendered.id }, data: { pdfSha256: rendered.pdfSha256, pdfByteLength: rendered.pdfByteLength },
+      });
+    }
 
     const adminUser = await deps.db.authUser.findUniqueOrThrow({ where: { id: admin.user.id } });
     await deps.db.authUser.update({ where: { id: admin.user.id }, data: { emailVerifiedAt: null } });
     try {
-      for (const endpoint of [documentsPath, documentPath]) {
+      for (const endpoint of [documentsPath, documentPath, invoiceAuditPath]) {
         const result = await call(endpoint, undefined, admin);
         assert.equal(result.status, 403);
         assert.equal(result.data.code, 'EMAIL_VERIFICATION_REQUIRED');

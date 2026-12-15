@@ -2997,6 +2997,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/documents/{id}/invoice-audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["DocumentsController_auditInvoice"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{id}/render-retry": {
         parameters: {
             query?: never;
@@ -3493,6 +3509,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/payment-orders/{id}/capture-receipt-audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PaymentReconciliationController_auditReceipt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/payment-orders/{id}/reconciliation/recover": {
         parameters: {
             query?: never;
@@ -3503,6 +3535,38 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["PaymentReconciliationController_recover"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/payment-orders/{id}/reconciliation/stripe-review-refund": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PaymentReconciliationController_reviewedCaptureRefund"];
+        put?: never;
+        post: operations["PaymentReconciliationController_reconcileReviewedCaptureRefund"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/payment-orders/{id}/reconciliation/stripe-review-refund/receipt-audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PaymentReconciliationController_auditReviewedRefundReceipt"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4079,6 +4143,22 @@ export interface paths {
         get: operations["StripePayoutTransfersController_bankSettlements"];
         put?: never;
         post: operations["StripePayoutTransfersController_settleBankPayout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/payouts/{id}/stripe-transfer/bank-settlements/{settlementId}/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["StripePayoutTransfersController_bankSettlementAudit"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -19097,7 +19177,7 @@ export interface operations {
                                 /** Format: uuid */
                                 journalId: string;
                                 /** @enum {string} */
-                                refundContext: "cancellation" | "deposit_claim" | "arbitration";
+                                refundContext: "cancellation" | "deposit_claim" | "arbitration" | "capture_review";
                                 /** @enum {string} */
                                 refundMethod?: "manual_bank";
                                 issuer?: {
@@ -19300,7 +19380,7 @@ export interface operations {
                             /** Format: uuid */
                             journalId: string;
                             /** @enum {string} */
-                            refundContext: "cancellation" | "deposit_claim" | "arbitration";
+                            refundContext: "cancellation" | "deposit_claim" | "arbitration" | "capture_review";
                             /** @enum {string} */
                             refundMethod?: "manual_bank";
                             issuer?: {
@@ -19393,6 +19473,45 @@ export interface operations {
                                 originalJournalId: string;
                             };
                         });
+                    };
+                };
+            };
+        };
+    };
+    DocumentsController_auditInvoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        documentId: string;
+                        /** Format: uuid */
+                        bookingId: string;
+                        /** Format: uuid */
+                        agreementId: string | null;
+                        /** @enum {string} */
+                        environment: "sandbox";
+                        passed: boolean;
+                        checks: {
+                            acceptedAgreement: boolean;
+                            agreementIntegrity: boolean;
+                            invoiceMatchesAgreement: boolean;
+                            issuerRecorded: boolean;
+                            /** @enum {string} */
+                            pdfIntegrity: "verified" | "not_ready" | "unavailable" | "legacy_unverified" | "mismatch";
+                        };
                     };
                 };
             };
@@ -19500,7 +19619,7 @@ export interface operations {
                             /** Format: uuid */
                             journalId: string;
                             /** @enum {string} */
-                            refundContext: "cancellation" | "deposit_claim" | "arbitration";
+                            refundContext: "cancellation" | "deposit_claim" | "arbitration" | "capture_review";
                             /** @enum {string} */
                             refundMethod?: "manual_bank";
                             issuer?: {
@@ -21441,6 +21560,11 @@ export interface operations {
                         assessment: "consistent" | "needs_review" | "inconclusive";
                         /** Format: date-time */
                         checkedAt: string;
+                        reviewRefund?: {
+                            /** Format: uuid */
+                            id: string;
+                            settlementVerified: boolean;
+                        };
                     };
                 };
             };
@@ -21484,6 +21608,46 @@ export interface operations {
                             /** Format: date-time */
                             createdAt: string;
                         }[];
+                    };
+                };
+            };
+        };
+    };
+    PaymentReconciliationController_auditReceipt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        orderId: string;
+                        /** Format: uuid */
+                        receiptId: string | null;
+                        /** @enum {string|null} */
+                        gateway: "stripe" | "payhere" | null;
+                        /** @enum {string} */
+                        environment: "sandbox";
+                        /** @enum {string|null} */
+                        captureEvidence: "signed_callback" | "audited_recovery" | "unverified" | null;
+                        passed: boolean;
+                        checks: {
+                            captureVerified: boolean;
+                            receiptMatchesCapture: boolean;
+                            issuerRecorded: boolean;
+                            /** @enum {string} */
+                            pdfIntegrity: "verified" | "not_ready" | "unavailable" | "legacy_unverified" | "mismatch";
+                        };
                     };
                 };
             };
@@ -21535,6 +21699,135 @@ export interface operations {
                         observedAt: string;
                         /** Format: date-time */
                         createdAt: string;
+                    };
+                };
+            };
+        };
+    };
+    PaymentReconciliationController_reviewedCaptureRefund: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        refund: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            orderId: string;
+                            /** Format: uuid */
+                            actorId: string;
+                            /** Format: uuid */
+                            journalId: string;
+                            /** Format: uuid */
+                            captureId: string;
+                            amountMinor: number;
+                            /** @enum {string} */
+                            currency: "LKR";
+                            chargeCurrency: string;
+                            chargeAmountMinor: number;
+                            reason: string;
+                            /** Format: date-time */
+                            observedAt: string;
+                        } | null;
+                    };
+                };
+            };
+        };
+    };
+    PaymentReconciliationController_reconcileReviewedCaptureRefund: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    refundId: string;
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        orderId: string;
+                        /** Format: uuid */
+                        actorId: string;
+                        /** Format: uuid */
+                        journalId: string;
+                        /** Format: uuid */
+                        captureId: string;
+                        amountMinor: number;
+                        /** @enum {string} */
+                        currency: "LKR";
+                        chargeCurrency: string;
+                        chargeAmountMinor: number;
+                        reason: string;
+                        /** Format: date-time */
+                        observedAt: string;
+                    };
+                };
+            };
+        };
+    };
+    PaymentReconciliationController_auditReviewedRefundReceipt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        orderId: string;
+                        /** @enum {string} */
+                        environment: "sandbox";
+                        refund: {
+                            /** Format: uuid */
+                            id: string;
+                            amountMinor: number;
+                            /** @enum {string} */
+                            currency: "LKR";
+                            chargeCurrency: string;
+                            chargeAmountMinor: number;
+                            /** Format: uuid */
+                            receiptId: string | null;
+                            receiptLinked: boolean;
+                            /** @enum {string} */
+                            pdfIntegrity: "verified" | "not_ready" | "unavailable" | "legacy_unverified" | "mismatch";
+                        } | null;
                     };
                 };
             };
@@ -23245,6 +23538,8 @@ export interface operations {
                         /** @enum {string} */
                         mode: "sandbox";
                         passed: boolean;
+                        /** @enum {string} */
+                        receiptPdfIntegrity: "verified" | "not_ready" | "unavailable" | "legacy_unverified" | "mismatch";
                         checks: {
                             approvedAllocation: boolean;
                             independentReview: boolean;
@@ -23436,6 +23731,7 @@ export interface operations {
                             payoutsEnabled: boolean;
                             lkrBankCurrencyListed: boolean | null;
                             destinationCountryListed: boolean | null;
+                            automaticLkrBankPayoutReady?: boolean | null;
                         } | null;
                         /** Format: date-time */
                         checkedAt: string;
@@ -23772,6 +24068,7 @@ export interface operations {
                         /** Format: uuid */
                         transferId: string;
                         bankPayoutId: string;
+                        stripeAccountId?: string;
                     };
                 };
             };
@@ -23877,6 +24174,59 @@ export interface operations {
                             /** Format: date-time */
                             updatedAt: string;
                         } | null;
+                    };
+                };
+            };
+        };
+    };
+    StripePayoutTransfersController_bankSettlementAudit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                settlementId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        settlementId: string;
+                        /** Format: uuid */
+                        payoutId: string;
+                        /** Format: uuid */
+                        transferId: string;
+                        stripeAccountId: string;
+                        bankPayoutId: string;
+                        balanceTransactionId: string | null;
+                        /** Format: uuid */
+                        journalId: string | null;
+                        /** Format: uuid */
+                        settlementDocumentId: string | null;
+                        /** Format: uuid */
+                        reversalDocumentId: string | null;
+                        /** @enum {string} */
+                        environment: "sandbox";
+                        /** @enum {string} */
+                        currency: "LKR";
+                        /** @enum {string} */
+                        state: "settled" | "review_required";
+                        passed: boolean;
+                        checks: {
+                            originalReservation: boolean;
+                            transferPosted: boolean;
+                            settlementPosted: boolean;
+                            settlementStatement: boolean;
+                            reversalPosted: boolean | null;
+                            reversalStatement: boolean | null;
+                        };
                     };
                 };
             };
@@ -24323,6 +24673,8 @@ export interface operations {
                         /** @enum {string} */
                         providerStatus: "confirmed" | "unconfirmed" | "unavailable" | "not_checked" | "changed";
                         passed: boolean;
+                        /** @enum {string} */
+                        receiptPdfIntegrity: "verified" | "not_ready" | "unavailable" | "legacy_unverified" | "mismatch";
                         checks: {
                             approvedRefund: boolean;
                             originalReservation: boolean;

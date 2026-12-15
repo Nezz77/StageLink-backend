@@ -1,3 +1,4 @@
+import { createPrivateKey } from 'node:crypto';
 import { z } from 'zod';
 import { bookingDocumentIssuer } from './booking-document-issuer.js';
 
@@ -8,6 +9,16 @@ export const embeddingProvider = (model: typeof embeddingModels[number]) => mode
 const networkUrl = (protocols: string[]) => z.string().url().refine(value =>
   { try { return protocols.includes(new URL(value).protocol); } catch { return false; } }, 'Unsupported protocol');
 const optionalSetting = <T extends z.ZodType>(type: T) => z.preprocess(value => value === '' ? undefined : value, type.optional());
+const dkimSelector = z.string().max(253).refine(value => value.split('.').every(label =>
+  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label)));
+const dkimPrivateKey = z.base64().max(8192).refine(value => {
+  try {
+    const key = createPrivateKey({ key: Buffer.from(value, 'base64'), format: 'pem', passphrase: '' });
+    return key.asymmetricKeyType === 'rsa' && (key.asymmetricKeyDetails?.modulusLength ?? 0) >= 1024;
+  } catch {
+    return false;
+  }
+});
 const smsDeliveryFlags = ['SMS_VERIFICATION_ENABLED', 'BOOKING_SMS_REMINDERS', 'PROMOTIONAL_SMS_DELIVERY'] as const;
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -33,6 +44,8 @@ const schema = z.object({
   SMTP_REQUIRE_TLS: z.enum(['true','false']).default('false'),
   SMTP_FROM: z.string().email().default('noreply@stagelink.local'),
   SMTP_USER: z.string().optional(), SMTP_PASSWORD: z.string().optional(),
+  SMTP_DKIM_SELECTOR: optionalSetting(dkimSelector),
+  SMTP_DKIM_PRIVATE_KEY_BASE64: optionalSetting(dkimPrivateKey),
 
   MEDIA_DRIVER: z.enum(['local-s3','aws','r2']).default('local-s3'),
   S3_REGION: z.string().regex(/^[a-z0-9-]{3,40}$/).default('us-east-1'),
@@ -126,6 +139,9 @@ const schema = z.object({
   }
   if (new Set([config.AUTH_JWT_SECRET, config.AUTH_MAIL_KEY, config.PAYOUT_DATA_KEY]).size !== 3) ctx.addIssue({ code: 'custom', path: ['AUTH_MAIL_KEY'], message: 'Keys must differ' });
   if (Boolean(config.SMTP_USER) !== Boolean(config.SMTP_PASSWORD)) ctx.addIssue({ code: 'custom', path: ['SMTP_USER'], message: 'SMTP credentials must be paired' });
+  if (Boolean(config.SMTP_DKIM_SELECTOR) !== Boolean(config.SMTP_DKIM_PRIVATE_KEY_BASE64)) {
+    ctx.addIssue({ code: 'custom', path: ['SMTP_DKIM_SELECTOR'], message: 'Configure both DKIM settings together.' });
+  }
   if (config.NODE_ENV === 'production' && config.MEDIA_DRIVER === 'local-s3') {
     ctx.addIssue({ code: 'custom', path: ['MEDIA_DRIVER'], message: 'Use a production object store' });
   }

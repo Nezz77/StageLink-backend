@@ -4,7 +4,10 @@ import { test, type TestContext } from 'node:test';
 import { SignJWT } from 'jose';
 import { createApp } from '../api/src/app.js';
 import { csrfFor } from '../api/src/auth/security.js';
+import { analyticsPeriod, readAnalytics } from '../api/src/operations/analytics.js';
 import { recordCapture } from '../api/src/payments/capture.js';
+import { payoutReservationAccount } from '../api/src/payments/payout-eligibility.js';
+import { auditStripeBankSettlement } from '../api/src/payments/stripe-bank-payout-audit.js';
 import { payoutStatementSmokeConfig, runPayoutStatementSmoke } from '../scripts/payout-statement-smoke.js';
 import { documentKey, issueDocument, processBookingDocuments } from '../shared/booking-documents.js';
 import { readConfig } from '../shared/config.js';
@@ -41,6 +44,8 @@ test('a provider-only arbitration payout settles without a customer refund execu
   checkPayoutReconciliation(t, { arbitrationAward: true, awardRefundMinor: 0 }));
 test('payout preparation uses the current hold, approved destination, and reviewed amounts', t =>
   checkPayoutReconciliation(t, { prepareOnly: true }));
+test('an exact payout credit from another booking cannot authorize a transfer', t =>
+  checkPayoutReconciliation(t, { wrongFunding: true }));
 test('independent manual sandbox confirmation settles the original reserve once', t =>
   checkPayoutReconciliation(t, { manualDecision: 'confirm' }));
 test('a corrected sandbox payout preserves the audit and reverses its settlement exactly once', t =>
@@ -49,9 +54,10 @@ test('a corrected sandbox payout preserves the audit and reverses its settlement
 async function checkPayoutReconciliation(
   t: TestContext,
   { initialReversedMinor = 0, rejectFirst = false, useWebhooks = false, damageDeduction = false, arbitrationAward = false,
-    awardRefundMinor = 50000, manualDecision, expireReplay = false, prepareOnly = false }:
+    awardRefundMinor = 50000, manualDecision, expireReplay = false, prepareOnly = false, wrongFunding = false }:
     { initialReversedMinor?: number; rejectFirst?: boolean; useWebhooks?: boolean; damageDeduction?: boolean; arbitrationAward?: boolean;
-      awardRefundMinor?: number; manualDecision?: 'confirm' | 'flag'; expireReplay?: boolean; prepareOnly?: boolean } = {},
+      awardRefundMinor?: number; manualDecision?: 'confirm' | 'flag'; expireReplay?: boolean; prepareOnly?: boolean;
+      wrongFunding?: boolean } = {},
 ) {
   const config = {
     ...testConfig, AUTH_RATE_PREFIX: 'stripe-transfer-test-' + randomUUID(),
@@ -66,6 +72,7 @@ async function checkPayoutReconciliation(
   let depositRefundedMinor = 0;
   let serviceRefundedMinor = 0;
   let reversedMinor = 0;
+  let providerRefund: ({ id: string } & Record<string, unknown>) | undefined;
   let bankPayoutStatus = 'paid';
   let bankAccountStatus = 'new';
   let transfer: Record<string, unknown> | null = null;
@@ -157,10 +164,15 @@ async function checkPayoutReconciliation(
       assert.equal(body.get('amount'), String(amount));
       if (arbitrationAward) serviceRefundedMinor = amount;
       else depositRefundedMinor = amount;
-      return Response.json({
+      providerRefund = {
         id: 're_' + stripeId.slice(5), object: 'refund', amount, currency: 'lkr',
         payment_intent: intent, status: 'succeeded', metadata: { stagelink_refund_execution: body.get('metadata[stagelink_refund_execution]') },
-      });
+      };
+      return Response.json(providerRefund);
+    }
+    if (providerRefund && url.pathname === '/v1/refunds/' + providerRefund.id) {
+      assert.equal(init?.method, 'GET');
+      return Response.json(providerRefund);
     }
     if (url.pathname === '/v1/transfers' && init?.method === 'POST') {
       const body = init.body as URLSearchParams;
@@ -183,7 +195,7 @@ async function checkPayoutReconciliation(
         destination: stripeId, destination_payment: 'py_fixture', transfer_group: body.get('transfer_group'), livemode: false,
         metadata: { stagelink_payout_transfer: executionId }, reversed: false, amount_reversed: 0,
       };
-      if (damageDeduction || arbitrationAward || submissions > 1) return Response.json(transfer);
+      if (damageDeduction || arbitrationAward || wrongFunding || submissions > 1) return Response.json(transfer);
       sent();
       await waitForResponse;
       return new Response(null, { status: 500 });
@@ -228,6 +240,37 @@ async function checkPayoutReconciliation(
     const customer = await fixture('customer');
     const providerRole = damageDeduction ? 'renter' : 'artist';
     const provider = await fixture(providerRole);
+    async function verifyAllocationStatement(
+      orderId: string,
+      settlement: { journalId: string; reversalJournalId?: string | null },
+      allocation: { claimId: string } | { arbitrationId: string },
+    ) {
+      for (const _ of [0, 1, 2]) await processBookingDocuments(deps.db, store);
+      const pdfs = await deps.db.bookingDocument.findMany({
+        where: { bookingId, kind: 'settlement', sourceId: { in: [settlement.journalId, ...(settlement.reversalJournalId ? [settlement.reversalJournalId] : [])] } },
+      });
+      const original = pdfs.find(row => row.sourceId === settlement.journalId);
+      const reversal = pdfs.find(row => row.sourceId === settlement.reversalJournalId);
+      assert.ok(original);
+      assert.equal(Boolean(reversal), Boolean(settlement.reversalJournalId));
+      const config = payoutStatementSmokeConfig({
+        STAGELINK_SMOKE_ORIGIN: 'https://staging.example.test', STAGELINK_SMOKE_BOOKING_ID: bookingId,
+        STAGELINK_SMOKE_PAYOUT_ORDER_ID: orderId, STAGELINK_SMOKE_PAYOUT_SETTLEMENT_DOCUMENT_ID: original.id,
+        STAGELINK_SMOKE_PAYOUT_REVERSAL_DOCUMENT_ID: reversal?.id,
+        STAGELINK_SMOKE_DAMAGE_CLAIM_ID: 'claimId' in allocation ? allocation.claimId : undefined,
+        STAGELINK_SMOKE_ARBITRATION_ID: 'arbitrationId' in allocation ? allocation.arbitrationId : undefined,
+      }, {
+        admin: admin.headers.Authorization.slice('Bearer '.length),
+        provider: provider.headers.Authorization.slice('Bearer '.length),
+        customer: customer.headers.Authorization.slice('Bearer '.length),
+      });
+      const report = await runPayoutStatementSmoke(config, (input, init) => {
+        const path = new URL(String(input));
+        return fetch(new URL(path.pathname + path.search, base), init);
+      });
+      assert.equal(report.passed, true, JSON.stringify(report));
+      assert.equal(report.checks.some(row => row.check === 'stripe_provider_matches_bank_settlement'), !reversal);
+    }
     const now = new Date();
     const startsAt = new Date(now.getTime() - 7200_000);
     const booking = await deps.db.booking.create({ data: {
@@ -362,6 +405,11 @@ async function checkPayoutReconciliation(
       assert.equal(award.grossMinor, 100000);
       const account = await deps.db.financialAccount.findFirstOrThrow({ where: { scope: 'sandbox:payout:' + award.id, kind: 'reserved' } });
       assert.equal(await postedBalance(deps.db, account.id), 100000n);
+      const awardOrder = await deps.db.payoutOrder.findUniqueOrThrow({ where: { id: award.id } });
+      assert.equal(await payoutReservationAccount(deps.db, awardOrder), account.id);
+      assert.equal(await payoutReservationAccount(deps.db, {
+        ...awardOrder, netMinor: awardOrder.netMinor - 1, platformFeeMinor: awardOrder.platformFeeMinor + 1,
+      }), null, 'the same gross amount does not prove the expected arbitration split');
       const original = await deps.db.financialAccount.findMany({
         where: { scope: { startsWith: 'sandbox:arbitration:' + decision.id + ':' }, kind: 'reserved' },
       });
@@ -410,12 +458,16 @@ async function checkPayoutReconciliation(
       assert.equal(allocationView.payoutId, award.id);
       assert.equal(allocationView.execution, 'settled');
       const bankRecord = await deps.db.stripeBankPayoutSettlement.findUniqueOrThrow({ where: { id: settlement.settlement.id } });
+      const awardAuditPath = bankPath + '/' + bankRecord.id + '/audit';
+      assert.equal((await (await fetch(awardAuditPath, admin)).json()).passed, true);
+      await verifyAllocationStatement(award.id, settlement.settlement, { arbitrationId: decision.id });
       const savedPayout = await deps.db.payoutOrder.findUniqueOrThrow({ where: { id: award.id } });
       try {
         await deps.db.stripeBankPayoutSettlement.update({
           where: { id: bankRecord.id }, data: { journalId: savedPayout.reservationId },
         });
         assert.equal((await (await fetch(base + 'arbitrations/' + decision.id, customer)).json()).execution, 'review_required');
+        assert.equal((await (await fetch(awardAuditPath, admin)).json()).checks.settlementPosted, false);
       } finally {
         await deps.db.stripeBankPayoutSettlement.update({
           where: { id: bankRecord.id }, data: { journalId: bankRecord.journalId },
@@ -428,6 +480,8 @@ async function checkPayoutReconciliation(
       assert.equal(reversedReport.settled.paidOutMinor, '0');
       assert.equal(reversedReport.settled.feeRevenueMinor, '0');
       assert.equal((await (await fetch(base + 'arbitrations/' + decision.id, customer)).json()).execution, 'review_required');
+      const reversedBank = await (await fetch(bankPath, admin)).json();
+      await verifyAllocationStatement(award.id, reversedBank.settlements[0], { arbitrationId: decision.id });
       assert.equal(await deps.db.payoutOrder.count({ where: { bookingId } }), 1);
       assert.equal(submissions, 1);
       return;
@@ -491,7 +545,14 @@ async function checkPayoutReconciliation(
     const reserved = await deps.db.$transaction(async tx => {
       const id = randomUUID();
       const fund = { currency: 'LKR', purpose: 'service' } as const;
-      const available = await openAccount(tx, { ...fund, scope: 'sandbox:booking:' + booking.id, kind: 'available' });
+      const fundingScope = 'sandbox:booking:' + (wrongFunding ? randomUUID() : booking.id);
+      const available = await openAccount(tx, { ...fund, scope: fundingScope, kind: 'available' });
+      if (wrongFunding) {
+        const clearing = await openAccount(tx, { ...fund, scope: 'sandbox:fixture:' + id, kind: 'clearing' });
+        await postJournal(tx, { ...fund, source: 'fixture.other.booking.capture', reference: id }, [
+          { accountId: clearing.id, amountMinor: -100000n }, { accountId: available.id, amountMinor: 100000n },
+        ]);
+      }
       const account = await openAccount(tx, { ...fund, scope: 'sandbox:payout:' + id, kind: 'reserved' });
       const reservationId = await postJournal(tx, { ...fund, source: 'payout.sandbox.reserve', reference: booking.id }, [
         { accountId: available.id, amountMinor: -100000n }, { accountId: account.id, amountMinor: 100000n },
@@ -592,6 +653,9 @@ async function checkPayoutReconciliation(
       const journal = await deps.db.journalTransaction.findUniqueOrThrow({ where: { id: settled.settlement.journalId }, include: { entries: true } });
       assert.equal(journal.purpose, 'deposit');
       assert.equal(journal.entries.length, 2);
+      const deductionAuditPath = settlementPath + '/' + settled.settlement.id + '/audit';
+      assert.equal((await (await fetch(deductionAuditPath, admin)).json()).passed, true);
+      await verifyAllocationStatement(deduction.id, settled.settlement, { claimId: claim.id });
       const from = new Date(now.getTime() - 86_400_000).toISOString().slice(0, 10);
       const to = new Date(now.getTime() + 86_400_000).toISOString().slice(0, 10);
       const report = () => fetch(base + `me/analytics?from=${from}&to=${to}&environment=sandbox`, provider).then(result => result.json());
@@ -603,6 +667,12 @@ async function checkPayoutReconciliation(
       const reversed = await (await post(transferPath, { reconcileOnly: true })).json();
       assert.equal(reversed.state, 'review_required');
       assert.equal(await postedBalance(deps.db, deductionAccount.id), 95000n);
+      const audit = await (await fetch(deductionAuditPath, admin)).json();
+      assert.equal(audit.state, 'review_required');
+      assert.equal(audit.passed, true);
+      assert.equal(audit.checks.reversalPosted, true);
+      const reversedBank = await (await fetch(settlementPath, admin)).json();
+      await verifyAllocationStatement(deduction.id, reversedBank.settlements[0], { claimId: claim.id });
       assert.equal((await report()).settled.paidOutMinor, '0');
       assert.equal(await postedBalance(deps.db, reserved.account.id), 100000n);
       assert.equal(submissions, 1);
@@ -883,6 +953,33 @@ async function checkPayoutReconciliation(
       const reversedAnalytics = await payoutAnalytics();
       assert.equal(reversedAnalytics.settled.paidOutMinor, '0');
       assert.equal(reversedAnalytics.settled.feeRevenueMinor, '0');
+      const discardWrongDebit = new Error('Discard the synthetic payout settlement');
+      await assert.rejects(deps.db.$transaction(async tx => {
+        const period = analyticsPeriod({ from, to });
+        const adminBaseline = (await readAnalytics(tx, period)).settled;
+        const fund = { currency: 'LKR', purpose: 'service' as const };
+        const wrongDebit = await openAccount(tx, { ...fund, scope: 'sandbox:fixture:' + randomUUID(), kind: 'clearing' });
+        const payee = await openAccount(tx, { ...fund, scope: 'sandbox:manual-payouts', kind: 'clearing' });
+        const fees = await openAccount(tx, { ...fund, scope: 'platform:sandbox:manual:fees', kind: 'available' });
+        const id = randomUUID();
+        const journalId = await postJournal(tx, { ...fund, source: 'payout.sandbox.manual.settle', reference: id }, [
+          { accountId: wrongDebit.id, amountMinor: -100000n },
+          { accountId: payee.id, amountMinor: 95000n },
+          { accountId: fees.id, amountMinor: 5000n },
+        ]);
+        await tx.manualSandboxPayout.update({
+          where: { id: confirmed.id }, data: { supersededReversalId: reversed.reversal.id },
+        });
+        await tx.manualSandboxPayout.create({ data: {
+          id, payoutId: reserved.payout.id, revision: 3, testReference: 'SBX-' + randomUUID().toUpperCase(),
+          amountMinor: 95000, destinationRevision: reserved.payout.destinationRevision, recordedBy: admin.id,
+          recordReason: 'Synthetic settlement with the wrong account debit.', reviewedBy: reviewer.id,
+          reviewReason: 'Synthetic independent review.', reviewedAt: new Date(), journalId,
+        } });
+        assert.deepEqual((await readAnalytics(tx, period, provider.id)).settled, reversedAnalytics.settled);
+        assert.deepEqual((await readAnalytics(tx, period)).settled, adminBaseline);
+        throw discardWrongDebit;
+      }), error => error === discardWrongDebit);
       assert.deepEqual(await (await review(reviewer, confirmation)).json(), reversed);
       assert.deepEqual(await (await fetch(historyPath, admin)).json(), { items: [reversed, decision], nextBeforeRevision: null });
       assert.equal((await (await fetch(base + 'payouts/' + payoutId, provider)).json()).manualSandboxPayoutStatus, 'reversed');
@@ -983,6 +1080,16 @@ async function checkPayoutReconciliation(
       method: 'POST', headers: actor.headers, body: JSON.stringify({ bankPayoutId }),
     });
     const submit = (actor = admin, body: object = {}) => fetch(path, { method: 'POST', headers: actor.headers, body: JSON.stringify(body) });
+    if (wrongFunding) {
+      assert.equal(await postedBalance(deps.db, reserved.account.id), 100000n);
+      const rejected = await submit();
+      assert.equal(rejected.status, 409);
+      assert.equal((await rejected.json()).code, 'STRIPE_TRANSFER_NOT_ELIGIBLE');
+      assert.equal(submissions, 0);
+      assert.equal(await deps.db.stripePayoutTransfer.count({ where: { payoutId } }), 0);
+      assert.equal(await postedBalance(deps.db, reserved.account.id), 100000n);
+      return;
+    }
     const webhookEvent = (type: string, reversal: number, details: object = {}) => ({
       id: 'evt_' + randomUUID().replaceAll('-', ''), object: 'event', type, livemode: false, created: Math.floor(Date.now() / 1000),
       data: { object: { ...(transfer ?? {}), amount_reversed: reversal, reversed: reversal === 95000 } }, ...details,
@@ -1289,7 +1396,7 @@ async function checkPayoutReconciliation(
       const included = await fetch(bankPath, admin);
       assert.equal(included.status, 200);
       assert.equal(included.headers.get('cache-control'), 'no-store');
-      const reference = { transferId: saved.id, bankPayoutId: 'po_fixture' };
+      const reference = { transferId: saved.id, bankPayoutId: 'po_fixture', stripeAccountId: stripeId };
       assert.deepEqual(await included.json(), {
         ...reference, status: 'included', balanceTransactionId: 'txn_fixture', stripePayoutStatus: 'paid',
       });
@@ -1323,6 +1430,22 @@ async function checkPayoutReconciliation(
         grossMinor: 100000, platformFeeMinor: 5000, netMinor: 95000, destinationRevision: 2,
         bankSettlement: { state: 'settled', settlementId: settlement.id, journalId: settlement.journalId },
       });
+      const auditPath = settlementPath + '/' + settlement.id + '/audit';
+      const expectedChecks = { originalReservation: true, transferPosted: true, settlementPosted: true, settlementStatement: true,
+        reversalPosted: null, reversalStatement: null };
+      assert.equal((await fetch(auditPath, provider)).status, 403);
+      assert.equal((await fetch(settlementPath + '/' + randomUUID() + '/audit', admin)).status, 404);
+      const beforeAudit = gatewayRequests;
+      const auditResponse = await fetch(auditPath, admin);
+      assert.equal(auditResponse.status, 200);
+      assert.equal(auditResponse.headers.get('cache-control'), 'private, no-store');
+      assert.deepEqual(await auditResponse.json(), {
+        settlementId: settlement.id, payoutId, transferId: saved.id, stripeAccountId: stripeId,
+        bankPayoutId: 'po_fixture', balanceTransactionId: 'txn_fixture', journalId: settlement.journalId,
+        settlementDocumentId: statement.id, reversalDocumentId: null,
+        environment: 'sandbox', currency: 'LKR', state: 'settled', passed: true, checks: expectedChecks,
+      });
+      assert.equal(gatewayRequests, beforeAudit, 'the journal audit does not call the provider');
       const ledger = await deps.db.journalEntry.findMany({
         where: { transactionId: firstSettlement.settlement.journalId }, include: { account: true, transaction: true },
       });
@@ -1370,6 +1493,37 @@ async function checkPayoutReconciliation(
         },
       });
       assert.deepEqual(await deps.db.bookingDocument.findUnique({ where: { id: statement.id } }), statement);
+      const reversedAudit = await (await fetch(auditPath, admin)).json();
+      assert.equal(reversedAudit.state, 'review_required');
+      assert.equal(reversedAudit.passed, true);
+      assert.equal(reversedAudit.settlementDocumentId, statement.id);
+      assert.equal(reversedAudit.reversalDocumentId, reversal.id);
+      assert.deepEqual(reversedAudit.checks, { ...expectedChecks, reversalPosted: true, reversalStatement: true });
+
+      const rollbackFixture = new Error('Discard the synthetic incorrect journal');
+      await assert.rejects(deps.db.$transaction(async tx => {
+        const period = analyticsPeriod({ from, to });
+        const adminBaseline = (await readAnalytics(tx, period)).settled;
+        const providerBaseline = (await readAnalytics(tx, period, provider.id)).settled;
+        const fund = { currency: 'LKR', purpose: 'service' as const };
+        const clearing = await openAccount(tx, { ...fund, scope: 'gateway:stripe:test', kind: 'clearing' });
+        const bank = await openAccount(tx, { ...fund, scope: 'gateway:stripe:test:bank', kind: 'clearing' });
+        const id = randomUUID();
+        const journalId = await postJournal(tx, { ...fund, source: 'stripe.test.bank_payout.settled', reference: id }, [
+          { accountId: clearing.id, amountMinor: -95000n }, { accountId: bank.id, amountMinor: 95000n },
+        ]);
+        await tx.stripeBankPayoutSettlement.create({
+          data: { id, transferId: saved.id, bankPayoutId: 'po_missingFee', balanceTransactionId: 'txn_missingFee', journalId, actorId: admin.id },
+        });
+        const payout = await tx.payoutOrder.findUniqueOrThrow({ where: { id: payoutId } });
+        const invalid = await auditStripeBankSettlement(tx, payout, id);
+        assert.equal(invalid.passed, false);
+        assert.equal(invalid.checks.settlementStatement, true);
+        assert.equal(invalid.checks.settlementPosted, false);
+        assert.deepEqual((await readAnalytics(tx, period, provider.id)).settled, providerBaseline);
+        assert.deepEqual((await readAnalytics(tx, period)).settled, adminBaseline);
+        throw rollbackFixture;
+      }), error => error === rollbackFixture);
 
       // Replace synthetic statements with the migration backfill to verify its historical output and replay.
       const historical = await deps.db.$transaction(async tx => {

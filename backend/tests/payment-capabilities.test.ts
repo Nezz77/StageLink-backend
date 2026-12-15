@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readConfig} from '../shared/config.js';
 import {paymentCapabilities} from '../shared/payments/capabilities.js';
+import { paymentPreflight } from '../scripts/payment-preflight.js';
 const base={AUTH_JWT_SECRET:'01'.repeat(32),AUTH_MAIL_KEY:'02'.repeat(32),PAYOUT_DATA_KEY:'03'.repeat(32),DATABASE_URL:'postgresql://unused:unused@localhost/test',REDIS_URL:'redis://localhost:6379'};
 const admin={customerMembership:true,emailVerified:true,adminViewer:true};
 test('payment capabilities default to disabled sandbox routes without promoting unsupported live or bank features',()=>{
@@ -29,4 +30,30 @@ test('manual PayHere refund reconciliation requires sandbox retrieval and keeps 
  assert.equal(adminExecution?.payhereManualSandboxRefundReconciliationEnabled, true);
  assert.equal(adminExecution?.payherePartialSandboxRefundsEnabled, false);
  assert.equal(liveMoneyMovementEnabled, false);
+});
+
+test('payment preflight stops a receipt rehearsal with no issuer before checking any order', () => {
+  const stripe = { STRIPE_TEST_SECRET_KEY: 'sk_test_fixture', STRIPE_TEST_WEBHOOK_SECRET: 'whsec_fixture' };
+  const report = paymentPreflight(readConfig({ ...base, ...stripe }), 'stripe', false);
+  assert.equal(report.passed, false);
+  assert.deepEqual(report.checks, [
+    { check: 'receipt_issuer_configured', passed: false },
+    { check: 'stripe_checkout_and_callback_configured', passed: true },
+  ]);
+});
+
+test('payment preflight reports PayHere retrieval and optional refund settings without exposing configuration values', () => {
+  const checkout = {
+    ...base, BOOKING_DOCUMENT_ISSUER: '{"legalName":"Private Fixture","registeredAddress":"Example Road"}',
+    PAYHERE_SANDBOX_MERCHANT_ID: '1210000', PAYHERE_SANDBOX_MERCHANT_SECRET: 'fixture-merchant-secret',
+    PAYHERE_SANDBOX_NOTIFY_URL: 'https://staging.example.test/api/v1/payments/webhooks/payhere',
+  };
+  const noRetrieval = paymentPreflight(readConfig(checkout), 'payhere', false);
+  assert.deepEqual(noRetrieval.checks.filter(check => !check.passed).map(check => check.check), ['payhere_retrieval_configured']);
+  const config = readConfig({ ...checkout, PAYHERE_SANDBOX_RETRIEVAL_APP_ID: 'fixture-app', PAYHERE_SANDBOX_RETRIEVAL_APP_SECRET: 'fixture-secret' });
+  assert.equal(paymentPreflight(config, 'payhere', false).passed, true);
+  assert.equal(paymentPreflight(config, 'both', false).passed, false);
+  const refund = paymentPreflight(config, 'payhere', true);
+  assert.deepEqual(refund.checks.filter(check => !check.passed).map(check => check.check), ['payhere_refund_execution_configured']);
+  assert.doesNotMatch(JSON.stringify(refund), /Private Fixture|fixture-secret|fixture-merchant-secret|staging\.example/);
 });

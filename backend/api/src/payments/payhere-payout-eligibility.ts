@@ -57,7 +57,7 @@ export async function approvedManualPayHereDeduction(tx: Prisma.TransactionClien
     !order || order.purpose !== 'deposit' || order.bookingId !== bookingId) return null;
   const paymentId = payHerePayment(order, claim.depositMinor);
   if (!paymentId || !payHereRefundConfirmed(order, paymentId, claim.refundMinor, claim.reservationId, claim)) return null;
-  return { reservationId: claim.reservationId, amountMinor: claim.deductionMinor };
+  return { reservationId: claim.reservationId, amountMinor: claim.deductionMinor, fundingMinor: claim.depositMinor };
 }
 
 export async function approvedManualPayHereArbitration(tx: Prisma.TransactionClient, arbitrationId: string, bookingId: string) {

@@ -83,6 +83,7 @@ model AuthUser {
   bookingMessageReads BookingMessageRead[]
   availability AvailabilityCalendar?
   authoredQuotations BookingQuotation[] @relation("QuotationAuthor")
+  reviewedStripeCaptureRefunds StripeReviewedCaptureRefund[]
   decidedQuotations BookingQuotation[] @relation("QuotationDecider")
   createdPayouts PayoutOrder[]
   payoutHoldEvents BookingPayoutHold[]
@@ -849,6 +850,8 @@ model JournalTransaction {
   stripeCaptureEvent StripeEvent?
   paymentRecovery PaymentRecoveryAction?
   stripeRefundSettlement StripeRefundExecution?
+  stripeReviewedCapture StripeReviewedCaptureRefund? @relation("StripeReviewedCapture")
+  stripeReviewedCaptureRefund StripeReviewedCaptureRefund? @relation("StripeReviewedCaptureRefund")
   stripePayoutTransfer StripePayoutTransfer?
   stripeBankPayoutSettlement StripeBankPayoutSettlement? @relation("StripeBankSettlementJournal")
   stripeBankPayoutReversal StripeBankPayoutSettlement? @relation("StripeBankSettlementReversal")
@@ -911,12 +914,35 @@ model PaymentOrder {
   payhereAttempt PayHereAttempt?
   stripeAttempt StripeAttempt?
   recoveries PaymentRecoveryAction[]
+  stripeReviewedCaptureRefund StripeReviewedCaptureRefund?
   refundItems RefundItem[]
   arbitrationSource ArbitrationSource?
   damageClaim DamageClaim?
   manualPayHereRefunds ManualPayHereRefundEvidence[]
   @@unique([bookingId, purpose])
   @@map("payment_orders")
+}
+
+model StripeReviewedCaptureRefund {
+  id String @id @default(uuid()) @db.Uuid
+  orderId String @unique @map("order_id") @db.Uuid
+  actorId String @map("actor_id") @db.Uuid
+  captureId String @unique @map("capture_id") @db.Uuid
+  journalId String @unique @map("journal_id") @db.Uuid
+  providerRefundId String @unique @map("provider_refund_id") @db.VarChar(150)
+  providerPaymentIntentId String @map("provider_payment_intent_id") @db.VarChar(150)
+  providerChargeId String @map("provider_charge_id") @db.VarChar(150)
+  amountMinor Int @map("amount_minor")
+  chargeCurrency String @map("charge_currency") @db.VarChar(3)
+  chargeAmountMinor Int @map("charge_amount_minor")
+  reason String @db.VarChar(500)
+  observedAt DateTime @map("observed_at") @db.Timestamptz(3)
+  order PaymentOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  actor AuthUser @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  capture JournalTransaction @relation("StripeReviewedCapture", fields: [captureId], references: [id], onDelete: Restrict)
+  journal JournalTransaction @relation("StripeReviewedCaptureRefund", fields: [journalId], references: [id], onDelete: Restrict)
+
+  @@map("stripe_reviewed_capture_refunds")
 }
 
 model PaymentRecoveryAction {
@@ -1397,6 +1423,8 @@ model BookingDocument {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   status BookingDocumentStatus @default(pending)
   renderId String? @map("render_id") @db.Uuid
+  pdfSha256 String? @map("pdf_sha256") @db.Char(64)
+  pdfByteLength Int? @map("pdf_byte_length")
   leaseId String? @map("lease_id") @db.Uuid
   leaseUntil DateTime? @map("lease_until") @db.Timestamptz(3)
   booking Booking @relation(fields: [bookingId], references: [id], onDelete: Restrict)

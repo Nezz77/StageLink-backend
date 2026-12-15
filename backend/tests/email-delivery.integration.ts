@@ -1,16 +1,17 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { createApp } from '../api/src/app.js';
 import { hashPassword } from '../api/src/auth/security.js';
 import { runCommunicationsSmoke } from '../scripts/communications-smoke.js';
-import { createMailer } from '../shared/auth-mail.js';
+import { createMailer, smtpSecurity } from '../shared/auth-mail.js';
 import { processBookingReminders } from '../shared/booking-reminders.js';
 import { processPromotionalEmail } from '../shared/campaign-delivery.js';
 import { readConfig } from '../shared/config.js';
 import { databaseNow } from '../shared/database-clock.js';
 import { resources } from '../shared/resources.js';
 
+const signingKeys = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const config = readConfig({
   ...process.env,
   AUTH_RATE_PREFIX: 'email-delivery-' + randomUUID(),
@@ -18,6 +19,8 @@ const config = readConfig({
   PROMOTIONAL_EMAIL_DELIVERY: 'true',
   PROMOTIONAL_UNSUBSCRIBE_ORIGIN: 'https://web.stagelink.test',
   WEB_ORIGIN: 'https://web.stagelink.test',
+  SMTP_DKIM_SELECTOR: 'integration',
+  SMTP_DKIM_PRIVATE_KEY_BASE64: Buffer.from(signingKeys.privateKey.export({ type: 'pkcs8', format: 'pem' })).toString('base64'),
 });
 const mailpit = new URL(process.env.MAILPIT_API_URL ?? 'http://invalid.test');
 const testMailHosts = ['127.0.0.1', 'localhost', 'mailpit'];
@@ -174,15 +177,44 @@ test('booking reminders and campaigns reach the local inbox and agree with admin
       assert.equal(url.origin, smoke.origin);
       return fetch(new URL(url.pathname + url.search, base), init);
     };
-    const report = await runCommunicationsSmoke(smoke, transport);
-    assert.equal(report.passed, false, 'Local Mailpit does not prove encrypted SMTP');
-    assert.equal(report.checks.find(check => check.check === 'smtp_transport_security')?.passed, false);
+    const raw = Buffer.from(await (await mailRequest('message/' + message!.ID + '/raw')).arrayBuffer());
+    const rawReminder = Buffer.from(await (await mailRequest('message/' + reminderMessage.ID + '/raw')).arrayBuffer());
+    const identity = {
+      recipient: customer.email, domain: senderDomain!, selector: 'integration',
+      publicKeyPem: signingKeys.publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+    };
+    const releaseEvidence = {
+      ...smoke,
+      requireSignedEmailEvidence: true,
+      reminderSignature: { ...identity, message: rawReminder },
+      campaignSignature: { ...identity, message: raw },
+    };
+    const report = await runCommunicationsSmoke(releaseEvidence, transport);
+    const secureSmtp = smtpSecurity(config) !== 'development';
+    assert.equal(report.passed, secureSmtp);
+    assert.equal(report.checks.find(check => check.check === 'email_reminder_signature_matches_message_id')?.passed, true);
+    assert.equal(report.checks.find(check => check.check === 'email_campaign_signature_matches_message_id')?.passed, true);
+    assert.equal(report.checks.find(check => check.check === 'smtp_transport_security')?.passed, secureSmtp);
     assert.deepEqual(report.checks.slice(-2), [
       { check: 'email_reminder_matches_inbox_message_id', passed: true, status: 200 },
       { check: 'email_campaign_matches_inbox_message_id', passed: true, status: 200 },
     ]);
     for (const value of [reminderMessage.MessageID, message!.MessageID, admin.session.accessToken, customer.id]) {
       assert.ok(!JSON.stringify(report).includes(value));
+    }
+    const noNetwork = async () => assert.fail('Invalid signed delivery evidence must not contact the API');
+    await assert.rejects(runCommunicationsSmoke({ ...releaseEvidence, reminderSignature: undefined }, noNetwork),
+      /requires both original signed messages/);
+    await assert.rejects(runCommunicationsSmoke({
+      ...releaseEvidence, reminderSignature: { ...releaseEvidence.reminderSignature, recipient: artist.email },
+    }, noNetwork), /same sender domain and controlled recipient/);
+    const alteredReminder = rawReminder.toString('latin1').replace('Your StageLink booking', 'Your modified booking');
+    assert.notEqual(alteredReminder, rawReminder.toString('latin1'));
+    for (const wrongMessage of [Buffer.from(alteredReminder, 'latin1'), raw]) {
+      const invalid = await runCommunicationsSmoke({
+        ...releaseEvidence, reminderSignature: { ...identity, message: wrongMessage },
+      }, noNetwork);
+      assert.deepEqual(invalid.checks, [{ check: 'email_reminder_signature_matches_message_id', passed: false }]);
     }
     const wrong = await runCommunicationsSmoke({
       ...smoke, emailReceipts: { ...smoke.emailReceipts, senderDomain: 'other.stagelink.test',
@@ -202,8 +234,7 @@ test('booking reminders and campaigns reach the local inbox and agree with admin
     assert.equal(legacy.checks.find(check => check.check === 'email_reminder_matches_inbox_message_id')?.passed, false);
     const detail = await (await mailRequest('message/' + message!.ID)).json() as { Text: string };
     assert.ok(detail.Text.includes(campaignBody));
-    const raw = await (await mailRequest('message/' + message!.ID + '/raw')).text();
-    const headers = raw.split(/\r?\n\r?\n/, 1)[0]!.replace(/\r?\n[ \t]+/g, ' ');
+    const headers = raw.toString('utf8').split(/\r?\n\r?\n/, 1)[0]!.replace(/\r?\n[ \t]+/g, ' ');
     assert.match(headers, /^List-Unsubscribe-Post: List-Unsubscribe=One-Click\r?$/im);
     const targetUrl = /^List-Unsubscribe: <([^>]+)>\r?$/im.exec(headers)?.[1];
     assert.ok(targetUrl, 'The delivered campaign contains a one-click unsubscribe URL');

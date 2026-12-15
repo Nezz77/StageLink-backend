@@ -44987,7 +44987,8 @@
                                         "enum": [
                                           "cancellation",
                                           "deposit_claim",
-                                          "arbitration"
+                                          "arbitration",
+                                          "capture_review"
                                         ]
                                       },
                                       "refundMethod": {
@@ -45803,7 +45804,8 @@
                                   "enum": [
                                     "cancellation",
                                     "deposit_claim",
-                                    "arbitration"
+                                    "arbitration",
+                                    "capture_review"
                                   ]
                                 },
                                 "refundMethod": {
@@ -46237,6 +46239,113 @@
         ]
       }
     },
+    "/api/v1/admin/documents/{id}/invoice-audit": {
+      "get": {
+        "operationId": "DocumentsController_auditInvoice",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "documentId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "bookingId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "agreementId": {
+                      "nullable": true,
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "environment": {
+                      "type": "string",
+                      "enum": [
+                        "sandbox"
+                      ]
+                    },
+                    "passed": {
+                      "type": "boolean"
+                    },
+                    "checks": {
+                      "type": "object",
+                      "properties": {
+                        "acceptedAgreement": {
+                          "type": "boolean"
+                        },
+                        "agreementIntegrity": {
+                          "type": "boolean"
+                        },
+                        "invoiceMatchesAgreement": {
+                          "type": "boolean"
+                        },
+                        "issuerRecorded": {
+                          "type": "boolean"
+                        },
+                        "pdfIntegrity": {
+                          "type": "string",
+                          "enum": [
+                            "verified",
+                            "not_ready",
+                            "unavailable",
+                            "legacy_unverified",
+                            "mismatch"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "acceptedAgreement",
+                        "agreementIntegrity",
+                        "invoiceMatchesAgreement",
+                        "issuerRecorded",
+                        "pdfIntegrity"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "documentId",
+                    "bookingId",
+                    "agreementId",
+                    "environment",
+                    "passed",
+                    "checks"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Booking documents"
+        ]
+      }
+    },
     "/api/v1/documents/{id}/render-retry": {
       "post": {
         "operationId": "DocumentsController_retry",
@@ -46605,7 +46714,8 @@
                                   "enum": [
                                     "cancellation",
                                     "deposit_claim",
-                                    "arbitration"
+                                    "arbitration",
+                                    "capture_review"
                                   ]
                                 },
                                 "refundMethod": {
@@ -53588,6 +53698,24 @@
                       "type": "string",
                       "format": "date-time",
                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "reviewRefund": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "settlementVerified": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "settlementVerified"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -53741,6 +53869,122 @@
         ]
       }
     },
+    "/api/v1/admin/payment-orders/{id}/capture-receipt-audit": {
+      "get": {
+        "operationId": "PaymentReconciliationController_auditReceipt",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "orderId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "receiptId": {
+                      "nullable": true,
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "gateway": {
+                      "nullable": true,
+                      "type": "string",
+                      "enum": [
+                        "stripe",
+                        "payhere"
+                      ]
+                    },
+                    "environment": {
+                      "type": "string",
+                      "enum": [
+                        "sandbox"
+                      ]
+                    },
+                    "captureEvidence": {
+                      "nullable": true,
+                      "type": "string",
+                      "enum": [
+                        "signed_callback",
+                        "audited_recovery",
+                        "unverified"
+                      ]
+                    },
+                    "passed": {
+                      "type": "boolean"
+                    },
+                    "checks": {
+                      "type": "object",
+                      "properties": {
+                        "captureVerified": {
+                          "type": "boolean"
+                        },
+                        "receiptMatchesCapture": {
+                          "type": "boolean"
+                        },
+                        "issuerRecorded": {
+                          "type": "boolean"
+                        },
+                        "pdfIntegrity": {
+                          "type": "string",
+                          "enum": [
+                            "verified",
+                            "not_ready",
+                            "unavailable",
+                            "legacy_unverified",
+                            "mismatch"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "captureVerified",
+                        "receiptMatchesCapture",
+                        "issuerRecorded",
+                        "pdfIntegrity"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "orderId",
+                    "receiptId",
+                    "gateway",
+                    "environment",
+                    "captureEvidence",
+                    "passed",
+                    "checks"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Payment reconciliation"
+        ]
+      }
+    },
     "/api/v1/admin/payment-orders/{id}/reconciliation/recover": {
       "post": {
         "operationId": "PaymentReconciliationController_recover",
@@ -53871,6 +54115,377 @@
                     "journalId",
                     "observedAt",
                     "createdAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Payment reconciliation"
+        ]
+      }
+    },
+    "/api/v1/admin/payment-orders/{id}/reconciliation/stripe-review-refund": {
+      "get": {
+        "operationId": "PaymentReconciliationController_reviewedCaptureRefund",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "refund": {
+                      "nullable": true,
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "orderId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "actorId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "journalId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "captureId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "amountMinor": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true,
+                          "maximum": 9007199254740991
+                        },
+                        "currency": {
+                          "type": "string",
+                          "enum": [
+                            "LKR"
+                          ]
+                        },
+                        "chargeCurrency": {
+                          "type": "string",
+                          "pattern": "^[A-Z]{3}$"
+                        },
+                        "chargeAmountMinor": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true,
+                          "maximum": 9007199254740991
+                        },
+                        "reason": {
+                          "type": "string",
+                          "minLength": 10,
+                          "maxLength": 500
+                        },
+                        "observedAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "orderId",
+                        "actorId",
+                        "journalId",
+                        "captureId",
+                        "amountMinor",
+                        "currency",
+                        "chargeCurrency",
+                        "chargeAmountMinor",
+                        "reason",
+                        "observedAt"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "refund"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Payment reconciliation"
+        ]
+      },
+      "post": {
+        "operationId": "PaymentReconciliationController_reconcileReviewedCaptureRefund",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "refundId": {
+                    "type": "string",
+                    "maxLength": 150,
+                    "pattern": "^re_[A-Za-z0-9_]+$"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 10,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "refundId",
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "orderId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "actorId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "journalId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "captureId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "amountMinor": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "exclusiveMinimum": true,
+                      "maximum": 9007199254740991
+                    },
+                    "currency": {
+                      "type": "string",
+                      "enum": [
+                        "LKR"
+                      ]
+                    },
+                    "chargeCurrency": {
+                      "type": "string",
+                      "pattern": "^[A-Z]{3}$"
+                    },
+                    "chargeAmountMinor": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "exclusiveMinimum": true,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string",
+                      "minLength": 10,
+                      "maxLength": 500
+                    },
+                    "observedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "orderId",
+                    "actorId",
+                    "journalId",
+                    "captureId",
+                    "amountMinor",
+                    "currency",
+                    "chargeCurrency",
+                    "chargeAmountMinor",
+                    "reason",
+                    "observedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Payment reconciliation"
+        ]
+      }
+    },
+    "/api/v1/admin/payment-orders/{id}/reconciliation/stripe-review-refund/receipt-audit": {
+      "get": {
+        "operationId": "PaymentReconciliationController_auditReviewedRefundReceipt",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "orderId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "environment": {
+                      "type": "string",
+                      "enum": [
+                        "sandbox"
+                      ]
+                    },
+                    "refund": {
+                      "nullable": true,
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "amountMinor": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true,
+                          "maximum": 9007199254740991
+                        },
+                        "currency": {
+                          "type": "string",
+                          "enum": [
+                            "LKR"
+                          ]
+                        },
+                        "chargeCurrency": {
+                          "type": "string",
+                          "pattern": "^[A-Z]{3}$"
+                        },
+                        "chargeAmountMinor": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true,
+                          "maximum": 9007199254740991
+                        },
+                        "receiptId": {
+                          "nullable": true,
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "receiptLinked": {
+                          "type": "boolean"
+                        },
+                        "pdfIntegrity": {
+                          "type": "string",
+                          "enum": [
+                            "verified",
+                            "not_ready",
+                            "unavailable",
+                            "legacy_unverified",
+                            "mismatch"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "amountMinor",
+                        "currency",
+                        "chargeCurrency",
+                        "chargeAmountMinor",
+                        "receiptId",
+                        "receiptLinked",
+                        "pdfIntegrity"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "orderId",
+                    "environment",
+                    "refund"
                   ],
                   "additionalProperties": false
                 }
@@ -59189,6 +59804,16 @@
                     "passed": {
                       "type": "boolean"
                     },
+                    "receiptPdfIntegrity": {
+                      "type": "string",
+                      "enum": [
+                        "verified",
+                        "not_ready",
+                        "unavailable",
+                        "legacy_unverified",
+                        "mismatch"
+                      ]
+                    },
                     "checks": {
                       "type": "object",
                       "properties": {
@@ -59228,6 +59853,7 @@
                     "currency",
                     "mode",
                     "passed",
+                    "receiptPdfIntegrity",
                     "checks"
                   ],
                   "additionalProperties": false
@@ -59720,6 +60346,10 @@
                           "type": "boolean"
                         },
                         "destinationCountryListed": {
+                          "nullable": true,
+                          "type": "boolean"
+                        },
+                        "automaticLkrBankPayoutReady": {
                           "nullable": true,
                           "type": "boolean"
                         }
@@ -60786,6 +61416,11 @@
                       "type": "string",
                       "maxLength": 150,
                       "pattern": "^po_[A-Za-z0-9_]+$"
+                    },
+                    "stripeAccountId": {
+                      "type": "string",
+                      "maxLength": 150,
+                      "pattern": "^acct_[A-Za-z0-9]+$"
                     }
                   },
                   "required": [
@@ -61115,6 +61750,175 @@
                   "required": [
                     "evidence",
                     "settlement"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Stripe test payout transfers"
+        ]
+      }
+    },
+    "/api/v1/admin/payouts/{id}/stripe-transfer/bank-settlements/{settlementId}/audit": {
+      "get": {
+        "operationId": "StripePayoutTransfersController_bankSettlementAudit",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "settlementId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "settlementId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "payoutId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "transferId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "stripeAccountId": {
+                      "type": "string",
+                      "maxLength": 150,
+                      "pattern": "^acct_[A-Za-z0-9]+$"
+                    },
+                    "bankPayoutId": {
+                      "type": "string",
+                      "maxLength": 150,
+                      "pattern": "^po_[A-Za-z0-9_]+$"
+                    },
+                    "balanceTransactionId": {
+                      "nullable": true,
+                      "type": "string",
+                      "maxLength": 150,
+                      "pattern": "^txn_[A-Za-z0-9_]+$"
+                    },
+                    "journalId": {
+                      "nullable": true,
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "settlementDocumentId": {
+                      "nullable": true,
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "reversalDocumentId": {
+                      "nullable": true,
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "environment": {
+                      "type": "string",
+                      "enum": [
+                        "sandbox"
+                      ]
+                    },
+                    "currency": {
+                      "type": "string",
+                      "enum": [
+                        "LKR"
+                      ]
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "settled",
+                        "review_required"
+                      ]
+                    },
+                    "passed": {
+                      "type": "boolean"
+                    },
+                    "checks": {
+                      "type": "object",
+                      "properties": {
+                        "originalReservation": {
+                          "type": "boolean"
+                        },
+                        "transferPosted": {
+                          "type": "boolean"
+                        },
+                        "settlementPosted": {
+                          "type": "boolean"
+                        },
+                        "settlementStatement": {
+                          "type": "boolean"
+                        },
+                        "reversalPosted": {
+                          "nullable": true,
+                          "type": "boolean"
+                        },
+                        "reversalStatement": {
+                          "nullable": true,
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "originalReservation",
+                        "transferPosted",
+                        "settlementPosted",
+                        "settlementStatement",
+                        "reversalPosted",
+                        "reversalStatement"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "settlementId",
+                    "payoutId",
+                    "transferId",
+                    "stripeAccountId",
+                    "bankPayoutId",
+                    "balanceTransactionId",
+                    "journalId",
+                    "settlementDocumentId",
+                    "reversalDocumentId",
+                    "environment",
+                    "currency",
+                    "state",
+                    "passed",
+                    "checks"
                   ],
                   "additionalProperties": false
                 }
@@ -62411,6 +63215,16 @@
                     "passed": {
                       "type": "boolean"
                     },
+                    "receiptPdfIntegrity": {
+                      "type": "string",
+                      "enum": [
+                        "verified",
+                        "not_ready",
+                        "unavailable",
+                        "legacy_unverified",
+                        "mismatch"
+                      ]
+                    },
                     "checks": {
                       "type": "object",
                       "properties": {
@@ -62445,6 +63259,7 @@
                     "source",
                     "providerStatus",
                     "passed",
+                    "receiptPdfIntegrity",
                     "checks"
                   ],
                   "additionalProperties": false

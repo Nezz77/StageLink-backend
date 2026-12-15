@@ -2314,23 +2314,25 @@
   "implementation_repository": "https://github.com/Nezz77/StageLink-backend",
   "remote_frontend_repository": "https://github.com/Nezz77/StageLink",
   "implementation_checkout": "/Users/nezz/Desktop/UOM/Software Project/StageLink-backend",
-  "updated_at": "2026-12-05",
+  "updated_at": "2026-12-14",
   "remote_frontend_branch": "frontend",
   "status_authority": "StageLink-Completion-Backlog.md",
   "phase_status_note": "Phase and ticket status values and next_phase are historical planning checkpoints. StageLink-Completion-Backlog.md records the current implementation and remaining hosted, client and release verification.",
   "backend_build_checklist": {
-    "completed": 118,
+    "completed": 119,
     "total": 127,
     "frontend_only_entries_excluded": 4
   },
   "latest_verified_build": {
-    "verified_on": "2026-12-04",
+    "verified_on": "2026-12-14",
     "repository": "https://github.com/Nezz77/StageLink-backend",
-    "branch": "main",
-    "commit": "195ab4cbc4e6782868178a22a0c0e86b0591950f",
-    "local_matches_remote": false,
+    "branch": "backend/audit-stripe-bank-settlement",
+    "commit": "95639abd66ec27e6bb7d1d725fdf3e12ea3dde74",
+    "local_matches_remote": true,
     "ci_conclusion": "success",
-    "ci_url": "https://github.com/Nezz77/StageLink-backend/actions/runs/47278917640",
+    "ci_url": "https://github.com/Nezz77/StageLink-backend/actions/runs/49225271942",
+    "mac_preview_fingerprint": "b58f55ef4c22691ae75f39cb0bdef30a803b611c072f5b94c969894820d334db",
+    "mac_preview_schema_version": "20261214033000_booking_document_integrity",
     "verified_checks": [
       "Node type checking and unit tests",
       "Node integration tests",
@@ -2338,12 +2340,14 @@
       "API contract regeneration and consistency",
       "Backend container build",
       "Python tests",
-      "AI container build"
+      "AI container build",
+      "Mac preview and signed-in Vercel readiness",
+      "Isolated restore and rollback of private PDFs and original sessions"
     ],
     "does_not_establish": [
       "Hosted merchant verification",
       "Frontend integration",
-      "Deployment readiness"
+      "Production release sign-off"
     ]
   }
 }

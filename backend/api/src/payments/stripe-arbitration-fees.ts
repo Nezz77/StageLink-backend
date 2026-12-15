@@ -10,7 +10,7 @@ import { PublicError } from '../auth/errors.js';
 import type { AuthService, Identity } from '../auth/service.js';
 import { lockBooking } from '../bookings/lifecycle.js';
 import { ProfileService } from '../profiles/service.js';
-import { arbitrationFeeReserve, confirmedFeePosting, matchesFeeReversal } from './arbitration-fee-journal.js';
+import { arbitrationFeeReserve, confirmedFeePosting, matchesFeeReversal, stripeArbitrationFeeLedger as feePosting } from './arbitration-fee-journal.js';
 import { parse, schema, uuid } from './orders.js';
 import { approvedStripeArbitration, payoutBlocked } from './payout-eligibility.js';
 import { findReservedFunds } from './refund-reservations.js';
@@ -30,8 +30,7 @@ const auditView = z.object({
   }),
 });
 const fund = { currency: 'LKR', purpose: 'service' } as const;
-const feePosting = { source: 'stripe.test.arbitration.fee.settle', revenueScope: 'platform:stripe:test:fees' };
-const reversalSource = 'stripe.test.arbitration.fee.reversal';
+const { reversalSource } = feePosting;
 
 function present(row: StripeArbitrationFeeSettlement) {
   return { ...row, state: row.reversalJournalId ? 'review_required' : 'settled',
@@ -179,7 +178,9 @@ export function makeStripeArbitrationFeesController(auth: AuthService) {
           });
         }
         if (evidence !== 'verified' || current) return current;
-        const reserved = await findReservedFunds(tx, award.decision.reservationId, arbitrationFeeReserve(award.decision), award.decision.feeMinor);
+        const reserved = await findReservedFunds(tx, award.decision.reservationId, {
+          ...arbitrationFeeReserve(award.decision), bookingId: booking.id, fundingMinor: award.decision.heldMinor,
+        }, award.decision.feeMinor);
         if (!reserved) throw notEligible();
         const revenue = await openAccount(tx, { ...fund, scope: feePosting.revenueScope, kind: 'available' });
         const amount = BigInt(award.decision.feeMinor);

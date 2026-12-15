@@ -10,7 +10,7 @@ import { PublicError } from '../auth/errors.js';
 import type { AuthService } from '../auth/service.js';
 import { lockBooking, maxMinor } from '../bookings/lifecycle.js';
 import { ProfileService } from '../profiles/service.js';
-import { arbitrationFeeReserve, confirmedFeePosting, matchesFeeReversal } from './arbitration-fee-journal.js';
+import { arbitrationFeeReserve, confirmedFeePosting, manualArbitrationFeeLedger as feePosting, matchesFeeReversal } from './arbitration-fee-journal.js';
 import { parse, schema, uuid } from './orders.js';
 import { approvedManualPayHereArbitration } from './payhere-payout-eligibility.js';
 import { payoutBlocked } from './payout-eligibility.js';
@@ -34,10 +34,7 @@ const auditView = z.object({
   }),
 });
 const fund = { currency: 'LKR', purpose: 'service' } as const;
-const feeScope = 'platform:sandbox:manual:fees';
-const settlementSource = 'arbitration.sandbox.manual.fee.settle';
-const reversalSource = 'arbitration.sandbox.manual.fee.reversal';
-const feePosting = { source: settlementSource, revenueScope: feeScope };
+const { source: settlementSource, reversalSource, revenueScope: feeScope } = feePosting;
 const notEligible = () => new PublicError(409, 'MANUAL_ARBITRATION_FEE_NOT_ELIGIBLE', 'Review the approved fee, customer refunds and sandbox reservation.');
 const changed = () => new PublicError(409, 'MANUAL_ARBITRATION_FEE_RECORDED', 'A different command has already been recorded for this arbitration fee.');
 
@@ -163,7 +160,9 @@ export function makeManualArbitrationFeesController(auth: AuthService) {
           await payoutBlocked(tx, booking.id, arbitrationId) ||
           await tx.stripeArbitrationFeeSettlement.count({ where: { arbitrationId } }) ||
           !await approvedManualPayHereArbitration(tx, arbitrationId, booking.id)) throw notEligible();
-        const reserve = await findReservedFunds(tx, decision.reservationId, arbitrationFeeReserve(decision), decision.feeMinor);
+        const reserve = await findReservedFunds(tx, decision.reservationId, {
+          ...arbitrationFeeReserve(decision), bookingId: booking.id, fundingMinor: decision.heldMinor,
+        }, decision.feeMinor);
         if (!reserve) throw notEligible();
         const revenue = await openAccount(tx, { ...fund, scope: feeScope, kind: 'available' });
         const value = BigInt(decision.feeMinor);

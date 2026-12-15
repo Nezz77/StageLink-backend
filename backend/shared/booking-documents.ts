@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import PDFDocument from 'pdfkit';
 import { z } from 'zod';
@@ -27,7 +27,7 @@ const receipt = z.discriminatedUnion('version', [
   z.object({ ...receiptFields, version: z.literal(1), disposition: z.enum(['captured', 'review']), issuer: bookingDocumentIssuer.optional() }),
   z.object({
     ...receiptFields, version: z.literal(2), disposition: z.literal('refunded'), amountMinor: minor.positive(),
-    refundExecutionId: z.uuid(), journalId: z.uuid(), refundContext: z.enum(['cancellation', 'deposit_claim', 'arbitration']),
+    refundExecutionId: z.uuid(), journalId: z.uuid(), refundContext: z.enum(['cancellation', 'deposit_claim', 'arbitration', 'capture_review']),
     refundMethod: z.literal('manual_bank').optional(), issuer: bookingDocumentIssuer.optional(),
   }),
 ]);
@@ -67,11 +67,29 @@ export async function issueDocument(
 }
 
 export const documentKey = (id: string, renderId: string) => 'booking-documents/' + id + '/' + renderId + '.pdf';
+export const maxBookingDocumentBytes = 1024 * 1024;
+export const bookingDocumentBytesMatch = (record: Pick<BookingDocument, 'pdfByteLength' | 'pdfSha256'>, bytes: Buffer) =>
+  bytes.length === record.pdfByteLength && createHash('sha256').update(bytes).digest('hex') === record.pdfSha256;
+export const bookingPdfIntegrityStatus = z.enum(['verified', 'not_ready', 'unavailable', 'legacy_unverified', 'mismatch']);
+
+export async function bookingPdfIntegrity(store: MediaStore, row: Pick<BookingDocument,
+  'id' | 'status' | 'renderId' | 'pdfSha256' | 'pdfByteLength'>): Promise<z.infer<typeof bookingPdfIntegrityStatus>> {
+  if (row.status !== 'ready' || !row.renderId) return 'not_ready';
+  if (row.pdfSha256 === null || row.pdfByteLength === null) return 'legacy_unverified';
+  try {
+    const bytes = await store.get(documentKey(row.id, row.renderId), maxBookingDocumentBytes);
+    return bytes.subarray(0, 5).toString() === '%PDF-' && bookingDocumentBytesMatch(row, bytes) ? 'verified' : 'mismatch';
+  } catch {
+    return 'unavailable';
+  }
+}
+
 export const documentNumber = (kind: BookingDocumentKind, id: string) =>
   ({ invoice: 'INV', receipt: 'RCT', settlement: 'SET' })[kind] + '-' + id.toUpperCase();
 
 const titles = { invoice: 'Booking invoice', receipt: 'Payment receipt', settlement: 'Provider settlement statement' };
-const refundContexts = { cancellation: 'Booking cancellation', deposit_claim: 'Rental deposit claim', arbitration: 'Dispute arbitration' };
+const refundContexts = { cancellation: 'Booking cancellation', deposit_claim: 'Rental deposit claim',
+  arbitration: 'Dispute arbitration', capture_review: 'Payment capture review' };
 const amount = (minorUnits: number) => 'LKR ' + (minorUnits / 100).toFixed(2);
 const require = createRequire(import.meta.url);
 const regularFont = require.resolve('dejavu-fonts-ttf/ttf/DejaVuSans.ttf');
@@ -224,12 +242,15 @@ export async function processBookingDocuments(db: Resources['db'], store: MediaS
     let bytes: Buffer;
     try {
       bytes = await renderBookingDocument(row);
+      if (!bytes.length || bytes.length > maxBookingDocumentBytes) throw new Error('Invalid booking PDF size');
     } catch {
       await db.bookingDocument.updateMany({
-        where: { id: row.id, leaseId }, data: { status: 'failed', leaseId: null, leaseUntil: null },
+        where: { id: row.id, leaseId },
+        data: { status: 'failed', leaseId: null, leaseUntil: null, pdfSha256: null, pdfByteLength: null },
       });
       continue;
     }
+    const pdfSha256 = createHash('sha256').update(bytes).digest('hex');
     const key = documentKey(row.id, leaseId);
     try {
       await store.put(key, bytes, 'application/pdf');
@@ -241,7 +262,8 @@ export async function processBookingDocuments(db: Resources['db'], store: MediaS
       continue;
     }
     const saved = await db.bookingDocument.updateMany({
-      where: { id: row.id, leaseId }, data: { status: 'ready', leaseId: null, leaseUntil: null, renderId: leaseId },
+      where: { id: row.id, leaseId },
+      data: { status: 'ready', leaseId: null, leaseUntil: null, renderId: leaseId, pdfSha256, pdfByteLength: bytes.length },
     });
     if (!saved.count) await store.remove(key);
   }

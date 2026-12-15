@@ -3,8 +3,9 @@ import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiParam, ApiQuery, ApiTags } fr
 import type { Request } from 'express';
 import { z } from 'zod';
 import type { ManualPayHereRefundEvidence, Prisma } from '../../../generated/prisma/client.js';
-import { documentSnapshot, issueDocument } from '../../../shared/booking-documents.js';
+import { bookingPdfIntegrity, bookingPdfIntegrityStatus, documentSnapshot, issueDocument } from '../../../shared/booking-documents.js';
 import { databaseNow } from '../../../shared/database-clock.js';
+import type { MediaStore } from '../../../shared/media-store.js';
 import { makePayHereSandboxClient } from '../../../shared/payments/reconciliation.js';
 import { PublicError } from '../auth/errors.js';
 import type { AuthService, Identity } from '../auth/service.js';
@@ -12,6 +13,7 @@ import { lockBooking, maxMinor, paymentBlocked } from '../bookings/lifecycle.js'
 import { ProfileService } from '../profiles/service.js';
 import { lockPaymentOrder } from './capture.js';
 import { parse, schema, uuid } from './orders.js';
+import { matchesRefundReceiptDetails } from './refund-receipt.js';
 import {
   findReservedFunds, lockPayHereRefundPayment, payHereRefundCapture, refundPosting, refundReservationAccount,
   refundTarget, requireRecentIndependentAdmin, settleRefund, type RefundKey,
@@ -41,6 +43,7 @@ const history = z.object({ items: z.array(view), nextRevision: positive.nullable
 const auditView = z.object({
   evidenceId: uuid, orderId: uuid, bookingId: uuid, claimId: uuid.nullable(), arbitrationId: uuid.nullable(),
   amountMinor: positive, currency: z.literal('LKR'), mode: z.literal('sandbox'), passed: z.boolean(),
+  receiptPdfIntegrity: bookingPdfIntegrityStatus,
   checks: z.object({
     approvedAllocation: z.boolean(), independentReview: z.boolean(), originalReservation: z.boolean(),
     settlementPosted: z.boolean(), receiptLinked: z.boolean(),
@@ -85,7 +88,7 @@ async function eligiblePartial(tx: Prisma.TransactionClient, key: RefundKey, ord
   return { ...target, ...captured, reservationId: target.reservationId, reserved };
 }
 
-export function makeManualPayHereRefundController(auth: AuthService) {
+export function makeManualPayHereRefundController(auth: AuthService, store: MediaStore) {
   const db = auth.deps.db;
   const profiles = new ProfileService(auth);
   const config = auth.config;
@@ -161,7 +164,8 @@ export function makeManualPayHereRefundController(auth: AuthService) {
       const actor = await admin(req);
       const orderId = parse(uuid, rawOrderId).toLowerCase();
       const evidenceId = parse(uuid, rawEvidenceId).toLowerCase();
-      return db.$transaction(async tx => {
+      await auth.limits.check('capture-receipt-audit-admin', actor.user.id, 30, 60);
+      const { receipt, ...audit } = await db.$transaction(async tx => {
         const booking = await bookingFor(tx, orderId);
         requireRecentIndependentAdmin(actor, booking, (await databaseNow(tx)).getTime());
         const row = await tx.manualPayHereRefundEvidence.findUnique({ where: { id: evidenceId, orderId } });
@@ -184,7 +188,7 @@ export function makeManualPayHereRefundController(auth: AuthService) {
           }) : null,
           row.settlementId ? tx.bookingDocument.findUnique({
             where: { bookingId_kind_sourceId: { bookingId: booking.id, kind: 'receipt', sourceId: row.settlementId } },
-            select: { snapshot: true },
+            select: { id: true, snapshot: true, status: true, renderId: true, pdfSha256: true, pdfByteLength: true },
           }) : null,
         ]);
         const { source, scope } = refundPosting['payhere-manual'];
@@ -195,18 +199,21 @@ export function makeManualPayHereRefundController(auth: AuthService) {
           journal.entries.some(entry => entry.amountMinor === amount && entry.account.scope === scope &&
             entry.account.kind === 'clearing' && entry.account.currency === 'LKR' && entry.account.purpose === journal.purpose));
         const snapshot = receipt && documentSnapshot.safeParse(receipt.snapshot).data;
-        const receiptLinked = Boolean(snapshot?.kind === 'receipt' && snapshot.version === 2 && snapshot.gateway === 'PayHere' &&
+        const receiptLinked = Boolean(capture && snapshot?.kind === 'receipt' && snapshot.version === 2 && snapshot.gateway === 'PayHere' &&
           snapshot.orderId === orderId && snapshot.refundExecutionId === evidenceId && snapshot.journalId === row.settlementId &&
-          snapshot.amountMinor === row.amountMinor && snapshot.purpose === capture?.order.purpose &&
+          snapshot.amountMinor === row.amountMinor && snapshot.purpose === capture.order.purpose &&
           snapshot.refundContext === (row.damageClaimId ? 'deposit_claim' : 'arbitration') &&
-          snapshot.refundMethod === 'manual_bank' && snapshot.issuedAt === journal?.postedAt?.toISOString());
+          snapshot.refundMethod === 'manual_bank' && snapshot.issuedAt === journal?.postedAt?.toISOString() &&
+          await matchesRefundReceiptDetails(tx, capture.order, capture.order.payhereAttempt?.events[0]?.journalId, 'payhere', snapshot, undefined));
         const checks = { approvedAllocation, independentReview, originalReservation: reserveAccount !== null, settlementPosted, receiptLinked };
         return {
           evidenceId, orderId, bookingId: booking.id, claimId: row.damageClaimId, arbitrationId: row.arbitrationId,
           amountMinor: row.amountMinor, currency: 'LKR' as const, mode: 'sandbox' as const,
-          passed: Object.values(checks).every(Boolean), checks,
+          passed: Object.values(checks).every(Boolean), checks, receipt,
         };
       }, { isolationLevel: 'RepeatableRead' });
+      const receiptPdfIntegrity = receipt && audit.checks.receiptLinked ? await bookingPdfIntegrity(store, receipt) : 'not_ready';
+      return { ...audit, receiptPdfIntegrity };
     }
 
     @Post()
