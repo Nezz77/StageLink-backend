@@ -62812,6 +62812,16 @@
                     "passed": {
                       "type": "boolean"
                     },
+                    "receiptPdfIntegrity": {
+                      "type": "string",
+                      "enum": [
+                        "verified",
+                        "not_ready",
+                        "unavailable",
+                        "legacy_unverified",
+                        "mismatch"
+                      ]
+                    },
                     "checks": {
                       "type": "object",
                       "properties": {
@@ -62846,6 +62856,7 @@
                     "source",
                     "providerStatus",
                     "passed",
+                    "receiptPdfIntegrity",
                     "checks"
                   ],
                   "additionalProperties": false

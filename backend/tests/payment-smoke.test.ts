@@ -215,6 +215,32 @@ test('payment smoke checks settled refunds against the exact fixture and require
   }
 });
 
+test('a strict payment rehearsal also requires the settled refund receipt PDF to be verified', async () => {
+  const executionId = '7c1d64e5-09f1-484d-a5f1-7cdf572abc82';
+  const config = paymentSmokeConfig({ ...env, STAGELINK_SMOKE_GATEWAY: 'stripe',
+    STAGELINK_SMOKE_RECOVERY_ORDER_ID: undefined, STAGELINK_SMOKE_STRIPE_ACCOUNT_ID: undefined,
+    STAGELINK_SMOKE_REQUIRE_CAPTURE_RECEIPTS: 'true', STAGELINK_SMOKE_STRIPE_SETTLED_REFUND_ID: executionId,
+    STAGELINK_SMOKE_STRIPE_SETTLED_REFUND_AMOUNT_MINOR: '150001',
+  }, token);
+  for (const integrity of ['verified', 'not_ready', 'mismatch', 'legacy_unverified', 'unavailable', undefined]) {
+    const report = await runPaymentSmoke(config, async input => {
+      const { pathname } = new URL(String(input));
+      if (pathname.endsWith('/health/ready')) return Response.json(readiness);
+      if (pathname.endsWith('/reconciliation')) return Response.json(order(stripeOrder, 'stripe'));
+      if (pathname.endsWith('/capture-receipt-audit')) return Response.json({ orderId: stripeOrder, gateway: 'stripe',
+        receiptId: executionId, environment: 'sandbox', passed: true, captureEvidence: 'signed_callback', checks: {
+          captureVerified: true, receiptMatchesCapture: true, issuerRecorded: true, pdfIntegrity: 'verified',
+        } });
+      return Response.json({ executionId, gateway: 'stripe', currency: 'LKR', environment: 'sandbox', amountMinor: 150001,
+        source: 'provider', providerStatus: 'confirmed', passed: true, receiptPdfIntegrity: integrity, checks: {
+          approvedRefund: true, originalReservation: true, settlementPosted: true, receiptLinked: true,
+        } });
+    });
+    assert.equal(report.passed, integrity === 'verified');
+    assert.equal(report.checks.at(-1)?.status, integrity === 'verified' ? 'pass' : 'review');
+  }
+});
+
 const settlementEnv = {
   ...env,
   STAGELINK_SMOKE_PAYHERE_REFUND_EXECUTION_ID: '7c1d64e5-09f1-484d-a5f1-7cdf572abc82',

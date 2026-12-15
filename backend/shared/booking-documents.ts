@@ -72,7 +72,8 @@ export const bookingDocumentBytesMatch = (record: Pick<BookingDocument, 'pdfByte
   bytes.length === record.pdfByteLength && createHash('sha256').update(bytes).digest('hex') === record.pdfSha256;
 export const bookingPdfIntegrityStatus = z.enum(['verified', 'not_ready', 'unavailable', 'legacy_unverified', 'mismatch']);
 
-export async function bookingPdfIntegrity(store: MediaStore, row: BookingDocument): Promise<z.infer<typeof bookingPdfIntegrityStatus>> {
+export async function bookingPdfIntegrity(store: MediaStore, row: Pick<BookingDocument,
+  'id' | 'status' | 'renderId' | 'pdfSha256' | 'pdfByteLength'>): Promise<z.infer<typeof bookingPdfIntegrityStatus>> {
   if (row.status !== 'ready' || !row.renderId) return 'not_ready';
   if (row.pdfSha256 === null || row.pdfByteLength === null) return 'legacy_unverified';
   try {
