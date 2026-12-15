@@ -1,3 +1,4 @@
+import { isWebOrigin } from '../../../shared/config.js';
 import { Controller, Delete, Get, Param, Put, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiParam, ApiQuery, ApiTags, type SchemaObject } from '@nestjs/swagger';
 import type { Request } from 'express';
@@ -62,7 +63,7 @@ export function makeSavedItemsController(auth: AuthService) {
   const identity = (req: Request) => auth.authenticate(req.get('Authorization'));
 
   async function write<T>(req: Request, work: (tx: Prisma.TransactionClient, ownerId: string) => Promise<T>) {
-    if (req.get('Origin') !== auth.config.WEB_ORIGIN || req.get('Sec-Fetch-Site') === 'cross-site') {
+    if (!isWebOrigin(auth.config, req.get('Origin')) || req.get('Sec-Fetch-Site') === 'cross-site') {
       throw new PublicError(403, 'ORIGIN_REJECTED', 'Open StageLink in its own browser tab and try again.');
     }
     const actor = await identity(req);

@@ -155,7 +155,7 @@ Railway gives each service a public URL like `https://stagelink-api-production.u
 
 Deploy the API and worker first, run the migrations, and confirm the API and worker are ready. Use the API's public HTTPS origin as the frontend upstream.
 
-1. Set `WEB_ORIGIN` on the API to the exact HTTPS address people use for the frontend. For the current public frontend, that address is `https://stagelink-kohl.vercel.app`. For staging, use the stable staging frontend address and a separate API configuration.
+1. Set `WEB_ORIGIN` to the canonical frontend HTTPS origin. If the free Mac backend also serves the protected preview, set `WEB_ADDITIONAL_ORIGIN` to the preview's exact HTTPS origin. For StageLink these are `https://stagelink-kohl.vercel.app` and `https://stagelink-git-frontend-nezz77.vercel.app` respectively. Account email links and new checkout returns use the origin where the request started. The two hosts use separate host-only browser cookies.
 2. Use the frontend branch with StageLink's [same-origin Vercel routing](https://github.com/Nezz77/StageLink/pull/14). In the Vercel project's environment settings, set `VITE_STAGELINK_API_ORIGIN=same-origin` and `STAGELINK_API_UPSTREAM` to the API's HTTPS origin without a route suffix.
 3. Redeploy the API and frontend. Request `/api/v1/health/ready` through the frontend and confirm it returns the API's JSON readiness response. Sign in, reload the page, and change a saved item to verify that strict session cookies and protected writes work through the frontend's own origin.
 

@@ -53,7 +53,7 @@ export function makePayHereController(auth: AuthService) {
     createSession(@Req() req: Request, @Param('id') id: string, @Body() body: unknown) {
       const orderId = parse(uuid, id);
       const details = parse(billing, body);
-      return access.write(req, async (tx, actor) => {
+      return access.write(req, async (tx, actor, webOrigin) => {
         const config = settings(auth.config);
         const { booking } = await readOrder(tx, orderId, actor.user.id);
         if (booking.customerId !== actor.user.id) throw new PublicError(403, 'PAYMENT_CUSTOMER_REQUIRED', 'Only the booking customer can start checkout.');
@@ -81,7 +81,7 @@ export function makePayHereController(auth: AuthService) {
         });
         if (order.status === 'open') await tx.paymentOrder.update({ where: { id: orderId }, data: { status: 'pending' } });
         const amount = formatPayHereAmount(order.amountMinor);
-        const redirect = new URL(auth.config.WEB_ORIGIN);
+        const redirect = new URL(webOrigin);
         redirect.searchParams.set('paymentOrder', orderId);
         return {
           action: payHereCheckoutUrl, method: 'POST', expiresAt: attempt.expiresAt.toISOString(),

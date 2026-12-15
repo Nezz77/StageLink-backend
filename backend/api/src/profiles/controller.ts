@@ -1,3 +1,4 @@
+import { isWebOrigin } from '../../../shared/config.js';
 import { Body, Controller, Get, HttpCode, Param, Post, Put, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiHeader, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
@@ -14,7 +15,13 @@ const error = json(z.object({statusCode:z.number(),code:z.string(),message:z.str
 const uuid = z.string().uuid(), empty = z.object({}).strict();
 export function makeProfileControllers(auth:AuthService){
   const service=new ProfileService(auth);
-  function mutation(req:Request){if(req.get('Origin')!==auth.config.WEB_ORIGIN||!req.is('application/json')||req.get('Sec-Fetch-Site')==='cross-site')throw new PublicError(403,'ORIGIN_REJECTED','Open StageLink in its own browser tab and try again.');}
+  function mutation(req: Request) {
+    const webOrigin = req.get('Origin');
+    if (!isWebOrigin(auth.config, webOrigin) || !req.is('application/json') || req.get('Sec-Fetch-Site') === 'cross-site') {
+      throw new PublicError(403, 'ORIGIN_REJECTED', 'Open StageLink in its own browser tab and try again.');
+    }
+    return webOrigin;
+  }
   const actor=(req:Request)=>auth.authenticate(req.get('Authorization'));
   const csrf=(req:Request)=>req.get('X-CSRF-Token');
   @ApiTags('Profiles and onboarding') @ApiBearerAuth()
@@ -39,7 +46,11 @@ export function makeProfileControllers(auth:AuthService){
     @Get('me/email-change') @ApiResponse(response(S.emailPending))
     async emailChange(@Req() req:Request){return S.emailPending.parse(await service.pendingEmail(await actor(req)));}
     @Post('me/email-change') @HttpCode(202) @ApiBody(body(S.emailChangeBody)) @ApiResponse({status:202,schema:json(S.message)})
-    async requestEmail(@Req() req:Request,@Body() input:unknown){mutation(req);const data=parse(S.emailChangeBody,input);return service.requestEmail(await actor(req),data.email,data.password,csrf(req));}
+    async requestEmail(@Req() req: Request, @Body() input: unknown) {
+      const webOrigin = mutation(req);
+      const data = parse(S.emailChangeBody, input);
+      return service.requestEmail(await actor(req), data.email, data.password, csrf(req), webOrigin);
+    }
     @Post('me/email-change/cancel') @HttpCode(200) @ApiBody(body(empty)) @ApiResponse(response(S.message))
     async cancelEmail(@Req() req:Request,@Body() input:unknown){mutation(req);parse(empty,input);return service.cancelEmail(await actor(req),csrf(req));}
     @Get('admin/onboarding') @ApiResponse(response(S.reviewQueue))

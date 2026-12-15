@@ -21,7 +21,7 @@ export class AuthService {
       roles: [...user.roles], activeRole: session.activeRole,
       emailVerified: Boolean(user.emailVerifiedAt), createdAt: user.createdAt.toISOString() };
   }
-  async register(data: Registration, ip: string) {
+  async register(data: Registration, ip: string, webOrigin?: string) {
     await this.limits.check('register-ip', ip, 10, 3600);
     await this.limits.check('register-email', data.email, 3, 3600);
     const passwordHash = await hashPassword(data.password);
@@ -32,7 +32,7 @@ export class AuthService {
         if (existing) return;
         const roles: AccountRole[] = data.role === 'customer' ? ['customer'] : ['customer', data.role];
         const user = await tx.authUser.create({ data: { email: data.email, displayName: data.displayName, passwordHash, roles } });
-        await this.issueMailToken(tx, user, 'verify_email');
+        await this.issueMailToken(tx, user, 'verify_email', webOrigin);
       });
     } catch (error) {
       if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') || !await this.deps.db.authUser.findUnique({ where: { email: data.email } })) throw error;
@@ -138,7 +138,7 @@ export class AuthService {
     if (!changed.count) throw new PublicError(403, 'ROLE_FORBIDDEN', 'This role is not available on your account.');
     return this.publicAccount({ ...identity, session: { ...identity.session, activeRole: role } });
   }
-  async requestVerification(identity: Identity, csrf: string | undefined) {
+  async requestVerification(identity: Identity, csrf: string | undefined, webOrigin?: string) {
     this.checkCsrf(identity.session.id, csrf);
     await this.limits.check('verify-user', identity.user.id, 3, 3600);
     await this.limits.check('verify-cooldown', identity.user.id, 1, 60);
@@ -146,10 +146,10 @@ export class AuthService {
     await this.deps.db.$transaction(async tx => {
       await this.lockUser(tx, identity.user.id);
       const current = await tx.authUser.findUniqueOrThrow({ where: { id: identity.user.id } });
-      if (!current.emailVerifiedAt && !current.disabledAt) await this.issueMailToken(tx, current, 'verify_email');
+      if (!current.emailVerifiedAt && !current.disabledAt) await this.issueMailToken(tx, current, 'verify_email', webOrigin);
     });
   }
-  async requestReset(email: string, ip: string) {
+  async requestReset(email: string, ip: string, webOrigin?: string) {
     await this.limits.check('reset-ip', ip, 10, 3600);
     await this.limits.check('reset-email', email, 3, 3600);
     await this.limits.check('reset-cooldown', email, 1, 60);
@@ -157,21 +157,21 @@ export class AuthService {
       const user = await tx.authUser.findUnique({ where: { email } });
       if (user && !user.disabledAt) {
         await this.lockUser(tx, user.id);
-        await this.issueMailToken(tx, user, 'password_reset');
+        await this.issueMailToken(tx, user, 'password_reset', webOrigin);
       }
     });
   }
   private async lockUser(tx: Tx, userId: string) {
     await tx.$queryRaw`SELECT id FROM auth_users WHERE id = ${userId}::uuid FOR UPDATE`;
   }
-  private async issueMailToken(tx: Tx, user: AuthUser, purpose: 'verify_email' | 'password_reset') {
+  private async issueMailToken(tx: Tx, user: AuthUser, purpose: 'verify_email' | 'password_reset', webOrigin?: string) {
     const issuedAt = await databaseNow(tx);
     const token = opaqueToken();
     const expiresAt = new Date(issuedAt.getTime() + (purpose === 'verify_email' ? 86_400_000 : 900_000));
     await tx.authToken.updateMany({ where: { userId: user.id, purpose, usedAt: null }, data: { usedAt: issuedAt } });
     await tx.authToken.create({ data: { userId: user.id, purpose, digest: digest(token), email: user.email, expiresAt } });
     await tx.authMail.create({ data: { userId: user.id, expiresAt,
-      sealedPayload: seal(this.config.AUTH_MAIL_KEY, { to: user.email, token, purpose }) } });
+      sealedPayload: seal(this.config.AUTH_MAIL_KEY, { to: user.email, token, purpose, webOrigin }) } });
   }
   private async useToken(tx: Tx, raw: string, purpose: string) {
     const token = await tx.authToken.findUnique({ where: { digest: digest(raw) } });

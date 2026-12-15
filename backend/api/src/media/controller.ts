@@ -1,3 +1,4 @@
+import { isWebOrigin } from '../../../shared/config.js';
 import {Body,Controller,Get,HttpCode,Param,Post,Put,Patch,Req,Res,Query} from '@nestjs/common';
 import {ApiTags,ApiHeader,ApiBearerAuth,ApiBody,ApiResponse,ApiParam,ApiQuery,ApiConsumes} from '@nestjs/swagger';
 import type {Request,Response} from 'express';
@@ -13,7 +14,7 @@ const uuid=z.string().uuid(),kind=z.enum(['artist','renter']);
 const errorSchema=json(z.object({statusCode:z.number(),code:z.string(),message:z.string(),requestId:z.string()}));
 export function makeMediaControllers(auth:AuthService,store:MediaStore){
  const service=new MediaService(auth,store),actor=(req:Request)=>auth.authenticate(req.get('Authorization')),csrf=(req:Request)=>req.get('X-CSRF-Token');
- function mutation(req:Request,binary=false){if(req.get('Origin')!==auth.config.WEB_ORIGIN||req.get('Sec-Fetch-Site')==='cross-site'||!req.is(binary?'application/octet-stream':'application/json'))throw new PublicError(403,'ORIGIN_REJECTED','Open StageLink in its own browser tab and try again.');}
+ function mutation(req:Request,binary=false){if(!isWebOrigin(auth.config, req.get('Origin'))||req.get('Sec-Fetch-Site')==='cross-site'||!req.is(binary?'application/octet-stream':'application/json'))throw new PublicError(403,'ORIGIN_REJECTED','Open StageLink in its own browser tab and try again.');}
  @ApiTags('Media and portfolios') @ApiBearerAuth() @ApiHeader({name:'X-CSRF-Token',required:false,description:'Required for all authenticated mutations, including binary uploads.'})
  @ApiResponse({status:400,schema:errorSchema}) @ApiResponse({status:401,schema:errorSchema}) @ApiResponse({status:403,schema:errorSchema}) @ApiResponse({status:404,schema:errorSchema}) @ApiResponse({status:409,schema:errorSchema}) @ApiResponse({status:429,schema:errorSchema}) @ApiResponse({status:500,schema:errorSchema}) @ApiResponse({status:503,schema:errorSchema})
  @Controller()

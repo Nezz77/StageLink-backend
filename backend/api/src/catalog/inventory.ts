@@ -1,3 +1,4 @@
+import { isWebOrigin } from '../../../shared/config.js';
 import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiParam, ApiQuery, ApiTags, type SchemaObject } from '@nestjs/swagger';
 import type { Request } from 'express';
@@ -54,7 +55,7 @@ export function makeInventoryController(auth: AuthService) {
   const db = auth.deps.db;
 
   async function actor(req: Request, mutating = false) {
-    if (mutating && (req.get('Origin') !== auth.config.WEB_ORIGIN ||
+    if (mutating && (!isWebOrigin(auth.config, req.get('Origin')) ||
       req.get('Sec-Fetch-Site') === 'cross-site' || !req.is('application/json'))) {
       throw new PublicError(403, 'ORIGIN_REJECTED', 'Open StageLink in its own browser tab and try again.');
     }

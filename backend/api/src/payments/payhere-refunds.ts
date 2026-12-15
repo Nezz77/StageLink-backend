@@ -1,3 +1,4 @@
+import { isWebOrigin } from '../../../shared/config.js';
 import { Body, Controller, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiParam, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
@@ -89,7 +90,7 @@ export function makePayHereRefundExecutionController(auth: AuthService) {
   }
 
   async function runRefund(req: Request, body: unknown, locate: () => RefundKey) {
-    if (req.get('Origin') !== config.WEB_ORIGIN || req.get('Sec-Fetch-Site') === 'cross-site' || !req.is('application/json')) {
+    if (!isWebOrigin(config, req.get('Origin')) || req.get('Sec-Fetch-Site') === 'cross-site' || !req.is('application/json')) {
       throw new PublicError(403, 'ORIGIN_REJECTED', 'Open StageLink in its own browser tab and try again.');
     }
     const actor = await admin(req);
@@ -195,7 +196,7 @@ export function makePayHereRefundExecutionController(auth: AuthService) {
     @ApiBody({ schema: schema(recoveryCommand) })
     @ApiOkResponse({ schema: schema(recoveryView) })
     async recover(@Req() req: Request, @Param('id') rawId: string, @Body() raw: unknown) {
-      if (req.get('Origin') !== config.WEB_ORIGIN || req.get('Sec-Fetch-Site') === 'cross-site' || !req.is('application/json')) {
+      if (!isWebOrigin(config, req.get('Origin')) || req.get('Sec-Fetch-Site') === 'cross-site' || !req.is('application/json')) {
         throw new PublicError(403, 'ORIGIN_REJECTED', 'Open StageLink in its own browser tab and try again.');
       }
       const actor = await admin(req);
