@@ -29,6 +29,7 @@
     "db:migrate": "prisma migrate deploy --schema prisma/schema.prisma",
     "contracts": "npm run build && node dist/scripts/openapi.js && openapi-typescript ../contracts/openapi.json -o ../packages/contracts/src/api.d.ts",
     "communications:check": "node dist/scripts/communications-smoke.js",
+    "payments:preflight": "node dist/scripts/payment-preflight.js",
     "payments:smoke": "node dist/scripts/payment-smoke.js",
     "payhere:partial-refund-probe": "node dist/scripts/payhere-partial-refund-probe.js",
     "ai:smoke": "node dist/scripts/ai-model-smoke.js",
