@@ -1,12 +1,12 @@
 # StageLink completion backlog
 
-Updated 14 December 2026. Scope comes from the final proposal, sections 4, 5 and 7, and the [interim report](https://chatgpt.com/library?file_id=libfile_52b19e94cb7c8191abf03766b2de8ca8&account_id=personal), sections 5.11, 6.4–6.8 and 7.6.
+Updated 15 December 2026. Scope comes from the final proposal, sections 4, 5 and 7, and the [interim report](https://chatgpt.com/library?file_id=libfile_52b19e94cb7c8191abf03766b2de8ca8&account_id=personal), sections 5.11, 6.4–6.8 and 7.6.
 
 ## Completed backend work
 
 **119 of 127 backend build checklist items are complete (93.7%).** The count uses the checkboxes in [Backend build order](#backend-build-order), excluding four frontend-only entries. Each item counts once. Hosted and release gates retain their own acceptance criteria.
 
-The current Mac build passed all 11 release checks. The protected Vercel readiness URL reported the same build and schema, and denied the capture receipt audit without a StageLink session. An isolated restore, rollback and reapplication preserved both private payment receipts, their capture records, the original sessions and the member campaign receipt. VoiceOver verified the spoken order of all 13 sandbox PDFs. [Current release verification](PROGRESS.md#14-december-current-preview-release-and-restore-verification) · [Refund funding checks](PROGRESS.md#14-december-refund-reservation-funding) · [Spoken PDF evidence](PROGRESS.md#14-december-reviewed-refund-migration-recovery) · [Protected Vercel booking invoice](PROGRESS.md#13-december-protected-vercel-booking-invoice-verification).
+The current Mac build passed all 16 release checks across its direct relay and public Vercel frontend. The signed-in Vercel preview reported the same build and schema and denied the administrator analytics request without a StageLink session. The active Mac database passed a restore drill. [Current checks](PROGRESS.md#15-december-public-frontend-release-verification). An isolated restore, rollback and reapplication preserved both private payment receipts, their capture records, the original sessions and the member campaign receipt. VoiceOver verified the spoken order of all 13 sandbox PDFs. [Current release verification](PROGRESS.md#14-december-current-preview-release-and-restore-verification) · [Refund funding checks](PROGRESS.md#14-december-refund-reservation-funding) · [Spoken PDF evidence](PROGRESS.md#14-december-reviewed-refund-migration-recovery) · [Protected Vercel booking invoice](PROGRESS.md#13-december-protected-vercel-booking-invoice-verification).
 
 Full PayHere sandbox arbitration refunds and audited recovery are on `main`. Recovery covers uncertain full card refunds for cancellations, rental deposits and arbitration. It checks fresh payment evidence, settles the original reservation once, and records the administrator and journal. Hosted verification and partial PayHere refunds remain open.
 
@@ -28,8 +28,9 @@ The Mac-hosted API and worker pass readiness. An earlier protected Vercel previe
 | 1 | Hosted payment verification, P11–P16 | Verify PayHere and Stripe test callbacks, retrieval and audited recovery with merchant accounts. Confirm Stripe LKR and Connect eligibility. Verify sandbox refunds, transfers, rental deductions and arbitration settlements with the supported routes. |
 | 2 | Remaining payment implementation, P12–P16 | Establish exact provider evidence for partial PayHere refunds, then implement supported reconciliation. Complete PayHere deduction, provider payout and fee settlement and manual bank payouts. Issue production documents and report live financial totals after confirming live settlements. |
 | 3 | Hosted arbitration, P16 | Verify dispute awards and settlement evidence against the decision and ledger. |
-| 4 | Hosted communication, P17 | Verify SMTP and SMS delivery. Verify member SMS enrollment, replacement, consent, opt-out and delivery history on the hosted frontend. Update the corresponding Figma flows. |
-| 5 | Frontend and release, all phases | Connect account settings, marketplace bookings, support, payments and staff operations to the API. Update their Figma flows. Run staging end-to-end, access control, accessibility, load, backup restore and rollback checks. |
+| 4 | Hosted communication, P17 | Verify SMTP and SMS delivery. Verify member SMS enrollment, replacement, consent, opt-out and delivery history on the hosted frontend. |
+| 5 | Backend integration and release, all phases | Verify the connected account, booking, support, payment and staff operations against the current API. Preserve the finalized frontend designs. Run staging end-to-end, access control, accessibility, load, backup restore and rollback checks. |
+| 6 | Figma handoff | After backend completion, reconcile the affected designs, wireframes and prototype flows with the implemented frontend. |
 
 ## Evidence required for open backend checks
 
@@ -233,7 +234,7 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] GitHub CI passed for Stripe test provider arbitration payouts and fees at `84b8c40`. See [run 44576771413](https://github.com/Nezz77/StageLink-backend/actions/runs/44576771413).
 - [x] GitHub CI passed for Stripe test fee settlement without a provider payment through `6085ea4`. See [run 44683400682](https://github.com/Nezz77/StageLink-backend/actions/runs/44683400682).
 - [x] GitHub CI passed for full PayHere sandbox customer arbitration refunds at `f8114f6`. See [run 44685259243](https://github.com/Nezz77/StageLink-backend/actions/runs/44685259243).
-- [ ] Reconcile the [team frontend](https://github.com/Nezz77/StageLink) with the current backend contracts. Update the corresponding StageLink Figma screens and flows during each UI task.
+- [ ] Reconcile the [team frontend](https://github.com/Nezz77/StageLink) with the current backend contracts. Keep the finalized designs and update the design, wireframe and prototype handoff after the backend checklist is complete.
 - [ ] Verify signed sandbox payment callbacks and gateway reconciliation in staging. The Mac and protected Vercel preview passed the customer and renter quotation flow. An isolated deployment of the same Mac build then passed signed Stripe test capture, payment return, refund and private receipts. PayHere verification remains open. [Protected booking verification](PROGRESS.md#11-december-stable-mac-https-relay) · [Protected Stripe verification](PROGRESS.md#13-december-protected-stripe-test-payment-and-refund).
 
 See [backend-backlog.json](backend-backlog.json) for ticket acceptance criteria and [PROGRESS.md](PROGRESS.md) for implementation details.

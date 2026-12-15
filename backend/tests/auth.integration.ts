@@ -260,7 +260,7 @@ test('account email retries and expiry use PostgreSQL time', async () => {
       data: { userId: user.id, email, purpose: 'password_reset', digest: digest(token), expiresAt },
     });
     const data = {
-      userId: user.id, expiresAt,
+      userId: user.id, expiresAt, availableAt: initial,
       sealedPayload: seal(config.AUTH_MAIL_KEY, { to: email, token, purpose: 'password_reset' }),
     };
     const delayed = await mailbox.create({ data });

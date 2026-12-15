@@ -8,11 +8,13 @@ export PAYOUT_DATA_KEY=030303030303030303030303030303030303030303030303030303030
 export S3_ENDPOINT=http://127.0.0.1:59091
 export S3_BUCKET=stagelink-media-test
 export SMTP_HOST=127.0.0.1
-export SMTP_PORT=11025
-export MAILPIT_API_URL=http://127.0.0.1:18025
 export DATABASE_URL='postgresql://stagelink:local-test-only@127.0.0.1:55433/stagelink_test?connect_timeout=3'
 export REDIS_URL='redis://127.0.0.1:56380'
 docker compose -f infra/compose.test.yml up -d --wait
+smtp_endpoint=$(docker compose -f infra/compose.test.yml port mailpit 1025)
+mailpit_endpoint=$(docker compose -f infra/compose.test.yml port mailpit 8025)
+export SMTP_PORT="${smtp_endpoint##*:}"
+export MAILPIT_API_URL="http://$mailpit_endpoint"
 npm --prefix backend run db:generate
 npm --prefix backend run db:migrate
 npm --prefix backend run db:migrate
