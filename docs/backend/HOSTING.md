@@ -213,18 +213,15 @@ Keep `SMS_VERIFICATION_ENABLED`, `BOOKING_SMS_REMINDERS` and `PROMOTIONAL_SMS_DE
 
 ## Connect the Mac deployment to Neon PostgreSQL
 
-Create a StageLink project on Neon's Free plan. Use PostgreSQL 17 to match the current Mac database. In Neon's Connect panel, get both URLs for the same database, branch and role. Save them in the Git-ignored file `local-preview/.env.neon.local`. Use SSL. [Neon connection settings](https://neon.com/docs/connect/connect-from-any-app).
+Create a StageLink project on Neon's Free plan and use PostgreSQL 17 to match the current Mac database. From the linked backend checkout, `neon deploy` pulls `DATABASE_URL` and `DATABASE_URL_UNPOOLED` into the Git-ignored `.env.local` when there is no root `.env`. Both URLs should use SSL and target the same database, branch and role. [Neon connection settings](https://neon.com/docs/connect/connect-from-any-app).
 
-```dotenv
-STAGELINK_NEON_DATABASE_URL=<pooled Neon connection string>
-STAGELINK_NEON_DIRECT_URL=<direct Neon connection string>
-```
-
-Add `--env-file local-preview/.env.neon.local` after the usual environment file and `-f infra/compose.neon.yml` after the Mac preview Compose files. The API and worker use the pooled URL. The migration job uses the direct URL. Keep both URLs on the backend. Vercel keeps its existing HTTPS upstream to the Mac API. The Mac still runs the API, worker, Redis, mail relay, media store and FastAPI.
+Add `--env-file .env.local` after the usual environment file and `-f infra/compose.neon.yml` after the Mac preview Compose files. The API and worker use `DATABASE_URL`, which is pooled. The migration job uses the direct `DATABASE_URL_UNPOOLED`. You can also use the earlier private file `local-preview/.env.neon.local` with `STAGELINK_NEON_DATABASE_URL` and `STAGELINK_NEON_DIRECT_URL`. Keep these URLs on the backend. Vercel keeps its existing HTTPS upstream to the Mac API. The Mac still runs the API, worker, mail relay, media store and FastAPI.
 
 Before a cutover, rehearse a full dump and restore from the Mac database used by the running API into a dedicated Neon database. Use PostgreSQL 17 or newer client tools. Restore through the direct URL with `--no-owner --no-privileges --exit-on-error --single-transaction`. Preserve the Prisma migration history. Compare the schema and representative counts for accounts, bookings and financial records, then check API and worker readiness with the rehearsal database in isolation. [Neon migration instructions](https://neon.com/docs/import/migrate-from-postgres).
 
 For the final copy, pause writes and stop the Mac API and worker before the dump. Restore into an empty target and run the migration job through the direct URL. Start only the API and worker with the Neon override, then check direct Mac and Vercel readiness, sign-in, a persisted test write, and worker health. Keep the original database and pre-cutover configuration until verification passes. Before reopening writes, you can roll back by removing the override and the Neon environment file from the Compose command and recreating the API and worker. After Neon accepts writes, reconcile or transfer those writes before switching back.
+
+On 15 December 2026, Neon CLI 9.16.2 linked the StageLink project and deployed its Postgres-only policy. Both production connections passed read-only checks against PostgreSQL 17. The target had no application tables. An expiring test branch applied all 99 migrations directly, then reported no pending migrations on a second run. The isolated StageLink API and worker both reported ready using the pooler. Registration, email confirmation, sign-in and sign-out returned HTTP 202, 200, 200 and 204. PostgreSQL recorded the verified test account and the revoked sign-in session. The Mac deployment still uses its existing database. Copying its real records to Neon requires separate authorization.
 
 ## Verify the Mac-hosted preview
 
