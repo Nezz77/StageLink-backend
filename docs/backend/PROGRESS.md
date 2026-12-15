@@ -12,6 +12,10 @@ The active Mac PostgreSQL database passed a snapshot restore into a temporary da
 
 The current Mac configuration has Stripe test checkout and callbacks enabled. Its preflight reported that PayHere checkout and retrieval and a receipt issuer are unconfigured. Stripe refund execution and test payout transfers are disabled on this deployment. The worker uses Mailpit and has SMS delivery disabled. Existing provider verification and the eight open acceptance checks remain recorded in the backlog. [Required evidence](StageLink-Completion-Backlog.md#evidence-required-for-open-backend-checks).
 
+## 15 December live Neon database restore
+
+The restore drill matched the direct connection to the active Mac API and worker, exported a TLS-verified snapshot from Neon, and restored it into a disposable PostgreSQL 17.12 container on the Mac. Table contents, sequences, constraints, indexes, triggers and routines all matched. The disposable archive, database, container and network were removed. The same Mac API and worker stayed online throughout. The regular isolated local PostgreSQL restore check also passed. P18 still requires the remaining production release evidence. [Restore command](HOSTING.md#verify-the-mac-hosted-preview).
+
 ## 15 December refund PDF verification for rental and dispute payouts
 
 The payout release check requires verified private refund PDFs for rental deductions and dispute awards. The manual PayHere read returns PDF integrity alongside its existing ledger result. In disposable PostgreSQL and object storage, the check passed for a synthetic rental deduction and dispute award. Replacing the rental refund PDF made the release check fail while the ledger audit still passed. The fixture used synthetic PayHere responses. All 146 unit tests, 59 PostgreSQL integration tests and both migration runs passed. [Payout verification procedure](README.md#verify-payout-statements-on-staging) · [PR #240](https://github.com/Nezz77/StageLink-backend/pull/240).
