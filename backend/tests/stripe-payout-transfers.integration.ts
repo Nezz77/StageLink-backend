@@ -4,6 +4,7 @@ import { test, type TestContext } from 'node:test';
 import { SignJWT } from 'jose';
 import { createApp } from '../api/src/app.js';
 import { csrfFor } from '../api/src/auth/security.js';
+import { analyticsPeriod, readAnalytics } from '../api/src/operations/analytics.js';
 import { recordCapture } from '../api/src/payments/capture.js';
 import { payoutReservationAccount } from '../api/src/payments/payout-eligibility.js';
 import { auditStripeBankSettlement } from '../api/src/payments/stripe-bank-payout-audit.js';
@@ -952,6 +953,33 @@ async function checkPayoutReconciliation(
       const reversedAnalytics = await payoutAnalytics();
       assert.equal(reversedAnalytics.settled.paidOutMinor, '0');
       assert.equal(reversedAnalytics.settled.feeRevenueMinor, '0');
+      const discardWrongDebit = new Error('Discard the synthetic payout settlement');
+      await assert.rejects(deps.db.$transaction(async tx => {
+        const period = analyticsPeriod({ from, to });
+        const adminBaseline = (await readAnalytics(tx, period)).settled;
+        const fund = { currency: 'LKR', purpose: 'service' as const };
+        const wrongDebit = await openAccount(tx, { ...fund, scope: 'sandbox:fixture:' + randomUUID(), kind: 'clearing' });
+        const payee = await openAccount(tx, { ...fund, scope: 'sandbox:manual-payouts', kind: 'clearing' });
+        const fees = await openAccount(tx, { ...fund, scope: 'platform:sandbox:manual:fees', kind: 'available' });
+        const id = randomUUID();
+        const journalId = await postJournal(tx, { ...fund, source: 'payout.sandbox.manual.settle', reference: id }, [
+          { accountId: wrongDebit.id, amountMinor: -100000n },
+          { accountId: payee.id, amountMinor: 95000n },
+          { accountId: fees.id, amountMinor: 5000n },
+        ]);
+        await tx.manualSandboxPayout.update({
+          where: { id: confirmed.id }, data: { supersededReversalId: reversed.reversal.id },
+        });
+        await tx.manualSandboxPayout.create({ data: {
+          id, payoutId: reserved.payout.id, revision: 3, testReference: 'SBX-' + randomUUID().toUpperCase(),
+          amountMinor: 95000, destinationRevision: reserved.payout.destinationRevision, recordedBy: admin.id,
+          recordReason: 'Synthetic settlement with the wrong account debit.', reviewedBy: reviewer.id,
+          reviewReason: 'Synthetic independent review.', reviewedAt: new Date(), journalId,
+        } });
+        assert.deepEqual((await readAnalytics(tx, period, provider.id)).settled, reversedAnalytics.settled);
+        assert.deepEqual((await readAnalytics(tx, period)).settled, adminBaseline);
+        throw discardWrongDebit;
+      }), error => error === discardWrongDebit);
       assert.deepEqual(await (await review(reviewer, confirmation)).json(), reversed);
       assert.deepEqual(await (await fetch(historyPath, admin)).json(), { items: [reversed, decision], nextBeforeRevision: null });
       assert.equal((await (await fetch(base + 'payouts/' + payoutId, provider)).json()).manualSandboxPayoutStatus, 'reversed');
@@ -1474,6 +1502,9 @@ async function checkPayoutReconciliation(
 
       const rollbackFixture = new Error('Discard the synthetic incorrect journal');
       await assert.rejects(deps.db.$transaction(async tx => {
+        const period = analyticsPeriod({ from, to });
+        const adminBaseline = (await readAnalytics(tx, period)).settled;
+        const providerBaseline = (await readAnalytics(tx, period, provider.id)).settled;
         const fund = { currency: 'LKR', purpose: 'service' as const };
         const clearing = await openAccount(tx, { ...fund, scope: 'gateway:stripe:test', kind: 'clearing' });
         const bank = await openAccount(tx, { ...fund, scope: 'gateway:stripe:test:bank', kind: 'clearing' });
@@ -1489,6 +1520,8 @@ async function checkPayoutReconciliation(
         assert.equal(invalid.passed, false);
         assert.equal(invalid.checks.settlementStatement, true);
         assert.equal(invalid.checks.settlementPosted, false);
+        assert.deepEqual((await readAnalytics(tx, period, provider.id)).settled, providerBaseline);
+        assert.deepEqual((await readAnalytics(tx, period)).settled, adminBaseline);
         throw rollbackFixture;
       }), error => error === rollbackFixture);
 
