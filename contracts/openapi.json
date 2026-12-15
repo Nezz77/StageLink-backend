@@ -53848,6 +53848,122 @@
         ]
       }
     },
+    "/api/v1/admin/payment-orders/{id}/capture-receipt-audit": {
+      "get": {
+        "operationId": "PaymentReconciliationController_auditReceipt",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "orderId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "receiptId": {
+                      "nullable": true,
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "gateway": {
+                      "nullable": true,
+                      "type": "string",
+                      "enum": [
+                        "stripe",
+                        "payhere"
+                      ]
+                    },
+                    "environment": {
+                      "type": "string",
+                      "enum": [
+                        "sandbox"
+                      ]
+                    },
+                    "captureEvidence": {
+                      "nullable": true,
+                      "type": "string",
+                      "enum": [
+                        "signed_callback",
+                        "audited_recovery",
+                        "unverified"
+                      ]
+                    },
+                    "passed": {
+                      "type": "boolean"
+                    },
+                    "checks": {
+                      "type": "object",
+                      "properties": {
+                        "captureVerified": {
+                          "type": "boolean"
+                        },
+                        "receiptMatchesCapture": {
+                          "type": "boolean"
+                        },
+                        "issuerRecorded": {
+                          "type": "boolean"
+                        },
+                        "pdfIntegrity": {
+                          "type": "string",
+                          "enum": [
+                            "verified",
+                            "not_ready",
+                            "unavailable",
+                            "legacy_unverified",
+                            "mismatch"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "captureVerified",
+                        "receiptMatchesCapture",
+                        "issuerRecorded",
+                        "pdfIntegrity"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "orderId",
+                    "receiptId",
+                    "gateway",
+                    "environment",
+                    "captureEvidence",
+                    "passed",
+                    "checks"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Payment reconciliation"
+        ]
+      }
+    },
     "/api/v1/admin/payment-orders/{id}/reconciliation/recover": {
       "post": {
         "operationId": "PaymentReconciliationController_recover",

@@ -3509,6 +3509,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/payment-orders/{id}/capture-receipt-audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PaymentReconciliationController_auditReceipt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/payment-orders/{id}/reconciliation/recover": {
         parameters: {
             query?: never;
@@ -21555,6 +21571,46 @@ export interface operations {
                             /** Format: date-time */
                             createdAt: string;
                         }[];
+                    };
+                };
+            };
+        };
+    };
+    PaymentReconciliationController_auditReceipt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        orderId: string;
+                        /** Format: uuid */
+                        receiptId: string | null;
+                        /** @enum {string|null} */
+                        gateway: "stripe" | "payhere" | null;
+                        /** @enum {string} */
+                        environment: "sandbox";
+                        /** @enum {string|null} */
+                        captureEvidence: "signed_callback" | "audited_recovery" | "unverified" | null;
+                        passed: boolean;
+                        checks: {
+                            captureVerified: boolean;
+                            receiptMatchesCapture: boolean;
+                            issuerRecorded: boolean;
+                            /** @enum {string} */
+                            pdfIntegrity: "verified" | "not_ready" | "unavailable" | "legacy_unverified" | "mismatch";
+                        };
                     };
                 };
             };

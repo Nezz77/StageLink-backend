@@ -70,6 +70,19 @@ export const documentKey = (id: string, renderId: string) => 'booking-documents/
 export const maxBookingDocumentBytes = 1024 * 1024;
 export const bookingDocumentBytesMatch = (record: Pick<BookingDocument, 'pdfByteLength' | 'pdfSha256'>, bytes: Buffer) =>
   bytes.length === record.pdfByteLength && createHash('sha256').update(bytes).digest('hex') === record.pdfSha256;
+export const bookingPdfIntegrityStatus = z.enum(['verified', 'not_ready', 'unavailable', 'legacy_unverified', 'mismatch']);
+
+export async function bookingPdfIntegrity(store: MediaStore, row: BookingDocument): Promise<z.infer<typeof bookingPdfIntegrityStatus>> {
+  if (row.status !== 'ready' || !row.renderId) return 'not_ready';
+  if (row.pdfSha256 === null || row.pdfByteLength === null) return 'legacy_unverified';
+  try {
+    const bytes = await store.get(documentKey(row.id, row.renderId), maxBookingDocumentBytes);
+    return bytes.subarray(0, 5).toString() === '%PDF-' && bookingDocumentBytesMatch(row, bytes) ? 'verified' : 'mismatch';
+  } catch {
+    return 'unavailable';
+  }
+}
+
 export const documentNumber = (kind: BookingDocumentKind, id: string) =>
   ({ invoice: 'INV', receipt: 'RCT', settlement: 'SET' })[kind] + '-' + id.toUpperCase();
 

@@ -1,19 +1,17 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
-import type { BookingDocument, Prisma } from '../../../generated/prisma/client.js';
-import { bookingDocumentBytesMatch, documentKey, documentSnapshot, maxBookingDocumentBytes } from '../../../shared/booking-documents.js';
-import type { MediaStore } from '../../../shared/media-store.js';
+import type { Prisma } from '../../../generated/prisma/client.js';
+import { bookingPdfIntegrityStatus, documentSnapshot } from '../../../shared/booking-documents.js';
 import { PublicError } from '../auth/errors.js';
 import { acceptedQuotationArtifact } from './quotations.js';
 
-const pdfIntegrity = z.enum(['verified', 'not_ready', 'unavailable', 'legacy_unverified', 'mismatch']);
 export const invoiceAudit = z.object({
   documentId: z.uuid(), bookingId: z.uuid(), agreementId: z.uuid().nullable(),
   environment: z.literal('sandbox'), passed: z.boolean(),
   checks: z.object({
     acceptedAgreement: z.boolean(), agreementIntegrity: z.boolean(), invoiceMatchesAgreement: z.boolean(),
-    issuerRecorded: z.boolean(), pdfIntegrity,
+    issuerRecorded: z.boolean(), pdfIntegrity: bookingPdfIntegrityStatus,
   }),
 });
 
@@ -54,15 +52,4 @@ export async function readInvoiceAudit(tx: Prisma.TransactionClient, id: string)
   }
   return { row, agreementId: agreement?.id ?? null,
     checks: { acceptedAgreement, agreementIntegrity, invoiceMatchesAgreement, issuerRecorded: Boolean(invoice?.issuer) } };
-}
-
-export async function invoicePdfIntegrity(store: MediaStore, row: BookingDocument): Promise<z.infer<typeof pdfIntegrity>> {
-  if (row.status !== 'ready' || !row.renderId) return 'not_ready';
-  if (row.pdfSha256 === null || row.pdfByteLength === null) return 'legacy_unverified';
-  try {
-    const bytes = await store.get(documentKey(row.id, row.renderId), maxBookingDocumentBytes);
-    return bytes.subarray(0, 5).toString() === '%PDF-' && bookingDocumentBytesMatch(row, bytes) ? 'verified' : 'mismatch';
-  } catch {
-    return 'unavailable';
-  }
 }

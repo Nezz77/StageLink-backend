@@ -203,6 +203,11 @@ test('checkout deadlines and PayHere capture timing follow PostgreSQL across API
       assert.equal(reconciled.body.captureEvidence, 'signed_callback');
       assert.equal(reconciled.body.assessment, 'consistent');
       assert.doesNotMatch(JSON.stringify(reconciled.body), /320025071279/);
+      const receipt = await request('admin/payment-orders/' + advance + '/capture-receipt-audit', undefined, adminHeaders);
+      assert.equal(receipt.status, 200);
+      assert.equal(receipt.body.captureEvidence, 'signed_callback');
+      assert.equal(receipt.body.checks.receiptMatchesCapture, true);
+      assert.equal(receipt.body.checks.pdfIntegrity, 'not_ready');
       assert.deepEqual((await request(newOptionsPath(near.id))).body.items, []);
       await deps.db.bookingCompletion.create({ data: {
         bookingId: near.id, reportedBy: providerId, reportedAt: await databaseNow(deps.db),
