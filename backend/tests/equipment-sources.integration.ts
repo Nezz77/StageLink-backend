@@ -73,6 +73,15 @@ test('equipment lookup retains approved sources, matches exact models and hides 
     assert.equal((await request(admin, catalog, { ...source, model: 'x-12' })).status, 409);
     assert.equal((await request(admin, catalog)).data.items.some((item: { id: string }) => item.id === approved.data.id), true);
 
+    const references = 'public/equipment-references';
+    const anonymousCatalog = await fetch(root + references + '?q=X-12');
+    assert.equal(anonymousCatalog.status, 200);
+    const reference = (await anonymousCatalog.json()).items.find((item: { id: string }) => item.id === approved.data.id);
+    assert.equal(reference.model, source.model);
+    assert.deepEqual(reference.specs, source.specs);
+    assert.equal(Object.hasOwn(reference, 'approvedBy'), false);
+    assert.equal((await fetch(root + references + '?cursor=bad')).status, 400);
+
     const input = { requestKey: randomUUID(), manufacturer: ' fixture   AUDIO ', model: 'x-12' };
     assert.equal((await request(customer, search, input)).status, 403);
     const matched = await request(renter, search, input);
@@ -132,6 +141,8 @@ test('equipment lookup retains approved sources, matches exact models and hides 
     const retired = await request(admin, catalog + '/' + approved.data.id + '/retire', { reason: 'Reference was withdrawn.' });
     assert.equal(retired.status, 200);
     assert.ok(retired.data.retiredAt);
+    const referencesAfterRetirement = await fetch(root + references + '?q=X-12');
+    assert.equal((await referencesAfterRetirement.json()).items.some((item: { id: string }) => item.id === approved.data.id), false);
     const withdrawn = await request(renter, lookup);
     assert.deepEqual(withdrawn.data.suggestion, { ...snapshot, match: 'withdrawn', specs: {} });
     assert.deepEqual(await request(renter, search, input), withdrawn);
