@@ -32,8 +32,16 @@ const retirement = z.object({ reason: label(500) }).strict();
 const citation = z.object({
   id: z.uuid(), url: referenceUrl, title: z.string(), locator: z.string().nullable(), approvedAt: z.iso.datetime(),
 });
-const adminSource = citation.extend({
+const publicSource = citation.extend({
   manufacturer: z.string(), model: z.string(), specs: factualSpecs,
+});
+export const publicEquipmentReferencePage = z.object({
+  items: z.array(publicSource), nextCursor: z.uuid().nullable(),
+});
+const publicReferenceQuery = z.object({
+  cursor: z.uuid().optional(), q: label(120).optional(),
+});
+const adminSource = publicSource.extend({
   approvedBy: z.uuid(), retiredAt: z.iso.datetime().nullable(),
   retiredBy: z.uuid().nullable(), retirementReason: z.string().nullable(),
 });
@@ -99,6 +107,25 @@ function present(row: EquipmentSpecSource) {
     ...cite(row), manufacturer, model, specs: factualSpecs.parse(row.specs),
     approvedBy, retiredAt: retiredAt?.toISOString() ?? null, retiredBy, retirementReason,
   };
+}
+
+export async function publicEquipmentReferences(db: Prisma.TransactionClient, raw: unknown) {
+  const { cursor, q } = parse(publicReferenceQuery, raw);
+  const pageSize = 24;
+  const rows = await db.equipmentSpecSource.findMany({
+    where: {
+      retiredAt: null, id: cursor ? { gt: cursor } : undefined,
+      AND: q ? equipmentKey(q).split(' ').map(term => ({ OR: [
+        { manufacturerKey: { contains: term } },
+        { modelKey: { contains: term } },
+      ] })) : undefined,
+    },
+    orderBy: { id: 'asc' }, take: pageSize + 1,
+  });
+  const items = rows.slice(0, pageSize).map(row => ({
+    ...cite(row), manufacturer: row.manufacturer, model: row.model, specs: factualSpecs.parse(row.specs),
+  }));
+  return { items, nextCursor: rows.length > pageSize ? items[pageSize - 1]!.id : null };
 }
 
 export async function sourcedEquipmentSuggestion(

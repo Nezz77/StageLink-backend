@@ -1,9 +1,10 @@
-import { Controller, Get } from '@nestjs/common';
-import { ApiOkResponse, ApiTags, type SchemaObject } from '@nestjs/swagger';
+import { Controller, Get, Query } from '@nestjs/common';
+import { ApiOkResponse, ApiQuery, ApiTags, type SchemaObject } from '@nestjs/swagger';
 import { z } from 'zod';
 import type { Resources } from '../../../shared/resources.js';
 import type { Prisma } from '../../../generated/prisma/client.js';
 import { databaseNow } from '../../../shared/database-clock.js';
+import { publicEquipmentReferences, publicEquipmentReferencePage } from '../ai/equipment-sources.js';
 import { featuredGig, gigSummary, presentFeaturedGig, presentGigSummary, publicGigFilter, publicGigInclude } from './gigs.js';
 import { rentalSummary, presentRentalSummary, publicRentalFilter, publicRentalInclude } from './rentals.js';
 
@@ -35,6 +36,14 @@ export function makePublicFeedController(db: Resources['db']) {
   @ApiTags('Public catalog')
   @Controller('public')
   class PublicFeedController {
+    @Get('equipment-references')
+    @ApiQuery({ name: 'cursor', required: false, type: String })
+    @ApiQuery({ name: 'q', required: false, type: String })
+    @ApiOkResponse({ schema: schema(publicEquipmentReferencePage) })
+    equipmentReferences(@Query('cursor') cursor?: string, @Query('q') q?: string) {
+      return publicEquipmentReferences(db, { cursor, q });
+    }
+
     @Get('feed')
     @ApiOkResponse({ schema: schema(feed) })
     async feed() {

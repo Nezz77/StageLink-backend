@@ -2309,6 +2309,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/equipment-references": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PublicFeedController_equipmentReferences"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/public/feed": {
         parameters: {
             query?: never;
@@ -16143,6 +16159,49 @@ export interface operations {
                             portfolioItemId: string;
                             mime: string;
                         }[];
+                    };
+                };
+            };
+        };
+    };
+    PublicFeedController_equipmentReferences: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uri */
+                            url: string;
+                            title: string;
+                            locator: string | null;
+                            /** Format: date-time */
+                            approvedAt: string;
+                            manufacturer: string;
+                            model: string;
+                            specs: {
+                                specWattage?: string;
+                                specSpl?: string;
+                                specFrequency?: string;
+                                specWeight?: string;
+                            };
+                        }[];
+                        /** Format: uuid */
+                        nextCursor: string | null;
                     };
                 };
             };
