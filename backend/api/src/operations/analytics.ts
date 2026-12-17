@@ -85,18 +85,16 @@ async function financialFacts(tx: Prisma.TransactionClient, period: Period, prov
       WHERE posted_at >= ${period.from} AND posted_at < ${period.to} AND currency = ${period.currency}
     ),
     captures AS (
-      SELECT j.*, o.booking_id, o.id AS order_id
+      SELECT j.*, a.order_id, ${captureGateways.payhere.clearingScope}::text AS clearing_scope
       FROM journal j
       JOIN payhere_events e ON e.journal_id = j.id
       JOIN payhere_attempts a ON a.id = e.attempt_id
-      JOIN payment_orders o ON o.id = a.order_id
-      WHERE j.source = 'payhere.sandbox.capture' AND e.status_code = '2'
+      WHERE j.source = ${captureGateways.payhere.journalSource} AND j.reference = a.id::text AND e.status_code = '2'
       UNION ALL
-      SELECT j.*, o.booking_id, o.id AS order_id
+      SELECT j.*, a.order_id, ${captureGateways.stripe.clearingScope}::text AS clearing_scope
       FROM journal j
       JOIN stripe_attempts a ON a.journal_id = j.id
-      JOIN payment_orders o ON o.id = a.order_id
-      WHERE j.source = 'stripe.test.capture'
+      WHERE j.source = ${captureGateways.stripe.journalSource} AND j.reference = a.session_id
     ),
     ${payoutAndFeeFacts},
     refund_settlements AS (
@@ -136,15 +134,23 @@ async function financialFacts(tx: Prisma.TransactionClient, period: Period, prov
         )
     ),
     events(at, booking_id, metric, minor) AS (
-      SELECT c.posted_at, c.booking_id,
-        CASE WHEN a.scope = 'sandbox:review:' || c.order_id THEN 'captureReviewMinor'
+      SELECT c.posted_at, o.booking_id,
+        CASE WHEN a.scope = 'sandbox:review:' || o.id THEN 'captureReviewMinor'
              WHEN c.purpose = 'deposit' THEN 'depositCapturedMinor'
              ELSE 'serviceCapturedMinor' END,
         e.amount_minor
       FROM captures c
-      JOIN journal_entries e ON e.transaction_id = c.id AND e.amount_minor > 0
+      JOIN payment_orders o ON o.id = c.order_id AND o.currency = c.currency
+      JOIN journal_entries e ON e.transaction_id = c.id AND e.amount_minor = o.amount_minor
       JOIN financial_accounts a ON a.id = e.account_id AND a.kind = 'available'
-        AND a.scope IN ('sandbox:review:' || c.order_id, 'sandbox:booking:' || c.booking_id)
+        AND a.scope IN ('sandbox:review:' || o.id, 'sandbox:booking:' || o.booking_id)
+      WHERE c.purpose::text = CASE WHEN o.purpose = 'deposit' THEN 'deposit' ELSE 'service' END
+        AND (SELECT count(*) FROM journal_entries line WHERE line.transaction_id = c.id) = 2
+        AND EXISTS (
+          SELECT 1 FROM journal_entries debit
+          JOIN financial_accounts clearing ON clearing.id = debit.account_id AND clearing.kind = 'clearing'
+          WHERE debit.transaction_id = c.id AND debit.amount_minor = -o.amount_minor AND clearing.scope = c.clearing_scope
+        )
       UNION ALL
       SELECT j.posted_at, p.booking_id, split.metric, split.minor
       FROM journal j JOIN payout_orders p ON p.reservation_id = j.id

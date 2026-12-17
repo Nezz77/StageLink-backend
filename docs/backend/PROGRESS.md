@@ -1,6 +1,14 @@
 # StageLink backend checkpoint
 
-Updated 17 December 2026 with the local release recovery rehearsal. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+Updated 17 December 2026 with local capture reconciliation and release recovery. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+
+## 17 December local capture reporting reconciliation
+
+The administrator and provider reports now require a Stripe or PayHere capture to match the linked order, provider reference, order currency and payment purpose. The journal must contain the full order amount as a credit to the booking or capture-review account and a matching debit to the correct gateway clearing account. Foreign-currency Stripe captures retain the LKR ledger amount for reporting.
+
+A PostgreSQL regression reproduced an overcount of 4,550,008 minor units for a provider whose valid service capture was 650,001. The fix excludes incorrect amounts, references, clearing accounts, payment purposes and postings with extra entries. The same fixture verifies valid service, deposit and review totals, daily and period agreement, administrator aggregation, and isolation from another provider. Type checking, 149 unit tests and 60 integration tests passed. The generated API contracts matched the existing contract files.
+
+The local service inventory confirmed Stripe test checkout credentials and the signing secret are configured. Stripe test transfers are disabled. The local backend lacks PayHere sandbox checkout and retrieval credentials, a Text.lk token, and a registered document issuer. The worker uses Mailpit. The applicable merchant evidence, external email and handset receipts, and production release sign-off remain recorded in the [completion backlog](StageLink-Completion-Backlog.md#evidence-required-for-open-backend-checks).
 
 ## 17 December local checkout and listing photo recovery
 
