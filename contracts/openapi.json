@@ -29391,6 +29391,15 @@
                         "minimum": 0,
                         "exclusiveMinimum": true,
                         "maximum": 2147483647
+                      },
+                      "photoItemIds": {
+                        "maxItems": 5,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        }
                       }
                     },
                     "required": [
@@ -29404,7 +29413,8 @@
                       "packages",
                       "revision",
                       "status",
-                      "publishedVersion"
+                      "publishedVersion",
+                      "photoItemIds"
                     ],
                     "additionalProperties": false
                   }
@@ -29543,6 +29553,15 @@
                         "addons"
                       ],
                       "additionalProperties": false
+                    }
+                  },
+                  "photoItemIds": {
+                    "maxItems": 5,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                     }
                   }
                 },
@@ -29720,6 +29739,15 @@
                       "minimum": 0,
                       "exclusiveMinimum": true,
                       "maximum": 2147483647
+                    },
+                    "photoItemIds": {
+                      "maxItems": 5,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
                     }
                   },
                   "required": [
@@ -29733,7 +29761,8 @@
                     "packages",
                     "revision",
                     "status",
-                    "publishedVersion"
+                    "publishedVersion",
+                    "photoItemIds"
                   ],
                   "additionalProperties": false
                 }
@@ -29883,6 +29912,15 @@
                         "addons"
                       ],
                       "additionalProperties": false
+                    }
+                  },
+                  "photoItemIds": {
+                    "maxItems": 5,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                     }
                   },
                   "revision": {
@@ -30067,6 +30105,15 @@
                       "minimum": 0,
                       "exclusiveMinimum": true,
                       "maximum": 2147483647
+                    },
+                    "photoItemIds": {
+                      "maxItems": 5,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
                     }
                   },
                   "required": [
@@ -30080,7 +30127,8 @@
                     "packages",
                     "revision",
                     "status",
-                    "publishedVersion"
+                    "publishedVersion",
+                    "photoItemIds"
                   ],
                   "additionalProperties": false
                 }
@@ -30307,6 +30355,15 @@
                       "minimum": 0,
                       "exclusiveMinimum": true,
                       "maximum": 2147483647
+                    },
+                    "photoItemIds": {
+                      "maxItems": 5,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
                     }
                   },
                   "required": [
@@ -30320,7 +30377,8 @@
                     "packages",
                     "revision",
                     "status",
-                    "publishedVersion"
+                    "publishedVersion",
+                    "photoItemIds"
                   ],
                   "additionalProperties": false
                 }
@@ -30506,6 +30564,34 @@
                             ],
                             "additionalProperties": false
                           },
+                          "photos": {
+                            "maxItems": 5,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "itemId": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "assetId": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "caption": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "itemId",
+                                "assetId",
+                                "caption"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
                           "ratingSummary": {
                             "type": "object",
                             "properties": {
@@ -30536,6 +30622,7 @@
                           "version",
                           "currency",
                           "artist",
+                          "photos",
                           "ratingSummary"
                         ],
                         "additionalProperties": false
@@ -30746,6 +30833,34 @@
                         "category"
                       ],
                       "additionalProperties": false
+                    },
+                    "photos": {
+                      "maxItems": 5,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "itemId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "assetId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "caption": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "itemId",
+                          "assetId",
+                          "caption"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -30757,7 +30872,8 @@
                     "version",
                     "currency",
                     "packages",
-                    "artist"
+                    "artist",
+                    "photos"
                   ],
                   "additionalProperties": false
                 }
@@ -31127,6 +31243,15 @@
                         "minimum": 0,
                         "exclusiveMinimum": true,
                         "maximum": 2147483647
+                      },
+                      "photoItemIds": {
+                        "maxItems": 5,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        }
                       }
                     },
                     "required": [
@@ -31147,7 +31272,8 @@
                       "depositPolicy",
                       "revision",
                       "status",
-                      "publishedVersion"
+                      "publishedVersion",
+                      "photoItemIds"
                     ],
                     "additionalProperties": false
                   }
@@ -31280,6 +31406,15 @@
                         "quantity"
                       ],
                       "additionalProperties": false
+                    }
+                  },
+                  "photoItemIds": {
+                    "maxItems": 5,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                     }
                   }
                 },
@@ -31561,6 +31696,15 @@
                       "minimum": 0,
                       "exclusiveMinimum": true,
                       "maximum": 2147483647
+                    },
+                    "photoItemIds": {
+                      "maxItems": 5,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
                     }
                   },
                   "required": [
@@ -31581,7 +31725,8 @@
                     "depositPolicy",
                     "revision",
                     "status",
-                    "publishedVersion"
+                    "publishedVersion",
+                    "photoItemIds"
                   ],
                   "additionalProperties": false
                 }
@@ -31723,6 +31868,15 @@
                         "quantity"
                       ],
                       "additionalProperties": false
+                    }
+                  },
+                  "photoItemIds": {
+                    "maxItems": 5,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                     }
                   }
                 },
@@ -32005,6 +32159,15 @@
                       "minimum": 0,
                       "exclusiveMinimum": true,
                       "maximum": 2147483647
+                    },
+                    "photoItemIds": {
+                      "maxItems": 5,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
                     }
                   },
                   "required": [
@@ -32025,7 +32188,8 @@
                     "depositPolicy",
                     "revision",
                     "status",
-                    "publishedVersion"
+                    "publishedVersion",
+                    "photoItemIds"
                   ],
                   "additionalProperties": false
                 }
@@ -32446,6 +32610,15 @@
                       "minimum": 0,
                       "exclusiveMinimum": true,
                       "maximum": 2147483647
+                    },
+                    "photoItemIds": {
+                      "maxItems": 5,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
                     }
                   },
                   "required": [
@@ -32466,7 +32639,8 @@
                     "depositPolicy",
                     "revision",
                     "status",
-                    "publishedVersion"
+                    "publishedVersion",
+                    "photoItemIds"
                   ],
                   "additionalProperties": false
                 }
@@ -32794,6 +32968,15 @@
                       "minimum": 0,
                       "exclusiveMinimum": true,
                       "maximum": 2147483647
+                    },
+                    "photoItemIds": {
+                      "maxItems": 5,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
                     }
                   },
                   "required": [
@@ -32814,7 +32997,8 @@
                     "depositPolicy",
                     "revision",
                     "status",
-                    "publishedVersion"
+                    "publishedVersion",
+                    "photoItemIds"
                   ],
                   "additionalProperties": false
                 }
@@ -33100,6 +33284,34 @@
                         "city"
                       ],
                       "additionalProperties": false
+                    },
+                    "photos": {
+                      "maxItems": 5,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "itemId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "assetId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "caption": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "itemId",
+                          "assetId",
+                          "caption"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -33117,7 +33329,8 @@
                     "venueCapacity",
                     "bundleItems",
                     "depositPolicy",
-                    "storefront"
+                    "storefront",
+                    "photos"
                   ],
                   "additionalProperties": false
                 }
@@ -33486,6 +33699,34 @@
                             ],
                             "additionalProperties": false
                           },
+                          "photos": {
+                            "maxItems": 5,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "itemId": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "assetId": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "caption": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "itemId",
+                                "assetId",
+                                "caption"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
                           "ratingSummary": {
                             "type": "object",
                             "properties": {
@@ -33524,6 +33765,7 @@
                           "bundleItems",
                           "depositPolicy",
                           "storefront",
+                          "photos",
                           "ratingSummary"
                         ],
                         "additionalProperties": false
@@ -34829,6 +35071,34 @@
                               "category"
                             ],
                             "additionalProperties": false
+                          },
+                          "photos": {
+                            "maxItems": 5,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "itemId": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "assetId": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "caption": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "itemId",
+                                "assetId",
+                                "caption"
+                              ],
+                              "additionalProperties": false
+                            }
                           }
                         },
                         "required": [
@@ -34838,7 +35108,8 @@
                           "ownerId",
                           "version",
                           "currency",
-                          "artist"
+                          "artist",
+                          "photos"
                         ],
                         "additionalProperties": false
                       }
@@ -34930,6 +35201,34 @@
                               "city"
                             ],
                             "additionalProperties": false
+                          },
+                          "photos": {
+                            "maxItems": 5,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "itemId": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "assetId": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "caption": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "itemId",
+                                "assetId",
+                                "caption"
+                              ],
+                              "additionalProperties": false
+                            }
                           }
                         },
                         "required": [
@@ -34943,7 +35242,8 @@
                           "hourlyRateMinor",
                           "weeklyRateMinor",
                           "venueCapacity",
-                          "storefront"
+                          "storefront",
+                          "photos"
                         ],
                         "additionalProperties": false
                       }
@@ -35197,6 +35497,34 @@
                               "category"
                             ],
                             "additionalProperties": false
+                          },
+                          "photos": {
+                            "maxItems": 5,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "itemId": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "assetId": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "caption": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "itemId",
+                                "assetId",
+                                "caption"
+                              ],
+                              "additionalProperties": false
+                            }
                           }
                         },
                         "required": [
@@ -35207,7 +35535,8 @@
                           "version",
                           "currency",
                           "packages",
-                          "artist"
+                          "artist",
+                          "photos"
                         ],
                         "additionalProperties": false
                       }
@@ -60282,6 +60611,12 @@
                         "type": "integer",
                         "minimum": 1,
                         "maximum": 2147483647
+                      },
+                      "embedded": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
                       }
                     },
                     "required": [
@@ -60292,7 +60627,14 @@
                   },
                   {
                     "type": "object",
-                    "properties": {},
+                    "properties": {
+                      "embedded": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
                     "additionalProperties": false
                   }
                 ]
@@ -60306,23 +60648,45 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "url": {
-                      "type": "string",
-                      "format": "uri"
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "expiresAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        }
+                      },
+                      "required": [
+                        "url",
+                        "expiresAt"
+                      ],
+                      "additionalProperties": false
                     },
-                    "expiresAt": {
-                      "type": "string",
-                      "format": "date-time",
-                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    {
+                      "type": "object",
+                      "properties": {
+                        "clientSecret": {
+                          "type": "string"
+                        },
+                        "expiresAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        }
+                      },
+                      "required": [
+                        "clientSecret",
+                        "expiresAt"
+                      ],
+                      "additionalProperties": false
                     }
-                  },
-                  "required": [
-                    "url",
-                    "expiresAt"
-                  ],
-                  "additionalProperties": false
+                  ]
                 }
               }
             }
