@@ -1,6 +1,14 @@
 # StageLink backend checkpoint
 
-Updated 17 December 2026 with local capture reconciliation and release recovery. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+Updated 17 December 2026 with local Stripe test evidence, capture reconciliation and release recovery. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+
+## 17 December local Stripe test captures and payout eligibility
+
+A read-only audit matched all three paid LKR Stripe test advances in the local PostgreSQL database to their Stripe Checkout Sessions and completion events. Stripe returned HTTP 200 for each session and event. The attempt reference, charge currency, amount, expiry and paid state matched. Stripe reported custom checkout for the two payments entered in the flipping card and hosted checkout for the third. Each local capture linked exactly one signed event to a matching journal and a private receipt whose stored PDF hash verified.
+
+The same Stripe test key returned a Singapore account with `charges_enabled=false`, zero connected accounts and no available LKR card balance. The country specification listed LKR as a payment currency and omitted it from bank account currencies. This provides evidence for local test payments. The payout check still requires an eligible connected account, a supported LKR bank route, and a matched transfer and bank settlement. [Stripe country specifications](https://docs.stripe.com/api/country_specs/object) · [Stripe account fields](https://docs.stripe.com/api/accounts/object).
+
+The local database had no audited recovery actions, confirmed PayHere captures, settled Stripe refunds or Stripe bank payouts at the time of inspection. The audit read existing payments and receipts. It did not create a charge, trigger a payout, or change a deployment. [P11 and P12 evidence requirements](StageLink-Completion-Backlog.md#evidence-required-for-open-backend-checks).
 
 ## 17 December local capture reporting reconciliation
 
