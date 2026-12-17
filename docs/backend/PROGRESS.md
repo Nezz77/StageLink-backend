@@ -1,6 +1,16 @@
 # StageLink backend checkpoint
 
-Updated 15 December 2026 against the Mac preview release. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+Updated 17 December 2026 with the local release recovery rehearsal. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+
+## 17 December local checkout and listing photo recovery
+
+An isolated Docker rehearsal used the previous backend image (schema `20261214204500_stripe_reviewed_capture_refunds`) and the image built from `50febcb` (schema `20261216185000_stripe_embedded_checkout`, fingerprint `f04a064a15c460f53854120a818f541d35fe41ec29b422b233093f0251021b02`). It backed up PostgreSQL and private object storage, applied all three new migrations, and confirmed that the second migration run had nothing pending. The original receipt and sessions survived the upgrade. Existing Stripe attempts kept hosted mode, and the existing gig and rental versions started with empty photo selections.
+
+The updated backend accepted the same signed synthetic Stripe completion event twice, stored one event, marked the embedded advance paid, and rendered its private receipt with the SGD charge and LKR ledger amount. Restoring the upgraded database and object archive preserved both PDF hashes, the paid order, the original sessions, and the order of the selected gig and rental photos. The customer and verified administrator could download both receipts. Anonymous and unrelated signed-in requests returned 401 and 404 respectively.
+
+Both previous-image health endpoints returned 503 against the upgraded schema. Restoring the matched pre-upgrade PostgreSQL and object archives brought the previous API and worker back to ready and recovered the original private receipt byte for byte. Reapplying the migrations preserved the original receipt, sessions and defaults. The pre-upgrade archives contain records through the snapshot time. Preserve upgraded records separately if writes occurred after that snapshot.
+
+The rehearsal used private local networks and synthetic credentials. Cleanup removed both test stacks and their temporary archives. P18 still requires live settlement totals and production release sign-off. [Backend PR #251](https://github.com/Nezz77/StageLink-backend/pull/251) · [P18 evidence requirements](StageLink-Completion-Backlog.md#evidence-required-for-open-backend-checks).
 
 ## 15 December public frontend release verification
 
