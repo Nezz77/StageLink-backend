@@ -14782,6 +14782,7 @@ export interface operations {
                         /** @enum {string} */
                         status: "draft" | "published" | "paused" | "archived";
                         publishedVersion: number | null;
+                        photoItemIds: string[];
                     }[];
                 };
             };
@@ -14817,6 +14818,7 @@ export interface operations {
                             priceMinor: number;
                         }[];
                     }[];
+                    photoItemIds?: string[];
                 };
             };
         };
@@ -14858,6 +14860,7 @@ export interface operations {
                         /** @enum {string} */
                         status: "draft" | "published" | "paused" | "archived";
                         publishedVersion: number | null;
+                        photoItemIds: string[];
                     };
                 };
             };
@@ -14895,6 +14898,7 @@ export interface operations {
                             priceMinor: number;
                         }[];
                     }[];
+                    photoItemIds?: string[];
                     revision: number;
                 };
             };
@@ -14937,6 +14941,7 @@ export interface operations {
                         /** @enum {string} */
                         status: "draft" | "published" | "paused" | "archived";
                         publishedVersion: number | null;
+                        photoItemIds: string[];
                     };
                 };
             };
@@ -14998,6 +15003,7 @@ export interface operations {
                         /** @enum {string} */
                         status: "draft" | "published" | "paused" | "archived";
                         publishedVersion: number | null;
+                        photoItemIds: string[];
                     };
                 };
             };
@@ -15048,6 +15054,13 @@ export interface operations {
                                 /** @enum {string} */
                                 category: "Vocalist" | "Band" | "DJ" | "Dancer" | "Instrumentalist";
                             };
+                            photos: {
+                                /** Format: uuid */
+                                itemId: string;
+                                /** Format: uuid */
+                                assetId: string;
+                                caption: string;
+                            }[];
                             ratingSummary: {
                                 average: number | null;
                                 count: number;
@@ -15110,6 +15123,13 @@ export interface operations {
                             /** @enum {string} */
                             category: "Vocalist" | "Band" | "DJ" | "Dancer" | "Instrumentalist";
                         };
+                        photos: {
+                            /** Format: uuid */
+                            itemId: string;
+                            /** Format: uuid */
+                            assetId: string;
+                            caption: string;
+                        }[];
                     };
                 };
             };
@@ -15222,6 +15242,7 @@ export interface operations {
                         /** @enum {string} */
                         status: "draft" | "published" | "paused" | "archived";
                         publishedVersion: number | null;
+                        photoItemIds: string[];
                     }[];
                 };
             };
@@ -15260,6 +15281,7 @@ export interface operations {
                         listingId: string;
                         quantity: number;
                     }[];
+                    photoItemIds?: string[];
                 };
             };
         };
@@ -15326,6 +15348,7 @@ export interface operations {
                         /** @enum {string} */
                         status: "draft" | "published" | "paused" | "archived";
                         publishedVersion: number | null;
+                        photoItemIds: string[];
                     };
                 };
             };
@@ -15365,6 +15388,7 @@ export interface operations {
                         listingId: string;
                         quantity: number;
                     }[];
+                    photoItemIds?: string[];
                 };
             };
         };
@@ -15431,6 +15455,7 @@ export interface operations {
                         /** @enum {string} */
                         status: "draft" | "published" | "paused" | "archived";
                         publishedVersion: number | null;
+                        photoItemIds: string[];
                     };
                 };
             };
@@ -15537,6 +15562,7 @@ export interface operations {
                         /** @enum {string} */
                         status: "draft" | "published" | "paused" | "archived";
                         publishedVersion: number | null;
+                        photoItemIds: string[];
                     };
                 };
             };
@@ -15623,6 +15649,7 @@ export interface operations {
                         /** @enum {string} */
                         status: "draft" | "published" | "paused" | "archived";
                         publishedVersion: number | null;
+                        photoItemIds: string[];
                     };
                 };
             };
@@ -15700,6 +15727,13 @@ export interface operations {
                             displayName: string;
                             city: string;
                         };
+                        photos: {
+                            /** Format: uuid */
+                            itemId: string;
+                            /** Format: uuid */
+                            assetId: string;
+                            caption: string;
+                        }[];
                     };
                 };
             };
@@ -15790,6 +15824,13 @@ export interface operations {
                                 displayName: string;
                                 city: string;
                             };
+                            photos: {
+                                /** Format: uuid */
+                                itemId: string;
+                                /** Format: uuid */
+                                assetId: string;
+                                caption: string;
+                            }[];
                             ratingSummary: {
                                 average: number | null;
                                 count: number;
@@ -16238,6 +16279,13 @@ export interface operations {
                                 /** @enum {string} */
                                 category: "Vocalist" | "Band" | "DJ" | "Dancer" | "Instrumentalist";
                             };
+                            photos: {
+                                /** Format: uuid */
+                                itemId: string;
+                                /** Format: uuid */
+                                assetId: string;
+                                caption: string;
+                            }[];
                         }[];
                         rentals: {
                             title: string;
@@ -16258,6 +16306,13 @@ export interface operations {
                                 displayName: string;
                                 city: string;
                             };
+                            photos: {
+                                /** Format: uuid */
+                                itemId: string;
+                                /** Format: uuid */
+                                assetId: string;
+                                caption: string;
+                            }[];
                         }[];
                         announcements: {
                             /** Format: uuid */
@@ -16326,6 +16381,13 @@ export interface operations {
                                 /** @enum {string} */
                                 category: "Vocalist" | "Band" | "DJ" | "Dancer" | "Instrumentalist";
                             };
+                            photos: {
+                                /** Format: uuid */
+                                itemId: string;
+                                /** Format: uuid */
+                                assetId: string;
+                                caption: string;
+                            }[];
                         }[];
                     };
                 };
@@ -23715,7 +23777,12 @@ export interface operations {
                     /** @enum {string} */
                     currency: "LKR" | "SGD" | "USD";
                     amountMinor: number;
-                } | Record<string, never>;
+                    /** @enum {boolean} */
+                    embedded?: true;
+                } | {
+                    /** @enum {boolean} */
+                    embedded?: true;
+                };
             };
         };
         responses: {
@@ -23727,6 +23794,10 @@ export interface operations {
                     "application/json": {
                         /** Format: uri */
                         url: string;
+                        /** Format: date-time */
+                        expiresAt: string;
+                    } | {
+                        clientSecret: string;
                         /** Format: date-time */
                         expiresAt: string;
                     };

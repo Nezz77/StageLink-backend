@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { createStripeCheckout, validStripeSignature } from '../shared/payments/stripe.js';
+import { createStripeCheckout, retrieveStripeCheckout, validStripeSignature } from '../shared/payments/stripe.js';
 
 const secret = 'whsec_fixture';
 const attempt = {
@@ -53,5 +53,31 @@ test('Stripe requests stable idempotency and exact LKR minor units and checks th
     { ...session, url: 'https://checkout.stripe.com.evil.example' },
   ]) {
     await assert.rejects(createStripeCheckout('sk_test_fixture', attempt, async () => Response.json(response)));
+  }
+});
+
+test('embedded Stripe checkout keeps the order reference and requires a matching test client secret', async () => {
+  const embedded = { ...attempt, embedded: true };
+  const customSession = { ...session, url: null, client_secret: session.id + '_secret_example' };
+  const send: typeof fetch = async (_, init) => {
+    const fields = init?.body as URLSearchParams;
+    assert.equal(fields.get('ui_mode'), 'custom');
+    assert.equal(fields.get('return_url'), attempt.returnUrl);
+    assert.equal(fields.get('success_url'), null);
+    assert.equal(fields.get('cancel_url'), null);
+    assert.equal(fields.get('client_reference_id'), attempt.id);
+    return Response.json(customSession);
+  };
+
+  assert.deepEqual(await createStripeCheckout('sk_test_fixture', embedded, send), customSession);
+  const resumed = await retrieveStripeCheckout('sk_test_fixture', session.id, embedded, async (url, init) => {
+    assert.equal(url, 'https://api.stripe.com/v1/checkout/sessions/' + session.id);
+    assert.equal(init?.method, undefined);
+    return Response.json(customSession);
+  });
+  assert.deepEqual(resumed, customSession);
+
+  for (const response of [session, { ...customSession, client_secret: 'cs_test_other_secret_example' }]) {
+    await assert.rejects(createStripeCheckout('sk_test_fixture', embedded, async () => Response.json(response)));
   }
 });

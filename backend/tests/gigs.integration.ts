@@ -51,7 +51,18 @@ test('gig ownership, publication snapshots and concurrent revisions', async t =>
     const artist = await fixture('artist');
     const other = await fixture('artist');
     const admin = await fixture('admin');
-    const fields = { title: 'Acoustic set', description: 'A live performance', priceMinor: 1500000 };
+    const photoItemIds = [];
+    for (const [index, caption] of ['Cover', 'Gallery'].entries()) {
+      const asset = await deps.db.asset.create({ data: {
+        ownerId: artist.user.id, purpose: 'portfolio', filename: caption + '.png', mime: 'image/png',
+        bytes: 64, sha256: String(index).repeat(64), status: 'ready', expiresAt: new Date(),
+      } });
+      const item = await deps.db.portfolioItem.create({ data: {
+        ownerId: artist.user.id, kind: 'artist', assetId: asset.id, caption, transcript: '', status: 'approved',
+      } });
+      photoItemIds.push(item.id);
+    }
+    const fields = { title: 'Acoustic set', description: 'A live performance', priceMinor: 1500000, photoItemIds };
     assert.equal((await call('me/gigs', fields, admin)).status, 403);
     const created = await call('me/gigs', fields, artist);
     assert.equal(created.status, 200);
@@ -74,6 +85,15 @@ test('gig ownership, publication snapshots and concurrent revisions', async t =>
     assert.equal((await call('me/providers/artist/submit', { revision: 1 }, artist)).status, 200);
     const decision = { revision: 2, approved: true, reason: 'Approved artist profile for the catalog fixture' };
     assert.equal((await call(`admin/providers/${artist.user.id}/artist/decision`, decision, admin)).status, 200);
+    for (const count of [0, 1]) {
+      const draft = await call('me/gigs', { ...fields, photoItemIds: photoItemIds.slice(0, count) }, artist);
+      assert.equal(draft.status, 200);
+      const path = 'me/gigs/' + draft.data.id + '/status';
+      const denied = await call(path, { revision: 1, action: 'publish' }, artist);
+      assert.equal(denied.status, 409);
+      assert.equal(denied.data.code, 'GIG_PHOTOS_REQUIRED');
+      assert.equal((await call(path, { revision: 1, action: 'archive' }, artist)).status, 200);
+    }
 
     const calendarPath = `providers/${artist.user.id}/availability?startsAt=2028-01-01T00%3A00%3A00Z&endsAt=2028-02-01T00%3A00%3A00Z`;
     assert.equal((await call(calendarPath)).data.configured, false);
@@ -98,6 +118,7 @@ test('gig ownership, publication snapshots and concurrent revisions', async t =>
     assert.deepEqual((await call(calendarPath)).data.blocks, []);
 
     assert.equal((await call(privatePath + '/status', { revision: 1, action: 'publish' }, artist)).status, 200);
+    assert.deepEqual((await call(publicPath)).data.photos.map((photo: { itemId: string }) => photo.itemId), photoItemIds);
     const customer = await fixture('customer');
     const window = { startsAt: '2090-01-10T09:00:00+05:30', endsAt: '2090-01-10T11:00:00+05:30' };
     const booking = await call('bookings', {
@@ -278,6 +299,8 @@ test('gig ownership, publication snapshots and concurrent revisions', async t =>
       await deps.db.artistGigVersion.deleteMany({ where: { gig: owned } });
       await deps.db.artistGig.deleteMany({ where: owned });
       await deps.db.profileAudit.deleteMany({ where: { targetUserId: { in: ids } } });
+      await deps.db.portfolioItem.deleteMany({ where: owned });
+      await deps.db.asset.deleteMany({ where: owned });
       await deps.db.authUser.deleteMany({ where: { id: { in: ids } } });
       let cursor = '0';
       do {

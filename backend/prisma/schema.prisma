@@ -434,6 +434,7 @@ model ArtistGigVersion {
   description String @db.VarChar(2000)
   priceMinor Int @map("price_minor")
   packages Json @default("[]")
+  photoItemIds String[] @default([]) @map("photo_item_ids") @db.Uuid
   gig ArtistGig @relation("GigVersions", fields: [gigId], references: [id], onDelete: Restrict)
   publications ArtistGig[] @relation("GigPublication")
   embeddings ListingEmbedding[]
@@ -486,6 +487,7 @@ model RentalListingVersion {
   depositPolicy Json @default("{\"mode\":\"none\",\"currency\":\"LKR\"}") @map("deposit_policy")
   stockQuantity Int @map("stock_quantity")
   specs Json @default("{}")
+  photoItemIds String[] @default([]) @map("photo_item_ids") @db.Uuid
   listing RentalListing @relation("RentalVersions", fields: [listingId], references: [id], onDelete: Restrict)
   publications RentalListing[] @relation("RentalPublication")
   @@id([listingId, version])
@@ -996,6 +998,7 @@ model StripeAttempt {
   chargeAmountMinor Int? @map("charge_amount_minor")
   currencyRateUpdatedAt DateTime? @map("currency_rate_updated_at") @db.Timestamptz(3)
   sessionId String? @unique @map("session_id") @db.VarChar(150)
+  embedded Boolean @default(false)
   checkoutUrl String? @map("checkout_url") @db.VarChar(2048)
   returnUrl String @map("return_url") @db.VarChar(2048)
   createdAt DateTime @map("created_at") @db.Timestamptz(3)

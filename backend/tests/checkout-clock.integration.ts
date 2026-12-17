@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { SignJWT } from 'jose';
 import { createApp } from '../api/src/app.js';
@@ -26,6 +26,7 @@ if (config.NODE_ENV !== 'test' || !new URL(config.DATABASE_URL).pathname.endsWit
 test('checkout deadlines and PayHere capture timing follow PostgreSQL across API clocks', async t => {
   const localFetch = globalThis.fetch;
   const stripeExpiries: number[] = [];
+  const embeddedSessions = new Map<string, Record<string, unknown>>();
   let ratesReads = 0;
   const rateUpdated = Math.floor(Date.now() / 1000);
   const payHereCaptures = new Map<string, { amount: string; payment_id: string }>();
@@ -51,18 +52,27 @@ test('checkout deadlines and PayHere capture timing follow PostgreSQL across API
       return Response.json({ status: 1, data: [{ ...payHereCaptures.get(orderId), order_id: orderId, currency: 'LKR', status: 'RECEIVED' }] });
     }
     if (url.hostname !== 'api.stripe.com') return localFetch(input, init);
+    if (init?.method !== 'POST') {
+      const embedded = embeddedSessions.get(url.pathname.split('/').at(-1)!);
+      assert.ok(embedded);
+      return Response.json(embedded);
+    }
     assert.equal(url.pathname, '/v1/checkout/sessions');
-    assert.equal(init?.method, 'POST');
-    const body = init?.body as URLSearchParams;
+    const body = init.body as URLSearchParams;
     const expiresAt = Number(body.get('expires_at'));
     stripeExpiries.push(expiresAt);
     await beforeStripeResponse?.();
-    return Response.json({
-      object: 'checkout.session', id: 'cs_test_' + randomUUID().replaceAll('-', ''), livemode: false,
+    const id = 'cs_test_' + randomUUID().replaceAll('-', '');
+    const embedded = body.get('ui_mode') === 'custom';
+    const session = {
+      object: 'checkout.session', id, livemode: false,
       client_reference_id: body.get('client_reference_id'), amount_total: Number(body.get('line_items[0][price_data][unit_amount]')),
       currency: body.get('line_items[0][price_data][currency]'), mode: 'payment', status: 'open', payment_status: 'unpaid',
-      expires_at: expiresAt, url: 'https://checkout.stripe.com/pay/test_session',
-    });
+      expires_at: expiresAt, url: embedded ? null : 'https://checkout.stripe.com/pay/test_session',
+      ...(embedded ? { client_secret: id + '_secret_token%23fixture' } : {}),
+    };
+    if (embedded) embeddedSessions.set(id, session);
+    return Response.json(session);
   });
 
   const deps = resources(config);
@@ -312,6 +322,40 @@ test('checkout deadlines and PayHere capture timing follow PostgreSQL across API
     assert.equal((await deps.db.paymentOrder.findUniqueOrThrow({ where: { id: regionalOrder.id } })).amountMinor, 600_000);
     assert.equal(ratesReads, 1);
 
+    const embeddedBooking = await bookingAt(35 * 60_000);
+    const embeddedOrder = await order(embeddedBooking.id, 'advance');
+    const embeddedPath = paymentPath(embeddedOrder) + '/sessions/stripe';
+    const embeddedSelection = { embedded: true, currency: 'LKR', amountMinor: terms.serviceAdvanceMinor };
+    const embeddedCheckout = await request(embeddedPath, embeddedSelection);
+    assert.equal(embeddedCheckout.status, 200);
+    assert.equal(embeddedCheckout.cacheControl, 'private, no-store');
+    assert.equal(embeddedCheckout.body.url, undefined);
+    const embeddedAttempt = await deps.db.stripeAttempt.findUniqueOrThrow({ where: { orderId: embeddedOrder } });
+    assert.equal(embeddedAttempt.embedded, true);
+    assert.equal(embeddedCheckout.body.clientSecret, embeddedAttempt.sessionId + '_secret_token%23fixture');
+    assert.deepEqual(await request(embeddedPath, embeddedSelection), embeddedCheckout);
+    assert.equal((await request(embeddedPath, {})).body.code, 'STRIPE_CHECKOUT_MODE_LOCKED');
+    assert.equal((await request(paymentPath(embeddedOrder))).body.status, 'pending');
+
+    const stripeSession = embeddedSessions.get(embeddedAttempt.sessionId!);
+    assert.ok(stripeSession);
+    const receivedAt = Math.floor(Date.now() / 1000);
+    const eventId = 'evt_' + randomUUID().replaceAll('-', '');
+    const payload = JSON.stringify({
+      id: eventId, object: 'event', type: 'checkout.session.completed', livemode: false, created: receivedAt,
+      data: { object: { ...stripeSession, status: 'complete', payment_status: 'paid', client_secret: null } },
+    });
+    const signature = createHmac('sha256', config.STRIPE_TEST_WEBHOOK_SECRET!).update(receivedAt + '.' + payload).digest('hex');
+    for (let delivery = 0; delivery < 2; delivery++) {
+      const response = await fetch(base + 'payments/webhooks/stripe', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'Stripe-Signature': `t=${receivedAt},v1=${signature}` }, body: payload,
+      });
+      assert.equal(response.status, 200, await response.text());
+    }
+    assert.equal(await deps.db.stripeEvent.count({ where: { attemptId: embeddedAttempt.id } }), 1);
+    assert.equal((await request(paymentPath(embeddedOrder))).body.status, 'paid');
+    assert.equal((await request('bookings/' + embeddedBooking.id + '/journey')).body.advancePaid, true);
+
     const past = await bookingAt(-60_000);
     assert.deepEqual((await serverClock(-120_000, () => request(newOptionsPath(past.id)))).body.items, []);
     const rejected = await serverClock(-120_000, () => request(orderPath(past.id), { purpose: 'advance' }));
@@ -323,6 +367,7 @@ test('checkout deadlines and PayHere capture timing follow PostgreSQL across API
       const bookings = { bookingId: { in: bookingIds } };
       await deps.db.payHereEvent.deleteMany({ where: { attempt: { order: bookings } } });
       await deps.db.payHereAttempt.deleteMany({ where: { order: bookings } });
+      await deps.db.stripeEvent.deleteMany({ where: { attempt: { order: bookings } } });
       await deps.db.stripeAttempt.deleteMany({ where: { order: bookings } });
       await deps.db.bookingDocument.deleteMany({ where: bookings });
       await deps.db.paymentOrder.deleteMany({ where: bookings });

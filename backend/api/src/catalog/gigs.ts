@@ -9,6 +9,7 @@ import { PublicError } from '../auth/errors.js';
 import { ProfileService } from '../profiles/service.js';
 import { artistDetails, providerPublic } from '../profiles/schemas.js';
 import { gigPackages } from './packages.js';
+import { approvedPhotos, listingPhotos, photoItemIds, presentListingPhotos, validateListingPhotos } from './listing-photos.js';
 import { ApiCatalogQuery, ratingSummary, searchPublished } from './search.js';
 
 const uuid = z.string().uuid();
@@ -18,16 +19,16 @@ const gigFields = z.object({
   description: z.string().trim().min(1).max(2000),
   priceMinor: z.number().int().positive().max(100_000_000),
 }).strict();
-const writeFields = gigFields.extend({ packages: gigPackages.optional() });
+const writeFields = gigFields.extend({ packages: gigPackages.optional(), photoItemIds: photoItemIds.optional() });
 const editFields = writeFields.extend({ revision });
 const transitionFields = z.object({ revision, action: z.enum(['publish', 'pause', 'archive']) }).strict();
 const publicGig = gigFields.extend({ id: uuid, ownerId: uuid, version: revision, currency: z.literal('LKR'), packages: gigPackages });
 const ownerGig = publicGig.extend({
   revision, status: z.enum(['draft', 'published', 'paused', 'archived']),
-  publishedVersion: revision.nullable(),
+  publishedVersion: revision.nullable(), photoItemIds,
 });
 const artist = z.object({ displayName: z.string(), city: z.string(), category: artistDetails.shape.category });
-const listing = publicGig.extend({ artist });
+const listing = publicGig.extend({ artist, photos: listingPhotos });
 export const gigSummary = listing.omit({ description: true, packages: true });
 const listingPage = z.object({ items: z.array(gigSummary.extend({ ratingSummary })), nextCursor: uuid.nullable() });
 const publicProfileFilter = { kind: 'artist', approvedRevision: { not: null }, approvedSnapshot: { not: Prisma.DbNull } } as const;
@@ -41,7 +42,10 @@ export const publicGigFilter = {
 } satisfies Prisma.ArtistGigWhereInput;
 export const publicGigInclude = {
   publication: true,
-  owner: { select: { providers: { where: publicProfileFilter, select: { approvedSnapshot: true } } } },
+  owner: { select: {
+    providers: { where: publicProfileFilter, select: { approvedSnapshot: true } },
+    portfolio: approvedPhotos('artist'),
+  } },
 } satisfies Prisma.ArtistGigInclude;
 type PublicRow = Prisma.ArtistGigGetPayload<{ include: typeof publicGigInclude }>;
 
@@ -67,7 +71,7 @@ function presentPublic(gig: PublicRow) {
   const profile = providerPublic.parse(gig.owner.providers[0]?.approvedSnapshot);
   if (!gig.publication || profile.kind !== 'artist') throw new Error('Published gig is missing its artist or version.');
   return {
-    ...present(gig, gig.publication),
+    ...present(gig, gig.publication), photos: presentListingPhotos(gig.publication.photoItemIds, gig.ownerId, gig.owner.portfolio),
     artist: { displayName: profile.displayName, city: profile.city, category: artistDetails.parse(profile.details).category },
   };
 }
@@ -99,8 +103,10 @@ export function makeGigControllers(auth: AuthService) {
   }
 
   function ownerView(gig: ArtistGig, version: ArtistGigVersion) {
-    return { ...present(gig, version), revision: gig.revision, status: gig.status, publishedVersion: gig.publishedVersion };
+    return { ...present(gig, version), revision: gig.revision, status: gig.status, publishedVersion: gig.publishedVersion,
+      photoItemIds: version.photoItemIds };
   }
+
 
   async function change(identity: Identity, id: string, input: z.infer<typeof editFields> | z.infer<typeof transitionFields>) {
     return db.$transaction(async tx => {
@@ -126,6 +132,10 @@ export function makeGigControllers(auth: AuthService) {
             if (!profile?.approvedRevision || !profile.approvedSnapshot) {
               throw new PublicError(409, 'ARTIST_PROFILE_NOT_APPROVED', 'An approved artist profile is required to publish.');
             }
+            if (version.photoItemIds.length < 2) {
+              throw new PublicError(409, 'GIG_PHOTOS_REQUIRED', 'Choose at least two approved portfolio photos before publishing.');
+            }
+            await validateListingPhotos(tx, current.user.id, 'artist', version.photoItemIds);
             data.status = 'published';
             data.publishedVersion = version.version;
             break;
@@ -139,8 +149,10 @@ export function makeGigControllers(auth: AuthService) {
             break;
         }
       } else {
-        const { revision: _revision, packages, ...fields } = input;
-        version = await tx.artistGigVersion.create({ data: { gigId: id, version: nextRevision, ...fields, packages: packages ?? gigPackages.parse(version.packages) } });
+        const { revision: _revision, packages, photoItemIds, ...fields } = input;
+        const photos = photoItemIds ? await validateListingPhotos(tx, current.user.id, 'artist', photoItemIds) : version.photoItemIds;
+        version = await tx.artistGigVersion.create({ data: { gigId: id, version: nextRevision, ...fields,
+          packages: packages ?? gigPackages.parse(version.packages), photoItemIds: photos } });
       }
       const updated = await tx.artistGig.update({
         where: { id }, data: { ...data, revision: nextRevision, updatedAt: new Date() },
@@ -176,12 +188,13 @@ export function makeGigControllers(auth: AuthService) {
     @ApiOkResponse({ schema: schema(ownerGig) })
     async create(@Req() req: Request, @Body() body: unknown) {
       const identity = await mutation(req);
-      const fields = parse(writeFields, body);
+      const { photoItemIds, ...fields } = parse(writeFields, body);
       return db.$transaction(async tx => {
         const current = await profiles.actor(tx, identity);
         profiles.providerRole(current, 'artist');
+        const photos = await validateListingPhotos(tx, current.user.id, 'artist', photoItemIds ?? []);
         const gig = await tx.artistGig.create({ data: { ownerId: current.user.id } });
-        const version = await tx.artistGigVersion.create({ data: { gigId: gig.id, version: 1, ...fields } });
+        const version = await tx.artistGigVersion.create({ data: { gigId: gig.id, version: 1, ...fields, photoItemIds: photos } });
         return ownerView(gig, version);
       });
     }

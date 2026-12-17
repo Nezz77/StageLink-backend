@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { Config } from '../../../shared/config.js';
 import { databaseNow } from '../../../shared/database-clock.js';
 import {
-  createStripeCheckout, matchesStripeSession, stripeCharge, stripeEvent, stripeSession, stripeSessionReference, validStripeSignature,
+  createStripeCheckout, matchesStripeSession, retrieveStripeCheckout, stripeCharge, stripeEvent, stripeSession, stripeSessionReference, validStripeSignature,
 } from '../../../shared/payments/stripe.js';
 import { makeStripeCurrencyRates, stripeCurrencyOption, stripeCurrencyOptions } from '../../../shared/payments/stripe-currencies.js';
 import { checkoutExpiry, lockBooking, paidAdvance, paymentBlocked } from '../bookings/lifecycle.js';
@@ -17,9 +17,13 @@ import { stripeCheckoutDeadline, stripeCheckoutLifetimeMs } from './checkout-tim
 import { parse, paymentAccess, readOrder, schema, uuid } from './orders.js';
 import { reconcileStripeTransferEvent } from './stripe-transfer-events.js';
 
-const checkoutRequest = z.union([stripeCurrencyOption.strict(), z.object({}).strict()]);
+const embeddedChoice = { embedded: z.literal(true).optional() };
+const checkoutRequest = z.union([stripeCurrencyOption.extend(embeddedChoice).strict(), z.object(embeddedChoice).strict()]);
 const currencyOptions = z.object({ options: z.array(stripeCurrencyOption), rateUpdatedAt: z.iso.datetime().nullable() });
-const checkout = z.object({ url: z.url(), expiresAt: z.iso.datetime() });
+const checkout = z.union([
+  z.object({ url: z.url(), expiresAt: z.iso.datetime() }),
+  z.object({ clientSecret: z.string(), expiresAt: z.iso.datetime() }),
+]);
 const acknowledged = z.object({ received: z.literal(true) });
 const eventTypes = new Set([
   'checkout.session.completed', 'checkout.session.expired',
@@ -90,6 +94,7 @@ export function makeStripeController(auth: AuthService) {
 
     @Post('payment-orders/:id/sessions/stripe')
     @HttpCode(200)
+    @Header('Cache-Control', 'private, no-store')
     @ApiBearerAuth()
     @ApiParam({ name: 'id', format: 'uuid' })
     @ApiBody({ schema: schema(checkoutRequest) })
@@ -98,6 +103,7 @@ export function makeStripeController(auth: AuthService) {
       const orderId = parse(uuid, id);
       const input = parse(checkoutRequest, body);
       const selection = 'currency' in input ? input : null;
+      const embedded = input.embedded === true;
       const config = settings(auth.config);
       let rates: Awaited<ReturnType<typeof loadRates>> = null;
       if (selection && selection.currency !== 'LKR') {
@@ -122,6 +128,9 @@ export function makeStripeController(auth: AuthService) {
         const deadline = await checkoutExpiry(tx, order.booking, order.purpose, now, stripeCheckoutLifetimeMs);
         if (!deadline || !['open', 'pending'].includes(order.status)) checkoutUnavailable();
         if (order.stripeAttempt) {
+          if (order.stripeAttempt.embedded !== embedded) {
+            throw new PublicError(409, 'STRIPE_CHECKOUT_MODE_LOCKED', 'This order already has a Stripe checkout in a different mode.');
+          }
           if (order.stripeAttempt.expiresAt <= now) checkoutUnavailable();
           const charge = stripeCharge({ amountMinor: order.amountMinor, ...order.stripeAttempt });
           if (selection && (selection.currency !== charge.currency || selection.amountMinor !== charge.amountMinor)) currencyQuoteChanged();
@@ -137,7 +146,7 @@ export function makeStripeController(auth: AuthService) {
         redirect.searchParams.set('paymentOrder', orderId);
         const attempt = await tx.stripeAttempt.create({
           data: {
-            orderId, createdAt: now, expiresAt, returnUrl: redirect.href,
+            orderId, embedded, createdAt: now, expiresAt, returnUrl: redirect.href,
             ...(charge.currency !== 'LKR' && rates ? {
               chargeCurrency: charge.currency, chargeAmountMinor: charge.amountMinor, currencyRateUpdatedAt: rates.updatedAt,
             } : {}),
@@ -150,7 +159,12 @@ export function makeStripeController(auth: AuthService) {
 
       // Retry the exact request with the same Stripe idempotency key after an ambiguous network response.
       let session;
-      try { session = await createStripeCheckout(config.key, { ...attempt, amountMinor }); }
+      try {
+        const expected = { ...attempt, amountMinor };
+        session = attempt.embedded && attempt.sessionId
+          ? await retrieveStripeCheckout(config.key, attempt.sessionId, expected)
+          : await createStripeCheckout(config.key, expected);
+      }
       catch { throw new PublicError(503, 'STRIPE_CHECKOUT_UNAVAILABLE', 'Stripe checkout could not be opened. Retry this order.'); }
 
       const checkoutSession = await db.$transaction(async tx => {
@@ -171,7 +185,10 @@ export function makeStripeController(auth: AuthService) {
             where: { id: attempt.id }, data: { sessionId: session.id, checkoutUrl: url },
           });
         }
-        return url ? { url, expiresAt: current.expiresAt.toISOString() } : null;
+        if (!available) return null;
+        const expiresAt = current.expiresAt.toISOString();
+        if (current.embedded && session.client_secret) return { clientSecret: session.client_secret, expiresAt };
+        return url ? { url, expiresAt } : null;
       });
       if (!checkoutSession) checkoutUnavailable();
       return checkoutSession;

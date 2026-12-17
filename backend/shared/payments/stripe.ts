@@ -20,6 +20,7 @@ export const stripeSession = stripeSessionReference.extend({
   payment_intent: id('pi_').nullable().optional(),
   currency: stripeProviderCurrency, expires_at: z.number().int().positive(),
   status: z.enum(['open', 'complete', 'expired']), payment_status: z.enum(['paid', 'unpaid', 'no_payment_required']),
+  client_secret: z.string().max(512).regex(/^cs_test_[A-Za-z0-9_]+_secret_(?:[A-Za-z0-9_]|%[0-9a-fA-F]{2})+$/).nullish(),
   url: z.url().max(2048).refine(value => {
     const url = new URL(value);
     return url.origin === 'https://checkout.stripe.com' && !url.username && !url.password;
@@ -46,7 +47,7 @@ export function validStripeSignature(raw: Buffer, header: string, secret: string
 
 type StripeCharge = { amountMinor: number; chargeCurrency?: string; chargeAmountMinor?: number | null };
 type StripeExpectation = StripeCharge & { id: string; expiresAt: Date };
-type StripeCheckout = StripeExpectation & { returnUrl: string };
+type StripeCheckout = StripeExpectation & { returnUrl: string; embedded?: boolean };
 
 export function stripeCharge(attempt: StripeCharge) {
   return {
@@ -61,11 +62,35 @@ export function matchesStripeSession(session: z.infer<typeof stripeSession>, att
     session.amount_total === charge.amountMinor && session.expires_at === Math.floor(attempt.expiresAt.getTime() / 1000);
 }
 
+export async function retrieveStripeCheckout(secret: string, sessionId: string, attempt: StripeCheckout, send = fetch) {
+  const session = id('cs_test_').parse(sessionId);
+  const response = await send('https://api.stripe.com/v1/checkout/sessions/' + session, {
+    redirect: 'error', signal: AbortSignal.timeout(8000),
+    headers: { Authorization: 'Bearer ' + secret, 'Stripe-Version': '2025-09-30.clover' },
+  });
+  const checkout = await parseStripeCheckout(response, attempt);
+  if (checkout.id !== session) throw new Error('Stripe Checkout returned a different session.');
+  return checkout;
+}
+
+async function parseStripeCheckout(response: Response, attempt: StripeCheckout) {
+  if (!response.ok) throw new Error('Stripe Checkout request failed.');
+  const session = stripeSession.parse(await response.json());
+  if (!matchesStripeSession(session, attempt) ||
+      (attempt.embedded && session.status === 'open' &&
+        (session.url !== null || !session.client_secret?.startsWith(session.id + '_secret_')))) {
+    throw new Error('Stripe Checkout response differs from the payment order.');
+  }
+  return session;
+}
+
 export async function createStripeCheckout(secret: string, attempt: StripeCheckout, send = fetch) {
   const expiresAt = Math.floor(attempt.expiresAt.getTime() / 1000);
   const charge = stripeCharge(attempt);
   const body = new URLSearchParams({
-    mode: 'payment', client_reference_id: attempt.id, success_url: attempt.returnUrl, cancel_url: attempt.returnUrl,
+    mode: 'payment', client_reference_id: attempt.id,
+    ...(attempt.embedded ? { ui_mode: 'custom', return_url: attempt.returnUrl }
+      : { success_url: attempt.returnUrl, cancel_url: attempt.returnUrl }),
     expires_at: String(expiresAt), 'payment_method_types[0]': 'card', 'adaptive_pricing[enabled]': 'false',
     'line_items[0][price_data][currency]': charge.currency.toLowerCase(),
     'line_items[0][price_data][unit_amount]': String(charge.amountMinor),
@@ -81,10 +106,5 @@ export async function createStripeCheckout(secret: string, attempt: StripeChecko
       'Idempotency-Key': 'stagelink-checkout-' + attempt.id,
     },
   });
-  if (!response.ok) throw new Error('Stripe Checkout request failed.');
-  const session = stripeSession.parse(await response.json());
-  if (!matchesStripeSession(session, attempt)) {
-    throw new Error('Stripe Checkout response differs from the payment order.');
-  }
-  return session;
+  return parseStripeCheckout(response, attempt);
 }

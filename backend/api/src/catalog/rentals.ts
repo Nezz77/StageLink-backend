@@ -10,6 +10,7 @@ import { ProfileService } from '../profiles/service.js';
 import { providerPublic } from '../profiles/schemas.js';
 import { rentalSpecs as specs } from './equipment-specs.js';
 import { depositPolicy } from './deposit-policy.js';
+import { approvedPhotos, listingPhotos, photoItemIds, presentListingPhotos, validateListingPhotos } from './listing-photos.js';
 import { ApiCatalogQuery, ratingSummary, searchPublished } from './search.js';
 
 const uuid = z.string().uuid();
@@ -34,7 +35,7 @@ const fields = z.object({
 }).strict();
 const options = {
   hourlyRateMinor: optionalRate.optional(), weeklyRateMinor: optionalRate.optional(),
-  venueCapacity: capacity.optional(), bundleItems: bundleItems.optional(),
+  venueCapacity: capacity.optional(), bundleItems: bundleItems.optional(), photoItemIds: photoItemIds.optional(),
 };
 const create = fields.extend({ kind: kind.optional(), ...options });
 const edit = fields.extend({ revision, ...options });
@@ -46,9 +47,9 @@ const listing = fields.extend({
   hourlyRateMinor: optionalRate, weeklyRateMinor: optionalRate, venueCapacity: capacity,
   bundleItems: storedBundle, depositPolicy,
 });
-const ownerListing = listing.extend({ revision, status, publishedVersion: revision.nullable() });
+const ownerListing = listing.extend({ revision, status, publishedVersion: revision.nullable(), photoItemIds });
 const publicListing = listing.omit({ stockQuantity: true }).extend({
-  storefront: z.object({ displayName: z.string(), city: z.string() }),
+  storefront: z.object({ displayName: z.string(), city: z.string() }), photos: listingPhotos,
 });
 export const rentalSummary = publicListing.omit({ description: true, specs: true, bundleItems: true, depositPolicy: true });
 const publicPage = z.object({ items: z.array(publicListing.extend({ ratingSummary })), nextCursor: uuid.nullable() });
@@ -65,7 +66,10 @@ export const publicRentalFilter = {
 } satisfies Prisma.RentalListingWhereInput;
 export const publicRentalInclude = {
   publication: true,
-  owner: { select: { providers: { where: publishedProfile, select: { approvedSnapshot: true } } } },
+  owner: { select: {
+    providers: { where: publishedProfile, select: { approvedSnapshot: true } },
+    portfolio: approvedPhotos('renter'),
+  } },
 } satisfies Prisma.RentalListingInclude;
 const draftInclude = { versions: { orderBy: { version: 'desc' }, take: 1 } } as const;
 
@@ -84,7 +88,7 @@ function ownerView(record: RentalListing, version: RentalListingVersion | undefi
     depositPolicy: depositPolicy.parse(version.depositPolicy),
     publishedVersion: record.publishedVersion, title: version.title, description: version.description,
     category: version.category, currency: 'LKR' as const, dailyRateMinor: version.dailyRateMinor,
-    stockQuantity: version.stockQuantity, specs: specs.parse(version.specs),
+    stockQuantity: version.stockQuantity, specs: specs.parse(version.specs), photoItemIds: version.photoItemIds,
   };
 }
 
@@ -92,9 +96,10 @@ type PublicRentalRow = Prisma.RentalListingGetPayload<{ include: typeof publicRe
 
 function presentPublicRental(record: PublicRentalRow) {
   const profile = providerPublic.parse(record.owner.providers[0]?.approvedSnapshot);
-  const { revision: _revision, status: _status, publishedVersion: _publication, stockQuantity: _stock, ...published } =
+  const { revision: _revision, status: _status, publishedVersion: _publication, stockQuantity: _stock, photoItemIds: ids, ...published } =
     ownerView(record, record.publication ?? undefined);
-  return { ...published, storefront: { displayName: profile.displayName, city: profile.city } };
+  return { ...published, storefront: { displayName: profile.displayName, city: profile.city },
+    photos: presentListingPhotos(ids, record.ownerId, record.owner.portfolio) };
 }
 
 export function presentRentalSummary(record: PublicRentalRow) {
@@ -109,7 +114,7 @@ async function versionDetails(
   details: Omit<z.infer<typeof create>, 'kind'>,
   previous?: RentalListingVersion,
 ) {
-  const { hourlyRateMinor, weeklyRateMinor, venueCapacity, bundleItems: items, ...base } = details;
+  const { hourlyRateMinor, weeklyRateMinor, venueCapacity, bundleItems: items, photoItemIds, ...base } = details;
   const guests = venueCapacity === undefined ? previous?.venueCapacity ?? null : venueCapacity;
   const selected = items ?? (previous ? storedBundle.parse(previous.bundleItems).map(({ listingId, quantity }) => ({ listingId, quantity })) : []);
   if ((listingKind === 'venue') !== (guests !== null) || (listingKind === 'bundle') !== (selected.length > 0)) {
@@ -121,6 +126,7 @@ async function versionDetails(
     hourlyRateMinor: hourlyRateMinor === undefined ? previous?.hourlyRateMinor ?? null : hourlyRateMinor,
     weeklyRateMinor: weeklyRateMinor === undefined ? previous?.weeklyRateMinor ?? null : weeklyRateMinor,
     venueCapacity: guests,
+    photoItemIds: photoItemIds ? await validateListingPhotos(tx, ownerId, 'renter', photoItemIds) : previous?.photoItemIds ?? [],
     bundleItems: await resolveBundle(tx, ownerId, selected),
   };
 }
@@ -178,6 +184,7 @@ export function makeRentalControllers(auth: AuthService) {
             if (!profile?.approvedRevision || !profile.approvedSnapshot) {
               throw new PublicError(409, 'RENTER_PROFILE_NOT_APPROVED', 'An approved equipment storefront is required to publish.');
             }
+            await validateListingPhotos(tx, current.user.id, 'renter', version.photoItemIds);
             if (record.kind === 'bundle') {
               const savedItems = storedBundle.parse(version.bundleItems);
               const currentItems = await resolveBundle(tx, current.user.id, savedItems);
