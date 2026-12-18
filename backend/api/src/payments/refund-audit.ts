@@ -14,7 +14,7 @@ import { readStripeCapturedCharge } from '../../../shared/payments/stripe-transf
 import { PublicError } from '../auth/errors.js';
 import type { AuthService } from '../auth/service.js';
 import { ProfileService } from '../profiles/service.js';
-import { captureGateways, capturePostingSelect, matchesCapturePosting } from './capture.js';
+import { captureGateways, matchesCapturePosting } from './capture.js';
 import { parse, schema, uuid } from './orders.js';
 import { matchesRefundReceiptDetails } from './refund-receipt.js';
 import { payHereRefundCapture, refundReservationAccount, refundTarget, settledStripeRefundTotals } from './refund-reservations.js';
@@ -40,17 +40,18 @@ async function localEvidence(tx: Prisma.TransactionClient, gateway: Gateway, exe
   const order = target.order;
   const attempt = order?.stripeAttempt;
   const payHereCapture = payhere ? payHereRefundCapture(target) : null;
-  const captureId = stripe ? attempt?.journalId : order?.payhereAttempt?.events[0]?.journalId;
+  const payHereEvent = order?.payhereAttempt?.events[0];
+  const captureId = stripe ? attempt?.journalId : payHereEvent?.journalId;
+  const capture = stripe ? attempt?.journal : payHereEvent?.journal;
 
   const recovery = payhere && !payhere.providerRefundId ? await tx.payHereRefundRecovery.findUnique({ where: { executionId } }) : null;
   const recovered = Boolean(recovery && payHereCapture && recovery.attemptId === payHereCapture.attemptId &&
     recovery.paymentId === payHereCapture.paymentId && recovery.amountMinor === row.amountMinor && recovery.journalId === row.settlementId);
   const reference = row.providerRefundId ?? (recovered ? 'recovery:' + row.id : null);
-  const [reserveAccount, journal, capture, receipt, stripeTotals] = await Promise.all([
+  const [reserveAccount, journal, receipt, stripeTotals] = await Promise.all([
     target.reservationId ? refundReservationAccount(tx, target.reservationId, target.reserve, target.reserveAmountMinor) : null,
     row.settlementId ? tx.journalTransaction.findUnique({ where: { id: row.settlementId },
       include: { entries: { include: { account: { select: { scope: true, kind: true } } } } } }) : null,
-    captureId ? tx.journalTransaction.findUnique({ where: { id: captureId }, select: capturePostingSelect }) : null,
     row.settlementId ? tx.bookingDocument.findUnique({
       where: { bookingId_kind_sourceId: { bookingId: target.booking.id, kind: 'receipt', sourceId: row.settlementId } },
       select: { id: true, snapshot: true, status: true, renderId: true, pdfSha256: true, pdfByteLength: true },

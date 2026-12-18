@@ -41,6 +41,8 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
   let feeEvidenceUnavailable = false;
   let feeChargeDisputed = false;
   let feeProviderReads = 0;
+  let stripeProviderRequests = 0;
+  let payHereProviderRequests = 0;
   const submissions: string[] = [];
   const damageRefundMinor = 120001;
   const usdChargeMinor = 425;
@@ -67,6 +69,7 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
   t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : input);
     if (url.hostname === 'sandbox.payhere.lk') {
+      payHereProviderRequests++;
       if (url.pathname.endsWith('/oauth/token')) return Response.json({
         scope: 'SANDBOX', expires_in: 599, access_token: 'fixture-token', token_type: 'bearer',
       });
@@ -91,6 +94,7 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       return Response.json({ status: 1, data: providerRefundId });
     }
     if (url.hostname !== 'api.stripe.com') return localFetch(input, init);
+    stripeProviderRequests++;
     if (url.pathname.startsWith('/v1/checkout/sessions/')) {
       return Response.json(checkoutSessions.get(url.pathname.split('/').at(-1)!));
     }
@@ -186,12 +190,13 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     } });
     refundId = refund.id;
 
-    async function stripeCapture(tx: Parameters<typeof recordCapture>[0], order: Parameters<typeof recordCapture>[1], intent: string) {
+    async function stripeCapture(tx: Parameters<typeof recordCapture>[0], order: Parameters<typeof recordCapture>[1], intent: string, postedMinor = order.amountMinor) {
       captureAmounts.set(intent, order.amountMinor);
       const sessionId = 'cs_test_' + randomUUID().replaceAll('-', '');
       const expiresAt = new Date(Math.floor(Date.now() / 1000 + 2100) * 1000);
       const inUsd = intent === 'pi_service';
-      const journalId = await recordCapture(tx, order, 'stripe', sessionId, 'paid', new Date(), inUsd ? originalStripeIssuer : undefined);
+      const journalId = await recordCapture(tx, { ...order, amountMinor: postedMinor }, 'stripe', sessionId, 'paid', new Date(),
+        inUsd ? originalStripeIssuer : undefined);
       const attempt = await tx.stripeAttempt.create({ data: {
         orderId: order.id, sessionId, journalId, createdAt: new Date(), expiresAt, returnUrl: 'https://stage.test',
         ...(inUsd ? { chargeCurrency: 'USD', chargeAmountMinor: usdChargeMinor, currencyRateUpdatedAt: new Date() } : {}),
@@ -204,11 +209,11 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       });
     }
 
-    async function payHereCapture(tx: Parameters<typeof recordCapture>[0], order: Parameters<typeof recordCapture>[1], capturedPaymentId: string) {
+    async function payHereCapture(tx: Parameters<typeof recordCapture>[0], order: Parameters<typeof recordCapture>[1], capturedPaymentId: string, postedMinor = order.amountMinor) {
       const attempt = await tx.payHereAttempt.create({ data: {
         orderId: order.id, createdAt: new Date(), expiresAt: new Date(Date.now() + 60_000),
       } });
-      const journalId = await recordCapture(tx, order, 'payhere', attempt.id, 'paid', new Date(), originalPayHereIssuer);
+      const journalId = await recordCapture(tx, { ...order, amountMinor: postedMinor }, 'payhere', attempt.id, 'paid', new Date(), originalPayHereIssuer);
       await tx.payHereEvent.create({ data: { attemptId: attempt.id, statusCode: '2', reportedPaymentId: capturedPaymentId, journalId } });
       payHereAttemptId = attempt.id;
       activePayHerePaymentId = capturedPaymentId;
@@ -232,13 +237,15 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     async function reserve(
       purpose: 'advance' | 'deposit' | 'balance', gateway: 'stripe' | 'payhere' = 'stripe',
       targetBooking = booking, targetRefund = refund, capturedPaymentId = paymentId, wrongFundingBookingId?: string,
+      captureDelta = 0,
     ) {
       return deps.db.$transaction(async tx => {
         const order = await tx.paymentOrder.create({ data: { bookingId: targetBooking.id, purpose, amountMinor: 150001, status: 'paid' } });
         if (gateway === 'stripe') {
-          await stripeCapture(tx, order, wrongFundingBookingId ? 'pi_wrong_funding' : purpose === 'advance' ? 'pi_service' : 'pi_deposit');
+          await stripeCapture(tx, order, wrongFundingBookingId ? 'pi_wrong_funding' : purpose === 'advance' ? 'pi_service' : 'pi_deposit',
+            order.amountMinor + captureDelta);
         } else {
-          await payHereCapture(tx, order, capturedPaymentId);
+          await payHereCapture(tx, order, capturedPaymentId, order.amountMinor + captureDelta);
         }
         const fund = { currency: 'LKR', purpose: purpose === 'deposit' ? 'deposit' as const : 'service' as const };
         const available = await openAccount(tx, {
@@ -1597,6 +1604,34 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.equal(submissions.length, submissionCount);
     assert.equal(await deps.db.stripeRefundExecution.count({ where: { orderId: wrong.id } }), 0);
     assert.equal(await postedBalance(deps.db, wrong.accountId), 150001n);
+
+    const wrongPayHereCapture = await reserve('balance', 'payhere', wrongBooking, wrongRefund,
+      String(nextPayHerePaymentId++), undefined, 1);
+    await selectPayHerePayment(wrongPayHereCapture.id);
+    payHereStatus = 'REFUNDED';
+    const beforeWrongPayHere = payHereProviderRequests;
+    const beforeWrongPayHereSubmissions = payHereSubmissions;
+    const wrongPayHereResponse = await fetch(
+      base + 'admin/refund-requests/' + wrongRefund.id + '/items/' + wrongPayHereCapture.id + '/payhere-execution',
+      { method: 'POST', headers: admin.headers, body: '{}' },
+    );
+    assert.equal(wrongPayHereResponse.status, 409, await wrongPayHereResponse.clone().text());
+    assert.equal((await wrongPayHereResponse.json()).code, 'PAYHERE_REFUND_NOT_ELIGIBLE');
+    assert.equal(await postedBalance(deps.db, wrongPayHereCapture.accountId), 150001n);
+
+    const wrongStripeCapture = await reserve('deposit', 'stripe', wrongBooking, wrongRefund, paymentId, undefined, 1);
+    const beforeWrongStripe = stripeProviderRequests;
+    const wrongStripeResponse = await fetch(
+      base + 'admin/refund-requests/' + wrongRefund.id + '/items/' + wrongStripeCapture.id + '/stripe-execution',
+      { method: 'POST', headers: admin.headers, body: '{}' },
+    );
+    assert.equal(wrongStripeResponse.status, 409, await wrongStripeResponse.clone().text());
+    assert.equal((await wrongStripeResponse.json()).code, 'STRIPE_REFUND_NOT_ELIGIBLE');
+    assert.equal(await postedBalance(deps.db, wrongStripeCapture.accountId), 150001n);
+    assert.equal(payHereProviderRequests, beforeWrongPayHere, 'invalid captures must be rejected before contacting PayHere');
+    assert.equal(stripeProviderRequests, beforeWrongStripe, 'invalid captures must be rejected before contacting Stripe');
+    assert.equal(payHereSubmissions, beforeWrongPayHereSubmissions);
+    assert.equal(submissions.length, submissionCount);
   } finally {
     release();
     try {

@@ -1,6 +1,14 @@
 # StageLink backend checkpoint
 
-Updated 17 December 2026 with local Stripe test evidence, capture reconciliation and release recovery. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+Updated 18 December 2026 with local refund capture verification. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+
+## 18 December local refund capture verification
+
+Stripe and PayHere refund execution now use the same ledger validation as the refund audit. The original provider reference, payment purpose, currency, full amount, and both the booking credit and gateway clearing debit must match. The same PayHere check applies before recording, confirming, or auditing a manual partial refund. The API contracts are unchanged.
+
+The PostgreSQL regression recorded approved refund reservations whose linked capture journals each posted one extra minor unit. The earlier code retrieved gateway evidence for these captures. The corrected endpoints returned 409 before making any provider request, preserved both reservations, and created no refund submissions. Existing coverage still verifies full refunds, Stripe and PayHere recovery, and the manual PayHere rental and arbitration paths. Type checking, all 149 unit tests and all 60 integration tests passed. The generated OpenAPI contracts matched the committed files.
+
+PayHere's API reference shows a partial amount, and its refund guide describes handling partial refunds manually. P14 and P16 still require the sandbox merchant's exact partial settlement evidence, the linked deduction or arbitration allocations, and the matching payout and fee records. [PayHere Refund API](https://support.payhere.lk/api-%26-mobile-sdk/refund-api) · [PayHere refund process](https://support.payhere.lk/refund-process).
 
 ## 17 December local Stripe test captures and payout eligibility
 

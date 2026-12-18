@@ -15,7 +15,7 @@ import { PublicError } from '../auth/errors.js';
 import type { AuthService } from '../auth/service.js';
 import { lockBooking, paymentBlocked } from '../bookings/lifecycle.js';
 import { ProfileService } from '../profiles/service.js';
-import { lockPaymentOrder } from './capture.js';
+import { lockPaymentOrder, matchesCapturePosting } from './capture.js';
 import { parse, schema, uuid } from './orders.js';
 import { findReservedFunds, refundTarget, requireRecentIndependentAdmin, settledStripeRefundTotals, settleRefund, type RefundKey, type RefundTarget } from './refund-reservations.js';
 
@@ -41,9 +41,10 @@ function notEligible() {
 }
 
 function hasValidCapture(target: RefundTarget) {
-  const stripe = target.order?.stripeAttempt;
-  return target.approved && !target.order?.payhereAttempt && Boolean(stripe?.sessionId && stripe.journal?.postedAt &&
-    stripe.journal.source === 'stripe.test.capture' && stripe.journal.reference === stripe.sessionId);
+  const { order } = target;
+  const stripe = order?.stripeAttempt;
+  return target.approved && order !== null && !order.payhereAttempt && Boolean(stripe &&
+    matchesCapturePosting(order, 'stripe', stripe.sessionId, stripe.journal));
 }
 
 function matchesRefundBalance(

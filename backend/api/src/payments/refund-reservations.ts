@@ -3,17 +3,18 @@ import { notifyUsers } from '../../../shared/notifications.js';
 import { openAccount, postedBalance, postJournal } from '../../../shared/payments/journal.js';
 import { PublicError } from '../auth/errors.js';
 import type { Identity } from '../auth/service.js';
+import { capturePostingSelect, matchesCapturePosting } from './capture.js';
 
 const refundOrderInclude = {
   manualPayHereRefunds: { select: { id: true }, take: 1 },
   stripeAttempt: { select: {
     id: true, sessionId: true, expiresAt: true, journalId: true,
     chargeCurrency: true, chargeAmountMinor: true,
-    journal: { select: { source: true, reference: true, postedAt: true } },
+    journal: { select: capturePostingSelect },
   } },
   payhereAttempt: { select: { id: true, events: {
     where: { statusCode: '2' },
-    select: { reportedPaymentId: true, journalId: true, journal: { select: { source: true, reference: true, postedAt: true } } },
+    select: { reportedPaymentId: true, journalId: true, journal: { select: capturePostingSelect } },
   } } },
 } satisfies Prisma.PaymentOrderInclude;
 
@@ -127,8 +128,8 @@ export function payHereRefundCapture(target: RefundTarget) {
   const order = target.order;
   const attempt = order?.payhereAttempt;
   const event = attempt?.events[0];
-  if (!target.approved || !order || order.stripeAttempt || !attempt || !event?.journal?.postedAt ||
-    event.journal.source !== 'payhere.sandbox.capture' || event.journal.reference !== attempt.id) return null;
+  if (!target.approved || !order || order.stripeAttempt || !attempt || !event ||
+    !matchesCapturePosting(order, 'payhere', attempt.id, event.journal)) return null;
   return { order, attemptId: attempt.id, paymentId: event.reportedPaymentId };
 }
 
