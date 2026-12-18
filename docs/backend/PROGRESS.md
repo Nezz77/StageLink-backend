@@ -1,6 +1,12 @@
 # StageLink backend checkpoint
 
-Updated 18 December 2026 with local refund capture verification. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+Updated 18 December 2026 with local capture reconciliation and refund verification. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+
+## 18 December local capture reconciliation
+
+StageLink now requires the exact booking credit to agree with the Paid order before administrator reconciliation accepts a provider-confirmed capture. The release checkout check still requires a verified signed callback. A credit held for review needs a matching review status and recovery record. The receipt audit checks that the payment status agrees with where the ledger placed the funds.
+
+The local PostgreSQL fixtures exercise an SGD Stripe capture with a signed callback and an LKR PayHere capture recovered through the administrator flow. They preserve the original journals, set the review-held orders to Paid, and check that reconciliation requests review. The Stripe receipt audit also rejects the mismatched capture. Both regression cases failed against the prior code. Type checking, all 149 unit tests and all 60 integration tests passed with the fix. The generated OpenAPI contracts matched the committed files. PayHere sandbox merchant evidence and authorized production documents remain open.
 
 ## 18 December local refund capture verification
 

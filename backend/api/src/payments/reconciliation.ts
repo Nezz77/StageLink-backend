@@ -71,10 +71,9 @@ function presentReviewedRefund(row: StripeReviewedCaptureRefund) {
 
 function reviewedStripeAttempt(order: Order) {
   const stripe = order.stripeAttempt;
-  const evidence = recordedCaptureEvidence(order);
+  const { evidence, disposition } = recordedCapture(order);
   if (order.status !== 'review' || order.currency !== 'LKR' || order.payhereAttempt || !stripe?.sessionId || !stripe.journalId ||
-    (evidence !== 'signed_callback' && evidence !== 'audited_recovery') ||
-    matchesCapturePosting(order, 'stripe', stripe.sessionId, stripe.journal)) return null;
+    disposition !== 'review' || (evidence !== 'signed_callback' && evidence !== 'audited_recovery')) return null;
   return { ...stripe, journalId: stripe.journalId };
 }
 
@@ -125,27 +124,36 @@ function gatewayFor(order: Order) {
   return order.stripeAttempt ? 'stripe' : order.payhereAttempt ? 'payhere' : null;
 }
 
-function recordedCaptureEvidence(order: Order): z.infer<typeof captureEvidence> | null {
+function recordedCapture(order: Order): {
+  evidence: z.infer<typeof captureEvidence> | null;
+  disposition: 'paid' | 'review' | null;
+} {
   const gateway = gatewayFor(order);
   const stripe = order.stripeAttempt;
   const payhere = order.payhereAttempt;
   const callback = payhere?.events[0];
   const attemptId = stripe?.id ?? payhere?.id;
-  const reference = stripe?.sessionId ?? payhere?.id;
+  const reference = stripe?.sessionId ?? payhere?.id ?? null;
   const posting = stripe?.journal ?? callback?.journal;
-  if (!gateway || !posting) return null;
+  if (!gateway || !posting) return { evidence: null, disposition: null };
 
-  if (!matchesCapturePosting(order, gateway, reference ?? null, posting, true)) return 'unverified';
+  let disposition: 'paid' | 'review';
+  if (matchesCapturePosting(order, gateway, reference, posting)) disposition = 'paid';
+  else if (matchesCapturePosting(order, gateway, reference, posting, true)) disposition = 'review';
+  else return { evidence: 'unverified', disposition: null };
 
   const recovery = posting.paymentRecovery;
-  const providerReference = stripe?.sessionId ?? callback?.reportedPaymentId;
-  if (recovery) return recovery.outcome === 'captured' && recovery.orderId === order.id && recovery.gateway === gateway &&
-    recovery.attemptId === attemptId && recovery.providerReference === providerReference ? 'audited_recovery' : 'unverified';
-  if (callback?.source === 'webhook') return 'signed_callback';
+  if (recovery) {
+    const providerReference = stripe?.sessionId ?? callback?.reportedPaymentId;
+    const recoveryMatches = recovery.outcome === 'captured' && recovery.orderId === order.id && recovery.gateway === gateway &&
+      recovery.attemptId === attemptId && recovery.providerReference === providerReference;
+    return { evidence: recoveryMatches ? 'audited_recovery' : 'unverified', disposition };
+  }
+
   const event = posting.stripeCaptureEvent;
   const stripeCallback = stripe && event?.attemptId === stripe.id &&
     ['checkout.session.completed', 'checkout.session.async_payment_succeeded'].includes(event.eventType);
-  return stripeCallback ? 'signed_callback' : 'unverified';
+  return { evidence: callback?.source === 'webhook' || stripeCallback ? 'signed_callback' : 'unverified', disposition };
 }
 
 function sameProviderReference(before: Order, current: Order) {
@@ -269,17 +277,20 @@ export function makePaymentReconciliationController(auth: AuthService, store: Me
           evidence = unmatchedStripeRefund(charge.amount_refunded, charge.amount_captured);
         }
       }
-      const capture = recordedCaptureEvidence(current);
-      const recoveryCaptureVerified = capture === 'audited_recovery' && localCaptureRecorded && current.status === 'review' &&
+      const capture = recordedCapture(current);
+      const bookedCaptureRecorded = capture.disposition === 'paid';
+      const recoveryCaptureVerified = capture.disposition === 'review' && capture.evidence === 'audited_recovery' &&
+        current.status === 'review' &&
         evidence.status === 'captured' && (current.stripeAttempt
           ? 'charge' in observed && observed.charge.amount_refunded === 0
           : localPayHere?.reportedPaymentId != null && evidence.paymentReference === localPayHere.reportedPaymentId);
       return {
         orderId, gateway: gatewayFor(current), localStatus: current.status, localCaptureRecorded,
-        captureEvidence: capture, recoveryCaptureVerified,
+        captureEvidence: capture.evidence, recoveryCaptureVerified,
         providerStatus: evidence.status,
         assessment: reviewRefundVerified ? 'consistent' as const
-          : assessPayment(current.status, localCaptureRecorded, localPayHere?.reportedPaymentId ?? null, evidence),
+          : assessPayment(current.status, evidence.status === 'captured' ? bookedCaptureRecorded : localCaptureRecorded,
+            localPayHere?.reportedPaymentId ?? null, evidence),
         ...(reviewedRefundRecord ? { reviewRefund: { id: reviewedRefundRecord.id, settlementVerified: reviewRefundVerified } } : {}),
         checkedAt: new Date().toISOString(),
       };
@@ -307,7 +318,7 @@ export function makePaymentReconciliationController(auth: AuthService, store: Me
       const audit = await db.$transaction(async tx => {
         const order = await checkout(tx, orderId);
         const gateway = gatewayFor(order);
-        const evidence = recordedCaptureEvidence(order);
+        const { evidence, disposition } = recordedCapture(order);
         const stripe = order.stripeAttempt;
         const payHereEvent = order.payhereAttempt?.events[0];
         const posting = stripe?.journal ?? payHereEvent?.journal;
@@ -319,18 +330,17 @@ export function makePaymentReconciliationController(auth: AuthService, store: Me
           where: { bookingId_kind_sourceId: { bookingId: order.bookingId, kind: 'receipt', sourceId: journalId } },
         }) : null;
         const snapshot = documentSnapshot.safeParse(receipt?.snapshot).data;
-        const captureVerified = Boolean(capturedAt);
-        const booked = gateway && matchesCapturePosting(order, gateway, stripe?.sessionId ?? order.payhereAttempt?.id ?? null, posting);
+        const verifiedCaptureAt = disposition === order.status ? capturedAt : undefined;
         const foreignCharge = stripe && stripe.chargeCurrency !== 'LKR' ? stripeCurrencyOption.safeParse({
           currency: stripe.chargeCurrency, amountMinor: stripe.chargeAmountMinor,
         }) : null;
-        const receiptMatchesCapture = Boolean(gateway && capturedAt && snapshot?.kind === 'receipt' && snapshot.version === 1 &&
+        const receiptMatchesCapture = Boolean(gateway && verifiedCaptureAt && snapshot?.kind === 'receipt' && snapshot.version === 1 &&
           snapshot.gateway === captureGateways[gateway].label && snapshot.orderId === order.id && snapshot.purpose === order.purpose &&
-          snapshot.amountMinor === order.amountMinor && snapshot.issuedAt === capturedAt.toISOString() &&
-          snapshot.disposition === (booked ? 'captured' : 'review') &&
+          snapshot.amountMinor === order.amountMinor && snapshot.issuedAt === verifiedCaptureAt.toISOString() &&
+          snapshot.disposition === (disposition === 'paid' ? 'captured' : 'review') &&
           foreignCharge?.success !== false && isDeepStrictEqual(snapshot.stripeAmount, foreignCharge?.data));
         return { receipt, gateway, evidence, checks: {
-          captureVerified, receiptMatchesCapture,
+          captureVerified: Boolean(verifiedCaptureAt), receiptMatchesCapture,
           issuerRecorded: Boolean(snapshot?.kind === 'receipt' && snapshot.version === 1 && snapshot.issuer),
         } };
       }, { isolationLevel: 'RepeatableRead' });

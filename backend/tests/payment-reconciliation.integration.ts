@@ -273,7 +273,29 @@ for (const currency of ['LKR', 'SGD'] as const) test(`administrator reconciliati
       assert.equal((await fetch(receiptAuditUrl, customer)).status, 403);
       assert.deepEqual(await (await fetch(receiptAuditUrl, admin)).json(), { orderId: lateOrder.id, environment: 'sandbox', refund: null });
       const gatewayLimit = createHmac('sha256', Buffer.from(config.AUTH_JWT_SECRET, 'hex')).update('stripe').digest('hex');
-      await deps.redis.del(`${config.AUTH_RATE_PREFIX}:reconciliation-gateway:${gatewayLimit}`);
+      const gatewayLimitKey = `${config.AUTH_RATE_PREFIX}:reconciliation-gateway:${gatewayLimit}`;
+      await deps.redis.del(gatewayLimitKey);
+      refundedMinor = 0;
+      await deps.db.paymentOrder.update({ where: { id: lateOrder.id }, data: { status: 'paid' } });
+      try {
+        const mislabeled = await fetch(base + lateOrder.id + '/reconciliation', admin);
+        assert.equal(mislabeled.status, 200);
+        const state = await mislabeled.json();
+        assert.equal(state.localStatus, 'paid');
+        assert.equal(state.providerStatus, 'captured');
+        assert.equal(state.localCaptureRecorded, true);
+        assert.equal(state.captureEvidence, 'signed_callback');
+        assert.equal(state.assessment, 'needs_review');
+
+        const captureReceipt = await fetch(base + lateOrder.id + '/capture-receipt-audit', admin);
+        assert.equal(captureReceipt.status, 200);
+        const audit = await captureReceipt.json();
+        assert.equal(audit.checks.captureVerified, false);
+        assert.equal(audit.checks.receiptMatchesCapture, false);
+      } finally {
+        await deps.db.paymentOrder.update({ where: { id: lateOrder.id }, data: { status: 'review' } });
+        await deps.redis.del(gatewayLimitKey);
+      }
       refundedMinor = expectedAmount;
       assert.equal((await reconcile()).status, 409);
       assert.equal(await postedBalance(deps.db, held.id), 150000n);

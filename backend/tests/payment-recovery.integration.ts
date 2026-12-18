@@ -206,6 +206,24 @@ test(`sandbox recovery rejects ${blockedCause} and remains idempotent once evide
     assert.equal(currentDeposit.assessment, 'needs_review');
     assert.doesNotMatch(JSON.stringify(currentDeposit), /320025071278/);
 
+    if (blockedCause === 'partial refund') {
+      const reconciliationAdmin = await fixture('admin');
+      await deps.db.paymentOrder.update({ where: { id: deposit.id }, data: { status: 'paid' } });
+      try {
+        const mislabeled = await fetch(recon(deposit.id), reconciliationAdmin);
+        assert.equal(mislabeled.status, 200);
+        const state = await mislabeled.json();
+        assert.equal(state.providerStatus, 'captured');
+        assert.equal(state.captureEvidence, 'audited_recovery');
+        assert.equal(state.assessment, 'needs_review');
+        assert.equal(state.recoveryCaptureVerified, false);
+      } finally {
+        await deps.db.paymentOrder.update({ where: { id: deposit.id }, data: { status: 'review' } });
+        const payHereLimit = createHmac('sha256', Buffer.from(config.AUTH_JWT_SECRET, 'hex')).update('payhere').digest('hex');
+        await deps.redis.del(`${config.AUTH_RATE_PREFIX}:reconciliation-gateway:${payHereLimit}`);
+      }
+    }
+
     payHerePaymentId = '320025071279';
     const mismatchedDeposit = await (await fetch(recon(deposit.id), admin)).json();
     assert.equal(mismatchedDeposit.captureEvidence, 'audited_recovery');
