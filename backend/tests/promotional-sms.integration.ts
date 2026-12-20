@@ -158,11 +158,15 @@ test('promotional SMS freezes a reviewed audience and honors consent, cancellati
                 'campaign_member_delivery_matches',
             ]);
             const savedCampaign = await status(first.id, member.id);
+            const secondNumber = '94771234568', secondProviderId = 'promo-second-' + randomUUID();
             const expectedIds = [verified.providerId, reminder.providerId, savedCampaign.providerId];
-            const fixtures = { memberId: member.id, verificationId: verified.id, reminderId: reminder.id, campaignId: first.id };
+            const fixtures = { memberId: member.id, verificationId: verified.id, reminderId: reminder.id,
+                campaignId: first.id, expectedRecipients: 1 };
             const auditTransport = new TextLk({ ...config, PROMOTIONAL_SMS_DELIVERY: 'false' });
             const providerReads: string[] = [];
             let incorrectReceipt = false;
+            let secondStatus = 'Delivered';
+            let touchAudienceDuringRead = false;
             let receiptSender = 'StageLink';
             const providerFetch = t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
                 const url = new URL(String(input));
@@ -171,9 +175,18 @@ test('promotional SMS freezes a reviewed audience and honors consent, cancellati
                 assert.equal(url.pathname, '/api/v3/sms/' + providerId);
                 assert.equal(init?.method, 'GET');
                 assert.equal(init?.redirect, 'error');
-                assert.ok(expectedIds.includes(providerId));
+                assert.ok(expectedIds.includes(providerId) || providerId === secondProviderId);
                 providerReads.push(providerId);
-                const target = incorrectReceipt && providerId === reminder.providerId ? '94771234568' : number;
+                if (providerId === secondProviderId) {
+                    if (touchAudienceDuringRead) {
+                        await deps.db.smsCampaignRecipient.update({
+                            where: { campaignId_userId: { campaignId: first.id, userId: outsider.id } },
+                            data: { checkedAt: new Date(now.getTime() + 1) },
+                        });
+                    }
+                    return Response.json({ status: true, data: { uid: providerId, to: secondNumber, from: receiptSender, status: secondStatus } });
+                }
+                const target = incorrectReceipt && providerId === reminder.providerId ? secondNumber : number;
                 return Response.json({ status: true, data: { uid: providerId, to: target, from: receiptSender, status: 'Delivered' } });
             });
             try {
@@ -181,6 +194,35 @@ test('promotional SMS freezes a reviewed audience and honors consent, cancellati
                 assert.equal(audit.passed, true, JSON.stringify(audit));
                 assert.deepEqual(providerReads.slice().sort(), expectedIds.slice().sort());
                 assert.doesNotMatch(JSON.stringify(audit), /94771234567|fixture-reminder-|fixture-verify-|promo-fixture-/);
+                const secondRecipient = { campaignId: first.id, userId: outsider.id };
+                const secondWhere = { campaignId_userId: secondRecipient };
+                const fullFixtures = { ...fixtures, expectedRecipients: 2 };
+                const readsBeforeAudienceChecks = providerReads.length;
+                await deps.db.smsCampaignRecipient.create({ data: { ...secondRecipient, contactRevision: 1, status: 'accepted',
+                    targetDigest: smsDigest(config, secondNumber), providerId: secondProviderId, sendingAt: now, checkedAt: now } });
+                try {
+                    const partialAudit = await verifySmsProviderReceipts(deps.db, fullFixtures, auditTransport);
+                    assert.equal(partialAudit.passed, false, 'A delivered member receipt cannot prove delivery to the rest of the campaign');
+                    assert.equal((await verifySmsProviderReceipts(deps.db, fixtures, auditTransport)).passed, false);
+                    assert.equal((await verifySmsProviderReceipts(deps.db, { ...fixtures, expectedRecipients: 3 }, auditTransport)).passed, false);
+                    assert.equal(providerReads.length, readsBeforeAudienceChecks);
+                    await deps.db.smsCampaignRecipient.update({ where: secondWhere, data: { status: 'delivered' } });
+                    secondStatus = 'Failed';
+                    const failedReceipt = await verifySmsProviderReceipts(deps.db, fullFixtures, auditTransport);
+                    assert.deepEqual(failedReceipt.checks.filter(row => !row.passed), [{ check: 'campaign_provider_delivered', passed: false }]);
+                    assert.deepEqual(providerReads.slice(readsBeforeAudienceChecks).sort(), [...expectedIds, secondProviderId].sort());
+                    secondStatus = 'Delivered';
+                    const fullAudit = await verifySmsProviderReceipts(deps.db, fullFixtures, auditTransport);
+                    assert.equal(fullAudit.passed, true, JSON.stringify(fullAudit));
+                    assert.doesNotMatch(JSON.stringify(fullAudit), /94771234568|promo-second-/);
+                    touchAudienceDuringRead = true;
+                    const changedAudit = await verifySmsProviderReceipts(deps.db, fullFixtures, auditTransport);
+                    assert.deepEqual(changedAudit.checks.filter(row => !row.passed), [
+                        { check: 'fixtures_unchanged_during_provider_lookup', passed: false },
+                    ]);
+                } finally {
+                    await deps.db.smsCampaignRecipient.delete({ where: secondWhere });
+                }
                 const readsAfterValidAudit = providerReads.length;
                 receiptSender = 'TextLKDemo';
                 const demoAudit = await verifySmsProviderReceipts(deps.db, fixtures, new TextLk({
