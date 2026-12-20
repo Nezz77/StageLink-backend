@@ -70,6 +70,44 @@ test('PayHere checks exact minor units, reuses sandbox credentials and reports d
   assert.equal(tokenRequests, 1);
 });
 
+test('PayHere refreshes a rejected lookup token once and shares renewal across concurrent reads', async () => {
+  let tokenRequests = 0, searches = 0, rejectAll = false, denyDomain = false;
+  const client = makePayHereSandboxClient('fixture-app', 'fixture-secret', async (url, init) => {
+    const request = new Request(url, init);
+    if (request.url.endsWith('/oauth/token')) {
+      return Response.json({
+        token_type: 'bearer', expires_in: 599, scope: 'SANDBOX', access_token: 'fixture-token-' + ++tokenRequests,
+      });
+    }
+    assert.equal(request.method, 'GET');
+    assert.equal(request.url, 'https://sandbox.payhere.lk/merchant/v1/payment/search?order_id=' + id);
+    searches++;
+    if (denyDomain) return Response.json({ status: -1, msg: 'Access denied for the domain', data: null }, { status: 401 });
+    if (rejectAll || request.headers.get('Authorization') === 'Bearer fixture-token-1') {
+      return Response.json({ error: 'invalid_token' }, { status: 401 });
+    }
+    assert.equal(request.headers.get('Authorization'), 'Bearer fixture-token-2');
+    return Response.json({ status: 1, data: [
+      { payment_id: '320025071278', order_id: id, status: 'RECEIVED', currency: 'LKR', amount: '1750.01' },
+    ] });
+  });
+  const observe = () => client.observe({ id, amountMinor: 175001 });
+  const captured = { status: 'captured', paymentReference: '320025071278' };
+  assert.deepEqual(await Promise.all([observe(), observe()]), [captured, captured]);
+  assert.equal(tokenRequests, 2);
+  assert.equal(searches, 4);
+
+  rejectAll = true;
+  assert.deepEqual(await observe(), { status: 'unavailable' });
+  assert.equal(tokenRequests, 3);
+  assert.equal(searches, 6);
+
+  denyDomain = true;
+  assert.deepEqual(await observe(), { status: 'unavailable' });
+  assert.equal(tokenRequests, 4);
+  assert.equal(searches, 7);
+});
+
 test('reconciliation distinguishes absent evidence from capture and posting discrepancies', () => {
   assert.equal(assessPayment('pending', false, null, { status: 'captured' }), 'needs_review');
   assert.equal(assessPayment('review', true, null, { status: 'captured' }), 'needs_review');
@@ -82,10 +120,11 @@ test('reconciliation distinguishes absent evidence from capture and posting disc
 });
 
 test('PayHere full refund distinguishes confirmed acceptance from an unknown response', async () => {
-  let refunds = 0;
+  let refunds = 0, tokenRequests = 0;
   const client = makePayHereSandboxClient('fixture-app', 'fixture-secret', async (url, init) => {
     const request = new Request(url, init);
     if (request.url.endsWith('/oauth/token')) {
+      tokenRequests++;
       return Response.json({ token_type: 'bearer', expires_in: 599, scope: 'SANDBOX', access_token: 'fixture-token' });
     }
     assert.equal(request.url, 'https://sandbox.payhere.lk/merchant/v1/payment/refund');
@@ -94,10 +133,16 @@ test('PayHere full refund distinguishes confirmed acceptance from an unknown res
       payment_id: '320025071278', description: 'StageLink booking refund ' + id,
     });
     refunds++;
-    return refunds === 1 ? new Response(null, { status: 502 })
-      : Response.json({ status: 1, data: 560034010257 });
+    if (refunds === 1) return new Response(null, { status: 502 });
+    if (refunds === 2) return Response.json({ error: 'invalid_token' }, { status: 401 });
+    return Response.json({ status: 1, data: 560034010257 });
   });
   assert.deepEqual(await client.refund('320025071278', id), { status: 'uncertain', providerRefundId: null });
   assert.equal(refunds, 1);
+  assert.deepEqual(await client.refund('320025071278', id), { status: 'uncertain', providerRefundId: null });
+  assert.equal(refunds, 2);
+  assert.equal(tokenRequests, 1);
   assert.deepEqual(await client.refund('320025071278', id), { status: 'pending', providerRefundId: '560034010257' });
+  assert.equal(refunds, 3);
+  assert.equal(tokenRequests, 2);
 });

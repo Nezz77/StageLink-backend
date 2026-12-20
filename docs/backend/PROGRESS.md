@@ -1,6 +1,12 @@
 # StageLink backend checkpoint
 
-Updated 20 December 2026 with booking PDF migration recovery and content checks, concurrent SMS receipt checks, local SMS sender and response checks, payout reserve and Stripe transfer reporting checks, local browser and arbitration payout status verification, PDF accessibility, Text.lk rejection checks and Mac preview readiness. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+Updated 20 December 2026 with PayHere token refresh and booking PDF migration recovery and content checks, concurrent SMS receipt checks, local SMS sender and response checks, payout reserve and Stripe transfer reporting checks, local browser and arbitration payout status verification, PDF accessibility, Text.lk rejection checks and Mac preview readiness. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+
+## 20 December PayHere retrieval token verification
+
+PayHere lookups now renew a rejected access token and retry once when the Merchant API returns HTTP 401 with its documented invalid-token response. Concurrent lookups share the renewal. Persistent token rejection or domain denial leaves reconciliation inconclusive. A refund submission still has a single attempt and is recorded as uncertain after token rejection. [PayHere Retrieval API](https://support.payhere.lk/api-%26-mobile-sdk/retrieval-api).
+
+The local regression used simulated Merchant API responses. Type checking, 150 unit tests and 61 integration tests passed. The generated API contracts matched. A read-only check of both Mac API containers found PayHere checkout, retrieval and refund execution unconfigured. A matching signed sandbox callback and retrieval record still require the merchant checkout settings and sandbox Merchant API credentials. [PayHere Checkout API](https://support.payhere.lk/api-%26-mobile-sdk/checkout-api).
 
 ## 20 December booking PDF migration and rollback verification
 
