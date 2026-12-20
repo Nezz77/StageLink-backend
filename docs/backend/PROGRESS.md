@@ -1,6 +1,16 @@
 # StageLink backend checkpoint
 
-Updated 20 December 2026 with local Gemini event brief verification, the local development upgrade, a Mac preview-compatible build, readiness probe coalescing and current HTTPS release verification, PayHere token refresh and booking PDF migration recovery and content checks, concurrent SMS receipt checks, local SMS sender and response checks, payout reserve and Stripe transfer reporting checks, local browser and arbitration payout status verification, PDF accessibility, Text.lk rejection checks and Mac preview readiness. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+Updated 20 December 2026 with local financial reserve reporting and Gemini event brief verification, the local development upgrade, a Mac preview-compatible build, readiness probe coalescing and current HTTPS release verification, PayHere token refresh and booking PDF migration recovery and content checks, concurrent SMS receipt checks, local SMS sender and response checks, payout reserve and Stripe transfer reporting checks, local browser and arbitration payout status verification, PDF accessibility, Text.lk rejection checks and Mac preview readiness. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+
+## 20 December local financial reserve reporting verification
+
+Administrator and provider sandbox reports match ordinary payout, booking refund, rental deposit and arbitration reservations to the original booking debit and the exact reserve credits. The report counts the original rental or arbitration allocation once and retains separate provider net and platform fee totals.
+
+The PostgreSQL regression used correct postings alongside balanced mismatches for the funding account, the rental split and the journal reference. The prior report returned 202,000 minor units for fixture refund reserves. The corrected report returned the expected 105,000 minor units. The regression also checked payout and fee totals, UTC daily totals, administrator totals and provider isolation.
+
+Build `55e6879` passed type checking, 150 unit tests and 63 integration tests. The API contract matched. Restoring a copy of the test database preserved table contents, sequences, constraints, indexes, triggers and routines. The disposable stack was removed.
+
+The local development API, its worker and the frontend proxy on `localhost:8443` reported fingerprint `8253b7041d576311651cd4ebc23a72adaefbac562642e69c3a7cd4928b32c989` on schema `20261220120000_booking_document_snapshot_integrity`. The frontend proxy returned a non-cacheable HTTP 401 for anonymous analytics. The existing local database and Redis containers and the hosted API and worker kept their container IDs. Live financial reconciliation still requires verified production settlements.
 
 ## 20 December local Gemini event brief verification
 
