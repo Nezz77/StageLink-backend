@@ -1,6 +1,14 @@
 # StageLink backend checkpoint
 
-Updated 20 December 2026 with Text.lk rejection checks, Mac preview readiness, local HTTPS release and payout allocation verification. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+Updated 20 December 2026 with PDF accessibility, Text.lk rejection checks, Mac preview readiness and payout allocation verification. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+
+## 20 December current local PDF release verification
+
+A network-isolated Docker image with fingerprint `b9a71f20c827bd23375100a1ca79608439f63dd6501cc4d8e20734846fdd7dd2` exported all 13 synthetic booking PDFs. Each passed veraPDF 1.30.4's PDF/UA-1 profile. The SHA-256 hashes match the samples previously read aloud in Preview with VoiceOver on macOS 26.6.2. Those walkthroughs covered the headings, all 147 label-and-value pairs and the sandbox notices. The repeatable export now includes the Stripe capture-review refund. Its PDF identifies the LKR 6,000.00 ledger amount, the SGD 23.34 refund and the capture-review context. The maximum-length invoice, review refund and bank reversal also passed a visual layout check. [Original spoken verification](#14-december-current-release-pdf-reader-verification) · [Stripe review refund spoken verification](#15-december-stripe-review-refund-release-audit).
+
+The same image passed all 15 local HTTPS readiness and access checks in test and production profiles. Rolling back to the preceding local image with the same database schema preserved both generated private receipts, existing sessions, receipt access rules, photo selections and the single recorded capture after replay. Reinstating the candidate brought both routes back to its expected fingerprint. The production profile used an isolated network and placeholder storage settings.
+
+All 149 unit tests and 61 integration tests passed on this candidate. Regenerating the API contracts produced no changes. This evidence covers local sandbox PDFs and release recovery. P13 still requires an authorized production document tied to a confirmed live financial record. P18 still requires current protected-preview verification, live settlement reconciliation and production sign-off.
 
 ## 20 December Text.lk rejection handling
 
