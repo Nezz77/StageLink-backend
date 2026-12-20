@@ -22,7 +22,7 @@ const settings = z.object({
   { path: ['STAGELINK_RELEASE_AI_ORIGIN'] });
 const readiness = z.object({
   status: z.literal('ready'),
-  dependencies: z.object({ postgres: z.literal('up'), redis: z.literal('up') }),
+  dependencies: z.object({ postgres: z.literal('up'), redis: z.literal('up'), storage: z.enum(['up', 'down']).optional() }),
   schemaVersion: z.string().min(1),
   buildFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
 });
@@ -50,7 +50,7 @@ type PublicService = 'ingress' | 'frontend';
 type Service = 'api' | 'worker' | 'ai' | PublicService;
 type Check = { service: Service } & (
   { passed: true; httpStatus: 200 } |
-  { passed: false; reason: 'request_failed' | 'not_ready' | 'invalid_health_response' | 'schema_mismatch' | 'build_mismatch'; httpStatus?: number } |
+  { passed: false; reason: 'request_failed' | 'not_ready' | 'invalid_health_response' | 'schema_mismatch' | 'build_mismatch' | 'storage_not_verified'; httpStatus?: number } |
   { passed: false; reason: 'missing_ai_capabilities'; httpStatus: 200; missingCapabilities: AiCapability[] }
 );
 const fixtureId = '00000000-0000-4000-8000-000000000000';
@@ -124,9 +124,10 @@ async function checkInternalRoute(service: InternalRoute, origin: string, send: 
 
 export async function checkReleaseReadiness(config: ReturnType<typeof releaseReadinessConfig>, send = fetch) {
   async function check(service: Service, path: string, origin: string): Promise<Check> {
+    const verifyStorage = service === 'api' || service === 'worker';
     let response: Response;
     try {
-      response = await request(send, origin, path);
+      response = await request(send, origin, verifyStorage ? path + '?verifyStorage=true' : path);
     } catch { return { service, passed: false, reason: 'request_failed' }; }
     if (response.status !== 200) {
       await response.body?.cancel().catch(() => undefined);
@@ -142,6 +143,9 @@ export async function checkReleaseReadiness(config: ReturnType<typeof releaseRea
         const health = (service === 'worker' ? workerReadiness : readiness).parse(body);
         if (health.schemaVersion !== MIGRATION) return { service, passed: false, httpStatus: 200, reason: 'schema_mismatch' };
         if (health.buildFingerprint !== BUILD_FINGERPRINT) return { service, passed: false, httpStatus: 200, reason: 'build_mismatch' };
+        if (verifyStorage && health.dependencies.storage !== 'up') {
+          return { service, passed: false, httpStatus: 200, reason: 'storage_not_verified' };
+        }
       }
       return { service, passed: true, httpStatus: 200 };
     } catch { return { service, passed: false, httpStatus: 200, reason: 'invalid_health_response' }; }

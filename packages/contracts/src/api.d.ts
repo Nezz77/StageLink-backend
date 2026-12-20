@@ -4390,6 +4390,8 @@ export interface components {
             postgres: "up" | "down";
             /** @enum {string} */
             redis: "up" | "down";
+            /** @enum {string} */
+            storage?: "up" | "down";
         };
         ReadyResponse: {
             /** @enum {string} */
@@ -4434,7 +4436,9 @@ export interface operations {
     };
     HealthController_ready: {
         parameters: {
-            query?: never;
+            query?: {
+                verifyStorage?: "true";
+            };
             header?: never;
             path?: never;
             cookie?: never;

@@ -25,7 +25,19 @@
     "/api/v1/health/ready": {
       "get": {
         "operationId": "HealthController_ready",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "verifyStorage",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "true"
+              ],
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "",
@@ -64757,6 +64769,13 @@
             ]
           },
           "redis": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down"
+            ]
+          },
+          "storage": {
             "type": "string",
             "enum": [
               "up",

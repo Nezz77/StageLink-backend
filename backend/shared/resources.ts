@@ -3,6 +3,7 @@ import { PrismaClient } from '../generated/prisma/client.js';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Redis } from 'ioredis';
 import type { Config } from './config.js';
+import type { MediaStore } from './media-store.js';
 
 export { MIGRATION };
 export function createDb(config: Config) {
@@ -64,14 +65,18 @@ async function checkDatabaseSchema(db: Resources['db']) {
   }
 }
 
-export async function readiness({ db, redis }: Resources) {
-  const [postgres, redisOk] = await Promise.all([
+export async function readiness({ db, redis }: Resources, store?: Pick<MediaStore, 'ready'>) {
+  const [postgres, redisOk, storageOk] = await Promise.all([
     databaseMatchesBuild(db),
     ensureRedis(redis).then(() => redis.ping()).then(reply => reply === 'PONG').catch(() => false),
+    store?.ready().then(() => true).catch(() => false),
   ]);
   return {
-    status: postgres && redisOk ? 'ready' as const : 'unavailable' as const,
-    dependencies: { postgres: postgres ? 'up' : 'down', redis: redisOk ? 'up' : 'down' },
+    status: postgres && redisOk && storageOk !== false ? 'ready' as const : 'unavailable' as const,
+    dependencies: {
+      postgres: postgres ? 'up' : 'down', redis: redisOk ? 'up' : 'down',
+      ...(storageOk === undefined ? {} : { storage: storageOk ? 'up' : 'down' }),
+    },
     schemaVersion: postgres ? MIGRATION : null,
     buildFingerprint: BUILD_FINGERPRINT,
   };

@@ -110,8 +110,9 @@ async function main() {
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Cache-Control', 'no-store');
     if (req.url === '/health/live') { res.end(JSON.stringify({ status: 'alive', service: 'worker' })); return; }
-    if (req.url !== '/health/ready') { res.writeHead(404); res.end('{"code":"NOT_FOUND"}'); return; }
-    const health = await readiness(deps);
+    const verifyStorage = req.url === '/health/ready?verifyStorage=true';
+    if (req.url !== '/health/ready' && !verifyStorage) { res.writeHead(404); res.end('{"code":"NOT_FOUND"}'); return; }
+    const health = await readiness(deps, verifyStorage ? mediaStore : undefined);
     const active = !stopping && Date.now() - lastScan < 5000 && worker.isRunning() && subscriber.status === 'ready' && publisher.status === 'ready';
     res.writeHead(health.status === 'ready' && active ? 200 : 503);
     res.end(JSON.stringify({ ...health, status: health.status === 'ready' && active ? 'ready' : 'unavailable', dispatcher: active ? 'up' : 'down' }));

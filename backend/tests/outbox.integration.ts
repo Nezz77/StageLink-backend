@@ -115,9 +115,9 @@ test('migrations, transactional outbox, recovery, duplicate delivery and actual 
     worker = undefined;
   }
   const healthUrl = `http://127.0.0.1:${process.env.WORKER_HEALTH_PORT ?? '14001'}`;
-  async function startWorker(healthPath = 'ready') {
+  async function startWorker(healthPath = 'ready', bucket = config.S3_BUCKET) {
     worker = spawn(process.execPath, ['dist/worker/src/main.js'], {
-      env: { ...process.env, WORKER_HEALTH_PORT: process.env.WORKER_HEALTH_PORT ?? '14001' }, stdio: 'ignore',
+      env: { ...process.env, S3_BUCKET: bucket, WORKER_HEALTH_PORT: process.env.WORKER_HEALTH_PORT ?? '14001' }, stdio: 'ignore',
     });
     await until(async () => {
       try { return (await fetch(`${healthUrl}/health/${healthPath}`)).status === 200; }
@@ -191,10 +191,34 @@ test('migrations, transactional outbox, recovery, duplicate delivery and actual 
     assert.equal((await checkReleaseReadiness(releaseConfig)).passed, true);
     await stopWorker();
 
+    const missingBucket = 'missing-release-storage-' + randomUUID();
+    const missingBucketApp = (await createApp({ ...config, S3_BUCKET: missingBucket })).app;
+    try {
+      await startWorker('ready', missingBucket);
+      await missingBucketApp.listen(0, '127.0.0.1');
+      const apiOrigin = await missingBucketApp.getUrl();
+      const plainApi = await fetch(apiOrigin + '/api/v1/health/ready');
+      const plainWorker = await fetch(healthUrl + '/health/ready');
+      assert.equal(plainApi.status, 200);
+      assert.equal(plainWorker.status, 200);
+      assert.equal((await plainApi.json()).dependencies.storage, undefined);
+      assert.equal((await plainWorker.json()).dependencies.storage, undefined);
+      const blocked = await checkReleaseReadiness({ ...releaseConfig, apiOrigin });
+      assert.equal(blocked.passed, false);
+      assert.deepEqual(blocked.checks.map(row => row.httpStatus), [503, 503]);
+      const response = await fetch(healthUrl + '/health/ready?verifyStorage=true');
+      assert.equal(response.status, 503);
+      assert.deepEqual((await response.json()).dependencies, { postgres: 'up', redis: 'up', storage: 'down' });
+    } finally {
+      await stopWorker();
+      await missingBucketApp.close();
+    }
+
     // Commit while worker is stopped; persisted event is consumed after process restart.
     const second = await deps.db.$transaction(insertPing); ids.push(second.id);
     await startWorker();
     await until(async () => (await deps.db.foundationReceipt.count({ where: { eventId: second.id } })) === 1);
+    assert.equal((await checkReleaseReadiness(releaseConfig)).passed, true);
     await stopWorker();
     await Promise.all(Array.from({ length: 8 }, () => consume(deps.db, second.id)));
     assert.equal(await deps.db.foundationReceipt.count({ where: { eventId: second.id } }), 1);
