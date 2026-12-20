@@ -442,18 +442,22 @@ export function makeArbitrationController(auth: AuthService) {
         transfer.bankSettlements.some(settlement => !settlement.reviewReason && !settlement.reversalJournalId &&
           matchesStripeBankSettlementPosting(payout, settlement, settlement.journal, reserve));
       const reserveScope = 'sandbox:arbitration:' + row.id;
-      const refundStates = row.sources.map(source => {
+      const booking = row.dispute.booking;
+      const manualRefundStates = row.sources.map(({ manualPayHereRefunds: [record] }) =>
+        record ? manualPayHereRefundStatus(record, booking) : null);
+      const refundStates = row.sources.map((source, index) => {
         const { stripeExecution: stripe, payHereExecution: payhere, manualPayHereRefunds: [manual], refundMinor } = source;
+        const manualRefundState = manualRefundStates[index];
         const claimed = [
           { complete: stripe?.status === 'succeeded', amount: stripe?.amountMinor, journal: stripe?.settlement,
             reference: stripe?.providerRefundId, posting: refundPosting.stripe },
           { complete: payhere?.status === 'succeeded', amount: payhere?.amountMinor, journal: payhere?.settlement,
             reference: payhere?.providerRefundId ?? (payhere?.settlementId && payhere.recovery?.journalId === payhere.settlementId ? 'recovery:' + payhere.id : null),
             posting: refundPosting.payhere },
-          { complete: Boolean(manual?.settlementId), amount: manual?.amountMinor, journal: manual?.settlement,
+          { complete: manualRefundState === 'settled', amount: manual?.amountMinor, journal: manual?.settlement,
             reference: manual?.id, posting: refundPosting['payhere-manual'] },
         ].filter(item => item.complete);
-        if (stripe?.status === 'failed' || payhere?.status === 'failed' || manual?.decision === 'flagged') return 'review_required';
+        if (stripe?.status === 'failed' || payhere?.status === 'failed' || manualRefundState === 'review_required') return 'review_required';
         if (claimed.length === 0) return refundMinor === 0 ? 'settled' : 'awaiting_gateway';
         const [claim] = claimed;
         return claim && claimed.length === 1 && refundMinor > 0 && claim.amount === refundMinor &&
@@ -480,11 +484,11 @@ export function makeArbitrationController(auth: AuthService) {
         Boolean(transfer?.bankSettlements.length && !bankSettled) || stripeFeeState === 'review_required' ||
         manualSandboxPayoutState === 'review_required' || manualSandboxPayoutState === 'reversed' || manualSandboxFeeState === 'review_required';
       const execution = needsReview ? 'review_required' : refundStates.every(state => state === 'settled') && providerSettled ? 'settled' : 'awaiting_gateway';
-      return { ...presentDecision(row), execution, stripeFeeState, manualSandboxFeeState, manualSandboxPayoutState, payoutId: row.payout?.id ?? null, refundItems: row.sources.map(source => ({
+      return { ...presentDecision(row), execution, stripeFeeState, manualSandboxFeeState, manualSandboxPayoutState, payoutId: row.payout?.id ?? null, refundItems: row.sources.map((source, index) => ({
         orderId: source.orderId, capturedMinor: source.capturedMinor, refundMinor: source.refundMinor,
         stripeRefundState: source.stripeExecution?.status ?? null,
         payHereRefundState: source.payHereExecution?.status ?? null,
-        manualPayHereRefundState: source.manualPayHereRefunds[0] ? manualPayHereRefundStatus(source.manualPayHereRefunds[0]) : null,
+        manualPayHereRefundState: manualRefundStates[index] ?? null,
       })) };
     }
   }

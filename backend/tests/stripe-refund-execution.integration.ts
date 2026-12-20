@@ -7,7 +7,7 @@ import { createApp } from '../api/src/app.js';
 import { csrfFor } from '../api/src/auth/security.js';
 import { analyticsPeriod, readAnalytics } from '../api/src/operations/analytics.js';
 import { recordCapture } from '../api/src/payments/capture.js';
-import { approvedManualPayHereArbitration } from '../api/src/payments/payhere-payout-eligibility.js';
+import { approvedManualPayHereArbitration, approvedManualPayHereDeduction } from '../api/src/payments/payhere-payout-eligibility.js';
 import { payoutStatementSmokeConfig, runPayoutStatementSmoke } from '../scripts/payout-statement-smoke.js';
 import { documentKey, processBookingDocuments, renderBookingDocument } from '../shared/booking-documents.js';
 import { readConfig } from '../shared/config.js';
@@ -1181,6 +1181,16 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
 
     const manualRecorder = await fixture('admin');
     const manualReviewer = await fixture('admin');
+    async function withSyntheticRefundParty(bookingId: string, customerId: string, check: () => Promise<void>) {
+      const booking = await deps.db.booking.findUniqueOrThrow({ where: { id: bookingId }, select: { customerId: true } });
+      await deps.db.booking.update({ where: { id: bookingId }, data: { customerId } });
+      try {
+        await check();
+      } finally {
+        await deps.db.booking.update({ where: { id: bookingId }, data: { customerId: booking.customerId } });
+      }
+    }
+
     const manualPath = (orderId: string) => base + 'admin/payment-orders/' + orderId + '/manual-payhere-refunds';
     const auditManual = (orderId: string, evidenceId: string, actor = manualReviewer) =>
       fetch(manualPath(orderId) + '/' + evidenceId + '/audit', actor);
@@ -1368,6 +1378,19 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       assert.equal(settled.state, 'settled');
       return { route, settled };
     }
+    await withSyntheticRefundParty(partial.bookingId, manualRecorder.id, async () => {
+      assert.equal(await approvedManualPayHereDeduction(deps.db, partial.id, partial.bookingId), null,
+        'a rental refund recorded by a booking participant is not independent');
+      const review = await (await auditManual(depositOrderId, evidence.id)).json();
+      assert.equal(review.passed, false);
+      assert.equal(review.checks.independentReview, false);
+      const claim = await (await fetch(base + 'bookings/' + partial.bookingId + '/damage-claim', renter)).json();
+      assert.equal(claim.claim.manualPayHereRefundState, 'review_required');
+      const blocked = await mark('admin/damage-claims/' + partial.id + '/payout', { destinationRevision: 1 }, admin);
+      assert.equal(blocked.status, 409);
+      assert.equal((await blocked.json()).code, 'PAYOUT_NOT_ELIGIBLE');
+      assert.equal(await deps.db.payoutOrder.count({ where: { damageClaimId: partial.id } }), 0);
+    });
     const deductionResponse = await reserveDeduction(partial.id);
     assert.equal(deductionResponse.status, 200, await deductionResponse.clone().text());
     const deductionPayout = await deductionResponse.json();
@@ -1409,6 +1432,15 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
         'the gateway refund must debit the approved arbitration reserve');
       throw discardWrongPayHereSettlement;
     }), error => error === discardWrongPayHereSettlement);
+    await withSyntheticRefundParty(payHerePartial.bookingId, manualReviewer.id, async () => {
+      assert.equal(await approvedManualPayHereArbitration(deps.db, payHerePartial.decision.id, payHerePartial.bookingId), null,
+        'an arbitration refund reviewed by a booking participant is not independent');
+      const award = await (await fetch(base + 'arbitrations/' + payHerePartial.decision.id, arbitrationProvider)).json();
+      assert.equal(award.execution, 'review_required');
+      assert.equal(award.refundItems.find((item: { orderId: string }) => item.orderId === partialSource.id).manualPayHereRefundState,
+        'review_required');
+      assert.equal((await reserveAward(payHerePartial.decision.id)).status, 409);
+    });
     const awardPayoutResponse = await reserveAward(payHerePartial.decision.id);
     assert.equal(awardPayoutResponse.status, 200, await awardPayoutResponse.clone().text());
     const awardPayout = await awardPayoutResponse.json();
@@ -1593,6 +1625,10 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     await selectPayHerePayment(partialFeeSource.id);
     const confirmFeeRefund = await reviewManual(partialFeeSource.id, { ...confirmManual, evidenceId: (await manualFeeRefund.json()).id });
     assert.equal(confirmFeeRefund.status, 200, await confirmFeeRefund.clone().text());
+    await withSyntheticRefundParty(feeOnlyPayHere.bookingId, manualReviewer.id, async () => {
+      assert.equal((await mark(feeRoute, feeCommand)).status, 409);
+      assert.equal(await deps.db.manualArbitrationFeeSettlement.count({ where: { arbitrationId: feeDecision.id } }), 0);
+    });
     assert.equal((await reserveAward(feeDecision.id)).status, 409);
     assert.equal((await mark(feeRoute, { ...feeCommand, expectedFeeMinor: 2001 })).status, 409);
     const feeBaseline = (await dashboard(arbitrationProvider)).settled;

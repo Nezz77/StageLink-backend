@@ -1,6 +1,6 @@
-import type { Prisma } from '../../../generated/prisma/client.js';
+import type { Booking, Prisma } from '../../../generated/prisma/client.js';
 import { capturePostingSelect, matchesCapturePosting } from './capture.js';
-import { matchesRefundSettlement, type RefundSettlementReserve } from './refund-reservations.js';
+import { independentlyReviewedManualPayHereRefund, matchesRefundSettlement, type RefundSettlementReserve } from './refund-reservations.js';
 import { matchesStripePayoutRefund, stripePayoutCapture, stripePayoutCaptureInclude } from './payout-eligibility.js';
 
 const payoutCaptureInclude = {
@@ -31,6 +31,7 @@ function payHerePayment(order: Order, capturedMinor: number) {
 function payHereRefundConfirmed(
   order: Order, capture: NonNullable<ReturnType<typeof payHerePayment>>, refundMinor: number,
   reserve: RefundSettlementReserve & { reservationId: string },
+  booking: Pick<Booking, 'customerId' | 'providerId'>,
   evidence: Pick<Evidence, 'payHereExecution' | 'stripeExecution' | 'manualPayHereRefunds'>,
 ) {
   const { payHereExecution: gateway, stripeExecution, manualPayHereRefunds: [manual] } = evidence;
@@ -45,7 +46,7 @@ function payHereRefundConfirmed(
     const reference = gateway.providerRefundId ?? (recovered ? 'recovery:' + gateway.id : null);
     return matchesRefundSettlement(gateway.settlement, 'payhere', reference, refundMinor, reserve);
   }
-  return !gateway && manual?.decision === 'confirmed' && manual.orderId === order.id &&
+  return !gateway && manual && independentlyReviewedManualPayHereRefund(manual, booking) && manual.orderId === order.id &&
     manual.paymentId === capture.paymentId && manual.amountMinor === refundMinor && manual.reservationId === reserve.reservationId &&
     matchesRefundSettlement(manual.settlement, 'payhere-manual', manual.id, refundMinor, reserve);
 }
@@ -53,7 +54,7 @@ function payHereRefundConfirmed(
 export async function approvedManualPayHereDeduction(tx: Prisma.TransactionClient, claimId: string, bookingId: string) {
   const claim = await tx.damageClaim.findUnique({
     where: { id: claimId, bookingId },
-    include: { ...refundEvidence, booking: { select: { targetKind: true } }, depositOrder: { include: payoutCaptureInclude } },
+    include: { ...refundEvidence, booking: { select: { targetKind: true, customerId: true, providerId: true } }, depositOrder: { include: payoutCaptureInclude } },
   });
   const order = claim?.depositOrder;
   if (!claim?.resolvedAt || !claim.reservationId || claim.booking.targetKind !== 'rental' ||
@@ -61,7 +62,7 @@ export async function approvedManualPayHereDeduction(tx: Prisma.TransactionClien
     !order || order.purpose !== 'deposit' || order.bookingId !== bookingId) return null;
   const capture = payHerePayment(order, claim.depositMinor);
   const reserve = { purpose: 'deposit', scope: 'sandbox:damage:' + claim.id + ':customer', reservationId: claim.reservationId } as const;
-  if (!capture || !payHereRefundConfirmed(order, capture, claim.refundMinor, reserve, claim)) return null;
+  if (!capture || !payHereRefundConfirmed(order, capture, claim.refundMinor, reserve, claim.booking, claim)) return null;
   return { reservationId: claim.reservationId, amountMinor: claim.deductionMinor, fundingMinor: claim.depositMinor };
 }
 
@@ -69,7 +70,7 @@ export async function approvedManualPayHereArbitration(tx: Prisma.TransactionCli
   const decision = await tx.arbitrationDecision.findUnique({
     where: { id: arbitrationId, dispute: { bookingId } },
     include: {
-      dispute: { select: { id: true, dismissedAt: true, booking: { select: { providerId: true } } } },
+      dispute: { select: { id: true, dismissedAt: true, booking: { select: { customerId: true, providerId: true } } } },
       sources: { include: { ...refundEvidence, order: { include: payoutCaptureInclude } } },
     },
   });
@@ -87,7 +88,7 @@ export async function approvedManualPayHereArbitration(tx: Prisma.TransactionCli
     if (order.bookingId !== bookingId || order.purpose === 'deposit' || refundMinor < 0 || refundMinor > capturedMinor) return null;
     const capture = payHerePayment(order, capturedMinor);
     if (capture) {
-      if (!payHereRefundConfirmed(order, capture, refundMinor, reserve, source)) return null;
+      if (!payHereRefundConfirmed(order, capture, refundMinor, reserve, decision.dispute.booking, source)) return null;
       hasPayHere = true;
       continue;
     }

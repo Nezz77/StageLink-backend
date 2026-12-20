@@ -173,7 +173,7 @@ export function makeDamageClaimsController(auth: AuthService) {
       const { stripeExecution, payHereExecution, manualPayHereRefunds: [manual], ...claim } = row;
       return { claim: {
         ...present(claim), stripeRefundState: stripeExecution?.status ?? null, payHereRefundState: payHereExecution?.status ?? null,
-        manualPayHereRefundState: manual ? manualPayHereRefundStatus(manual) : null,
+        manualPayHereRefundState: manual ? manualPayHereRefundStatus(manual, booking) : null,
       } };
     }
 

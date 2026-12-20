@@ -3,7 +3,7 @@ import { Body, Controller, Get, Header, HttpCode, Param, Post, Query, Req } from
 import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { z } from 'zod';
-import type { ManualPayHereRefundEvidence, Prisma } from '../../../generated/prisma/client.js';
+import type { Booking, ManualPayHereRefundEvidence, Prisma } from '../../../generated/prisma/client.js';
 import { bookingPdfIntegrity, bookingPdfIntegrityStatus, documentSnapshot, issueDocument } from '../../../shared/booking-documents.js';
 import { databaseNow } from '../../../shared/database-clock.js';
 import type { MediaStore } from '../../../shared/media-store.js';
@@ -16,8 +16,9 @@ import { capturePostingSelect, lockPaymentOrder } from './capture.js';
 import { parse, schema, uuid } from './orders.js';
 import { matchesRefundReceiptDetails } from './refund-receipt.js';
 import {
-  findReservedFunds, lockPayHereRefundPayment, matchesRefundSettlement, payHereRefundCapture, refundReservationAccount,
-  refundTarget, requireRecentIndependentAdmin, settleRefund, type RefundKey,
+  findReservedFunds, independentlyReviewedManualPayHereRefund, lockPayHereRefundPayment, manualPayHereReviewSelect,
+  matchesRefundSettlement, payHereRefundCapture, refundReservationAccount, refundTarget, requireRecentIndependentAdmin,
+  settleRefund, type RefundKey,
 } from './refund-reservations.js';
 
 const positive = z.number().int().positive().max(maxMinor);
@@ -51,13 +52,18 @@ const auditView = z.object({
   }),
 });
 
-export function manualPayHereRefundStatus(row: Pick<ManualPayHereRefundEvidence, 'decision' | 'settlementId'>) {
-  if (row.settlementId) return 'settled';
+export function manualPayHereRefundStatus(
+  row: Pick<ManualPayHereRefundEvidence, keyof typeof manualPayHereReviewSelect | 'settlementId'>,
+  booking?: Pick<Booking, 'customerId' | 'providerId'>,
+) {
+  if (row.settlementId) {
+    return !booking || independentlyReviewedManualPayHereRefund(row, booking) ? 'settled' : 'review_required';
+  }
   return row.decision === 'flagged' ? 'review_required' : 'awaiting_review';
 }
 
 export const latestManualPayHereRefund = {
-  orderBy: { revision: 'desc' }, take: 1, select: { decision: true, settlementId: true },
+  orderBy: { revision: 'desc' }, take: 1, select: { ...manualPayHereReviewSelect, settlementId: true },
 } as const;
 
 function present(row: ManualPayHereRefundEvidence) {
@@ -178,10 +184,7 @@ export function makeManualPayHereRefundController(auth: AuthService, store: Medi
           target.amountMinor === row.amountMinor && target.reservationId === row.reservationId &&
           target.damageClaimId === row.damageClaimId && target.arbitrationId === row.arbitrationId &&
           !target.stripeExecution && !target.payHereExecution);
-        const participants = [booking.customerId, booking.providerId];
-        const independentReview = Boolean(row.decision === 'confirmed' && row.reviewedBy && row.reviewedAt && row.captureObservedAt &&
-          row.recordedBy !== row.reviewedBy && !participants.includes(row.recordedBy) && !participants.includes(row.reviewedBy) &&
-          row.recordedAt <= row.captureObservedAt && row.captureObservedAt <= row.reviewedAt);
+        const independentReview = independentlyReviewedManualPayHereRefund(row, booking);
         const [reserveAccount, journal, receipt] = await Promise.all([
           target.reservationId ? refundReservationAccount(tx, target.reservationId, target.reserve, target.reserveAmountMinor) : null,
           row.settlementId ? tx.journalTransaction.findUnique({

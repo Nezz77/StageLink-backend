@@ -1,4 +1,4 @@
-import type { Prisma } from '../../../generated/prisma/client.js';
+import type { Booking, ManualPayHereRefundEvidence, Prisma } from '../../../generated/prisma/client.js';
 import { notifyUsers } from '../../../shared/notifications.js';
 import { openAccount, postedBalance, postJournal } from '../../../shared/payments/journal.js';
 import { PublicError } from '../auth/errors.js';
@@ -177,6 +177,20 @@ export function requireRecentIndependentAdmin(actor: Identity, booking: { custom
   if (now - actor.session.createdAt.getTime() >= 15 * 60_000) {
     throw new PublicError(403, 'RECENT_LOGIN_REQUIRED', 'Sign in again before executing this refund.');
   }
+}
+
+export const manualPayHereReviewSelect = {
+  decision: true, recordedBy: true, recordedAt: true, reviewedBy: true, reviewedAt: true, captureObservedAt: true,
+} as const satisfies Prisma.ManualPayHereRefundEvidenceSelect;
+
+export function independentlyReviewedManualPayHereRefund(
+  row: Pick<ManualPayHereRefundEvidence, keyof typeof manualPayHereReviewSelect>,
+  booking: Pick<Booking, 'customerId' | 'providerId'>,
+) {
+  const participants = [booking.customerId, booking.providerId];
+  return Boolean(row.decision === 'confirmed' && row.reviewedBy && row.reviewedAt && row.captureObservedAt &&
+    row.recordedBy !== row.reviewedBy && !participants.includes(row.recordedBy) && !participants.includes(row.reviewedBy) &&
+    row.recordedAt <= row.captureObservedAt && row.captureObservedAt <= row.reviewedAt);
 }
 
 export const refundPosting = {
