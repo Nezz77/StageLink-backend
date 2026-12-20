@@ -690,6 +690,8 @@ test('renter owns revisions and public browse only shows approved published equi
     }
     const restored = await downloadInvoice(winnerCustomer);
     assert.equal(restored.status, 200);
+    const expectedDigest = createHash('sha256').update(pdfBytes).digest('base64');
+    assert.equal(restored.headers.get('Content-Digest'), 'sha-256=:' + expectedDigest + ':');
     assert.deepEqual(Buffer.from(await restored.arrayBuffer()), pdfBytes);
 
     await deps.db.bookingDocument.update({
@@ -698,6 +700,7 @@ test('renter owns revisions and public browse only shows approved published equi
     try {
       const legacy = await downloadInvoice(winnerCustomer);
       assert.equal(legacy.status, 200);
+      assert.equal(legacy.headers.get('Content-Digest'), null);
       assert.deepEqual(Buffer.from(await legacy.arrayBuffer()), pdfBytes);
       const legacyAudit = (await call(invoiceAuditPath, undefined, admin)).data;
       assert.equal(legacyAudit.passed, false);

@@ -19851,6 +19851,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description SHA-256 digest for a PDF verified against its saved render and document data. */
+                    "Content-Digest"?: string;
                     [name: string]: unknown;
                 };
                 content: {

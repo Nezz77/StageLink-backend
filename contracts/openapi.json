@@ -47611,6 +47611,14 @@
         ],
         "responses": {
           "200": {
+            "headers": {
+              "Content-Digest": {
+                "description": "SHA-256 digest for a PDF verified against its saved render and document data.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "description": "",
             "content": {
               "application/pdf": {

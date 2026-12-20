@@ -249,7 +249,10 @@ for (const currency of ['LKR', 'SGD'] as const) test(`administrator reconciliati
       const legacy = await (await fetch(auditPath, admin)).json();
       assert.equal(legacy.checks.pdfIntegrity, 'legacy_unverified');
       assert.equal(legacy.passed, false);
-      assert.equal((await fetch(documentUrl + '/download', customer)).status, 200);
+      const legacyDownload = await fetch(documentUrl + '/download', customer);
+      assert.equal(legacyDownload.status, 200);
+      assert.equal(legacyDownload.headers.get('Content-Digest'), null);
+      await legacyDownload.body?.cancel();
     } finally {
       await deps.db.bookingDocument.update({ where: { id: receipt.id }, data: { pdfSnapshotSha256: file.pdfSnapshotSha256 } });
     }

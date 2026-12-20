@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
-import { bookingPdfIntegrityStatus, documentNumber, documentSnapshot } from '../shared/booking-documents.js';
+import { bookingPdfContentDigest, bookingPdfIntegrityStatus, documentNumber, documentSnapshot } from '../shared/booking-documents.js';
 import { stripeBankPayoutCheck, stripeBankSettlementAudit } from '../shared/payments/stripe-bank-payouts.js';
 import { pdfBodyDigest } from './pdf-smoke-body.js';
 import { settledRefundAudit } from './payment-smoke.js';
@@ -114,7 +114,10 @@ export async function runPayoutStatementSmoke(config: Config, send = fetch) {
     try {
       return await send(new URL(path, config.origin), {
         method: 'GET', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(20_000),
-        headers: { Accept: accept, ...(accessToken ? { Authorization: 'Bearer ' + accessToken } : {}) },
+        headers: {
+          Accept: accept, ...(accept === 'application/pdf' ? { 'Accept-Encoding': 'identity' } : {}),
+          ...(accessToken ? { Authorization: 'Bearer ' + accessToken } : {}),
+        },
       });
     } catch { return null; }
   }
@@ -200,8 +203,11 @@ export async function runPayoutStatementSmoke(config: Config, send = fetch) {
       await response?.body?.cancel().catch(() => undefined);
       return { check: { check, passed: false, status: response?.status } };
     }
+    const encoding = response.headers.get('Content-Encoding');
     const digest = await pdfBodyDigest(response, downloadLimit);
-    return { check: { check, passed: digest !== null, status: 200 }, digest };
+    const verified = digest !== null && (encoding === null || encoding.toLowerCase() === 'identity') &&
+      response.headers.get('Content-Digest') === bookingPdfContentDigest(digest);
+    return { check: { check, passed: verified, status: 200 }, digest: verified ? digest : null };
   }
 
   async function denial(check: string, documentId: string, accessToken: string | undefined, expected: number): Promise<Check> {

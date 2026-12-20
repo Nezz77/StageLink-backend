@@ -421,7 +421,7 @@ When the allocation includes a manual PayHere refund, the command finds the paym
 
 When a refund went through Stripe test or PayHere sandbox, the checker first matches its execution to the claim or arbitration item, order and approved amount. It then requires the [provider and ledger audit](#sandbox-payment-reconciliation) to confirm that execution. A saved success status alone cannot pass. These checks retrieve provider evidence without submitting refunds.
 
-The command reads the linked records, checks that the administrator and booked provider receive identical private bytes for each PDF, and verifies that the customer and anonymous requests receive the expected denials. It exits nonzero on any failure. The report contains check names, outcomes and HTTP status codes.
+The command reads the linked records and checks that the administrator and booked provider receive identical private PDF bytes. Both copies must match the server’s `Content-Digest` header, which StageLink returns only after verifying the saved render and document data. The customer and anonymous requests must receive the expected denials. It exits nonzero on any failure. The report contains check names, outcomes and HTTP status codes.
 
 ## Verified reviews
 

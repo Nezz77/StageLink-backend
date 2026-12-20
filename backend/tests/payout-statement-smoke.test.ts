@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { payoutStatementSmokeConfig, runPayoutStatementSmoke } from '../scripts/payout-statement-smoke.js';
 import { documentNumber } from '../shared/booking-documents.js';
@@ -30,7 +31,7 @@ const env = {
 const credentials = { admin: 'staging.admin.signature', provider: 'staging.provider.signature', customer: 'staging.customer.signature' };
 const config = payoutStatementSmokeConfig(env, credentials);
 
-function transport(fault?: 'link' | 'cache' | 'access' | 'storage' | 'same_pdf' | 'size', claimId?: string, stripe = false): typeof fetch {
+function transport(fault?: 'link' | 'cache' | 'access' | 'storage' | 'same_pdf' | 'size' | 'missing_digest' | 'wrong_digest', claimId?: string, stripe = false): typeof fetch {
   return async (input, init) => {
     const url = new URL(String(input));
     const parts = url.pathname.split('/');
@@ -70,9 +71,11 @@ function transport(fault?: 'link' | 'cache' | 'access' | 'storage' | 'same_pdf' 
     const marker = reversing && fault !== 'same_pdf' ? reversalId : settlementId;
     const suffix = fault === 'storage' && auth === 'Bearer ' + credentials.admin ? 'other bytes' : 'private bytes';
     const body = fault === 'size' ? '%PDF-' + 'x'.repeat(1024 * 1024) : '%PDF-' + marker + suffix;
+    const digest = createHash('sha256').update(fault === 'wrong_digest' ? 'different PDF' : body).digest('base64');
     return new Response(body, {
       headers: {
         'Content-Type': 'application/pdf',
+        ...(fault === 'missing_digest' ? {} : { 'Content-Digest': 'sha-256=:' + digest + ':' }),
         'Content-Disposition': 'attachment; filename="' + number + '.pdf"',
         'Cache-Control': fault === 'cache' ? 'public, no-store' : 'private, no-store',
       },
@@ -98,6 +101,15 @@ test('payout statement smoke rejects invalid fixtures, public access, byte misma
   }
   assert.throws(() => payoutStatementSmokeConfig(env, { ...credentials, customer: credentials.provider }));
   assert.throws(() => payoutStatementSmokeConfig({ ...env, STAGELINK_SMOKE_ORIGIN: env.STAGELINK_SMOKE_ORIGIN + '/api' }, credentials));
+});
+
+test('payout statement smoke rejects identical PDFs without matching server integrity evidence', async () => {
+  for (const fault of ['missing_digest', 'wrong_digest'] as const) {
+    const report = await runPayoutStatementSmoke(config, transport(fault));
+    assert.equal(report.passed, false, fault);
+    assert.equal(report.checks.find(row => row.check === 'provider_settlement')?.passed, false);
+    assert.equal(report.checks.find(row => row.check === 'settlement_pdf_matches')?.passed, false);
+  }
 });
 
 test('payout statement smoke makes reversals optional and rejects ambiguous or unapproved allocations', async () => {
