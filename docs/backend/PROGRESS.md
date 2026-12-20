@@ -1,6 +1,14 @@
 # StageLink backend checkpoint
 
-Updated 20 December 2026 with readiness probe coalescing and current HTTPS release verification, PayHere token refresh and booking PDF migration recovery and content checks, concurrent SMS receipt checks, local SMS sender and response checks, payout reserve and Stripe transfer reporting checks, local browser and arbitration payout status verification, PDF accessibility, Text.lk rejection checks and Mac preview readiness. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+Updated 20 December 2026 with a Mac preview-compatible build, readiness probe coalescing and current HTTPS release verification, PayHere token refresh and booking PDF migration recovery and content checks, concurrent SMS receipt checks, local SMS sender and response checks, payout reserve and Stripe transfer reporting checks, local browser and arbitration payout status verification, PDF accessibility, Text.lk rejection checks and Mac preview readiness. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+
+## 20 December Mac preview-compatible readiness build
+
+Local branch `backend/mac-readiness-preview-compatible` at `ce45993` starts from the running preview source at `50febcb`. It carries PostgreSQL connection reuse, sharing of overlapping readiness queries, and private cache headers for financial analytics. Its build fingerprint is `0891f886f415542a791f9ba9d8e961609d46d26271234e4ddc774da43e612350`. The image keeps the deployed schema `20261216185000_stripe_embedded_checkout`. A rehearsal on that schema reported no pending migrations.
+
+The isolated candidate passed all 15 HTTPS release checks in the test and production profiles. The baseline passed 13, with cache-policy failures on the two analytics denial routes. A rollback with the same database and private object store preserved both synthetic booking receipts, original sessions, private access checks, and the single journal posting for a repeated signed Stripe test callback. Reapplying the candidate restored all 15 checks. The separate image test suite passed type checking, 149 unit tests and 61 integration tests. The regenerated API contracts matched the deployed source. Both disposable stacks were removed.
+
+This evidence applies to the isolated Mac-compatible build. It still needs a rollout and hosted verification to determine whether it reduces the preview's intermittent readiness failures. P18 also requires live reconciliation and release sign-off.
 
 ## 20 December overlapping readiness probes
 
