@@ -91,9 +91,15 @@ export function payoutFund(payout: Pick<PayoutOrder, 'damageClaimId'>) {
   return { currency: 'LKR', purpose: payout.damageClaimId ? 'deposit' as const : 'service' as const };
 }
 
+export const payoutReservationSources = {
+  booking: 'payout.sandbox.reserve',
+  deduction: 'payout.sandbox.deduction.reserve',
+  arbitration: 'payout.sandbox.arbitration.reserve',
+} as const;
+
 export function payoutReservationSource(payout: Pick<PayoutOrder, 'damageClaimId' | 'arbitrationId'>) {
-  if (payout.arbitrationId) return 'payout.sandbox.arbitration.reserve';
-  return payout.damageClaimId ? 'payout.sandbox.deduction.reserve' : 'payout.sandbox.reserve';
+  if (payout.arbitrationId) return payoutReservationSources.arbitration;
+  return payout.damageClaimId ? payoutReservationSources.deduction : payoutReservationSources.booking;
 }
 
 export async function payoutBlocked(tx: Prisma.TransactionClient, bookingId: string, arbitrationId?: string | null) {

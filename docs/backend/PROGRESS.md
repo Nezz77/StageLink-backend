@@ -1,6 +1,12 @@
 # StageLink backend checkpoint
 
-Updated 20 December 2026 with Stripe transfer reporting checks, local browser and arbitration payout status verification, PDF accessibility, Text.lk rejection checks and Mac preview readiness. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+Updated 20 December 2026 with payout reserve and Stripe transfer reporting checks, local browser and arbitration payout status verification, PDF accessibility, Text.lk rejection checks and Mac preview readiness. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+
+## 20 December local payout reserve reporting verification
+
+Administrator and provider sandbox analytics now match each Stripe and manually reviewed payout to its original posted reserve. The report verifies the ledger entries for the booking, rental deduction or arbitration award before counting its payout, fee or reversal.
+
+A local PostgreSQL regression linked otherwise valid Stripe and manual settlements to reserves with matching amounts credited from an unrelated booking. Both audits rejected the reserve, but the previous report still counted each payout. The corrected report excluded the payout and fee for both audiences. The focused tests also verified valid booking, rental deduction and arbitration settlements and reversals. Type checking, 149 unit tests and 61 integration tests passed. The generated API contracts matched, and PostgreSQL restored matching table contents, sequences, constraints, indexes, triggers and routines. Live bank reconciliation and production sign-off remain open.
 
 ## 20 December local Stripe transfer reporting verification
 

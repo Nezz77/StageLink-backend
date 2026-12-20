@@ -4,8 +4,10 @@ import { test, type TestContext } from 'node:test';
 import { SignJWT } from 'jose';
 import { createApp } from '../api/src/app.js';
 import { csrfFor } from '../api/src/auth/security.js';
+import type { Prisma } from '../generated/prisma/client.js';
 import { analyticsPeriod, readAnalytics } from '../api/src/operations/analytics.js';
 import { recordCapture } from '../api/src/payments/capture.js';
+import { auditManualSandboxPayout, manualEvidenceInclude } from '../api/src/payments/manual-sandbox-payouts.js';
 import { approvedStripeDeduction, payoutReservationAccount } from '../api/src/payments/payout-eligibility.js';
 import { auditStripeBankSettlement } from '../api/src/payments/stripe-bank-payout-audit.js';
 import { payoutStatementSmokeConfig, runPayoutStatementSmoke } from '../scripts/payout-statement-smoke.js';
@@ -50,6 +52,33 @@ test('independent manual sandbox confirmation settles the original reserve once'
   checkPayoutReconciliation(t, { manualDecision: 'confirm' }));
 test('a corrected sandbox payout preserves the audit and reverses its settlement exactly once', t =>
   checkPayoutReconciliation(t, { manualDecision: 'flag' }));
+
+async function withUnrelatedPayoutReserve(
+  db: ReturnType<typeof resources>['db'],
+  payoutId: string,
+  verify: (tx: Prisma.TransactionClient) => Promise<void>,
+) {
+  const rollback = new Error('Discard unrelated reserve fixture');
+  await assert.rejects(db.$transaction(async tx => {
+    const { grossMinor } = await tx.payoutOrder.findUniqueOrThrow({ where: { id: payoutId } });
+    const fund = { currency: 'LKR', purpose: 'service' as const };
+    const unrelatedBookingId = randomUUID();
+    const unrelated = await openAccount(tx, { ...fund, kind: 'available', scope: 'sandbox:booking:' + unrelatedBookingId });
+    const reserve = await openAccount(tx, { ...fund, kind: 'reserved', scope: 'sandbox:payout:' + payoutId });
+    // Seed a balance and post an exact credit backed by an unrelated booking.
+    const clearing = await openAccount(tx, { ...fund, kind: 'clearing', scope: 'fixture:unrelated-payout' });
+    const amount = BigInt(grossMinor);
+    await postJournal(tx, { ...fund, source: 'fixture.payout.fund', reference: unrelatedBookingId }, [
+      { accountId: clearing.id, amountMinor: -amount }, { accountId: unrelated.id, amountMinor: amount },
+    ]);
+    const reservationId = await postJournal(tx, { ...fund, source: 'payout.sandbox.reserve', reference: unrelatedBookingId }, [
+      { accountId: unrelated.id, amountMinor: -amount }, { accountId: reserve.id, amountMinor: amount },
+    ]);
+    await tx.payoutOrder.update({ where: { id: payoutId }, data: { reservationId } });
+    await verify(tx);
+    throw rollback;
+  }), error => error === rollback);
+}
 
 async function checkPayoutReconciliation(
   t: TestContext,
@@ -825,6 +854,26 @@ async function checkPayoutReconciliation(
             reversalPosted: null, reversalStatement: null },
         });
         assert.ok(!JSON.stringify(audit).includes(manualInput.testReference));
+
+        const period = analyticsPeriod({
+          from: new Date(now.getTime() - 86_400_000).toISOString().slice(0, 10),
+          to: new Date(now.getTime() + 86_400_000).toISOString().slice(0, 10),
+        });
+        const adminBefore = (await readAnalytics(deps.db, period)).settled;
+        await withUnrelatedPayoutReserve(deps.db, payoutId, async tx => {
+          const payout = await tx.payoutOrder.findUniqueOrThrow({ where: { id: payoutId } });
+          const record = await tx.manualSandboxPayout.findUniqueOrThrow({
+            where: { id: report.id }, include: manualEvidenceInclude,
+          });
+          const audit = await auditManualSandboxPayout(tx, payout, record, booking);
+          assert.equal(audit.checks.originalReservation, false);
+          const providerReport = (await readAnalytics(tx, period, provider.id)).settled;
+          assert.equal(providerReport.paidOutMinor, '0');
+          assert.equal(providerReport.feeRevenueMinor, '0');
+          const adminReport = (await readAnalytics(tx, period)).settled;
+          assert.equal(BigInt(adminBefore.paidOutMinor!) - BigInt(adminReport.paidOutMinor!), 95000n);
+          assert.equal(BigInt(adminBefore.feeRevenueMinor!) - BigInt(adminReport.feeRevenueMinor!), 5000n);
+        });
       } else {
         assert.equal(journals.length, 0);
         assert.equal(decision.journalId, null);
@@ -1493,6 +1542,17 @@ async function checkPayoutReconciliation(
         environment: 'sandbox', currency: 'LKR', state: 'settled', passed: true, checks: expectedChecks,
       });
       assert.equal(gatewayRequests, beforeAudit, 'the journal audit does not call the provider');
+
+      await withUnrelatedPayoutReserve(deps.db, payoutId, async tx => {
+        const payout = await tx.payoutOrder.findUniqueOrThrow({ where: { id: payoutId } });
+        const audit = await auditStripeBankSettlement(tx, payout, settlement.id);
+        assert.equal(audit.checks.originalReservation, false);
+        const period = analyticsPeriod({ from, to });
+        const providerReport = (await readAnalytics(tx, period, provider.id)).settled;
+        assert.equal(providerReport.paidOutMinor, '0');
+        assert.equal(providerReport.feeRevenueMinor, '0');
+        assert.deepEqual((await readAnalytics(tx, period)).settled, adminBefore);
+      });
 
       const discardTransferFixture = new Error('Discard the synthetic transfer journal');
       await assert.rejects(deps.db.$transaction(async tx => {
