@@ -43,7 +43,15 @@ export async function assertPayoutProvider(
   return destination.revision;
 }
 
-export async function payoutReservationAccount(tx: Prisma.TransactionClient, payout: PayoutOrder) {
+export type PayoutLedgerAmounts = Pick<PayoutOrder, 'id' | 'grossMinor' | 'netMinor' | 'platformFeeMinor' | 'damageClaimId'>;
+type PayoutReserve = PayoutLedgerAmounts & Pick<PayoutOrder, 'bookingId' | 'arbitrationId' | 'reservationId'>;
+export const payoutPostingSelect = {
+  ...capturePostingSelect,
+  entries: { select: { ...capturePostingSelect.entries.select, accountId: true } },
+} satisfies Prisma.JournalTransactionSelect;
+export type PayoutPosting = Prisma.JournalTransactionGetPayload<{ select: typeof payoutPostingSelect }>;
+
+export async function payoutReservationAccount(tx: Prisma.TransactionClient, payout: PayoutReserve) {
   const { purpose, currency } = payoutFund(payout);
   const gross = BigInt(payout.grossMinor);
   if (gross <= 0n || (payout.arbitrationId && payout.damageClaimId)) return null;

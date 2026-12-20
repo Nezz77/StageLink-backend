@@ -11,11 +11,14 @@ import { PublicError } from '../auth/errors.js';
 import type { AuthService } from '../auth/service.js';
 import { bookedCaptureInclude, capturePostingSelect, hasBookedCapture } from '../payments/capture.js';
 import { sandboxManualFeeState } from '../payments/manual-arbitration-fees.js';
-import { latestManualSandboxPayout, manualSandboxState, manualSandboxStatus } from '../payments/manual-sandbox-payouts.js';
+import {
+  independentlyReviewedManualPayout, latestManualSandboxPayout, manualSandboxState, manualSandboxStatus, matchesManualPayoutSettlement,
+} from '../payments/manual-sandbox-payouts.js';
 import { latestManualPayHereRefund, manualPayHereRefundState, manualPayHereRefundStatus } from '../payments/manual-payhere-refunds.js';
 import { parse, schema, uuid } from '../payments/orders.js';
-import { assertPayoutProvider, reviewedPayoutRevision } from '../payments/payout-eligibility.js';
+import { assertPayoutProvider, payoutPostingSelect, payoutReservationAccount, reviewedPayoutRevision } from '../payments/payout-eligibility.js';
 import { refundPosting } from '../payments/refund-reservations.js';
+import { matchesStripeBankSettlementPosting, matchesStripeTransferPosting } from '../payments/stripe-bank-payout-audit.js';
 import { ProfileService } from '../profiles/service.js';
 import { agreementAmounts, completionAmounts, lockBooking, maxMinor } from './lifecycle.js';
 import { member } from './requests.js';
@@ -388,46 +391,56 @@ export function makeArbitrationController(auth: AuthService) {
       const actor = await identity(req);
       const staff = actor.session.activeRole === 'admin' && Boolean(actor.user.emailVerifiedAt);
       const userId = actor.user.id;
-      const row = await db.$transaction(tx => tx.arbitrationDecision.findFirst({
-        where: { id: parse(uuid, id), ...(staff ? {} : { dispute: { booking: { OR: [{ customerId: userId }, { providerId: userId }] } } }) },
-        include: {
-          dispute: { select: { bookingId: true } },
-          feeSettlement: { select: feeEvidence },
-          manualFeeSettlement: { select: feeEvidence },
-          sources: { orderBy: { orderId: 'asc' }, include: {
-            stripeExecution: { select: gatewayRefundEvidence },
-            payHereExecution: { select: { ...gatewayRefundEvidence, settlementId: true, recovery: { select: { journalId: true } } } },
-            manualPayHereRefunds: { ...latestManualPayHereRefund, select: {
-              ...latestManualPayHereRefund.select, id: true, amountMinor: true, settlement: { select: capturePostingSelect },
-            } },
-          } },
-          payout: { select: {
-            id: true, bookingId: true, providerId: true, netMinor: true, platformFeeMinor: true, destinationRevision: true,
-            manualSandboxPayouts: { ...latestManualSandboxPayout, select: {
-              id: true, amountMinor: true, destinationRevision: true, journalId: true, reviewedAt: true,
-              journal: { select: journalHeader }, reversal: { select: { id: true } },
-            } },
-            stripeTransfers: { orderBy: { attempt: 'desc' }, take: 1, select: {
-              status: true, amountMinor: true, reversedMinor: true, bankSettlements: { select: {
-                id: true, journal: { select: journalHeader }, reversalJournalId: true, reviewReason: true,
+      const { row, reserve } = await db.$transaction(async tx => {
+        const row = await tx.arbitrationDecision.findFirst({
+          where: { id: parse(uuid, id), ...(staff ? {} : { dispute: { booking: { OR: [{ customerId: userId }, { providerId: userId }] } } }) },
+          include: {
+            dispute: { select: { bookingId: true, booking: { select: { customerId: true, providerId: true } } } },
+            feeSettlement: { select: feeEvidence },
+            manualFeeSettlement: { select: feeEvidence },
+            sources: { orderBy: { orderId: 'asc' }, include: {
+              stripeExecution: { select: gatewayRefundEvidence },
+              payHereExecution: { select: { ...gatewayRefundEvidence, settlementId: true, recovery: { select: { journalId: true } } } },
+              manualPayHereRefunds: { ...latestManualPayHereRefund, select: {
+                ...latestManualPayHereRefund.select, id: true, amountMinor: true, settlement: { select: capturePostingSelect },
               } },
             } },
-          } },
-        },
-      }), { isolationLevel: 'RepeatableRead' });
+            payout: { select: {
+              id: true, bookingId: true, providerId: true, netMinor: true, grossMinor: true, platformFeeMinor: true, destinationRevision: true,
+              reservationId: true, damageClaimId: true, arbitrationId: true,
+              manualSandboxPayouts: { ...latestManualSandboxPayout, select: {
+                id: true, amountMinor: true, destinationRevision: true, journalId: true, reviewedAt: true, reviewedBy: true, recordedBy: true,
+                journal: { select: payoutPostingSelect }, reversal: { select: { id: true } },
+              } },
+              stripeTransfers: { orderBy: { attempt: 'desc' }, take: 1, select: {
+                status: true, amountMinor: true, reversedMinor: true, reservedAccountId: true, providerTransferId: true,
+                destination: { select: { providerId: true, destinationRevision: true } },
+                journal: { select: payoutPostingSelect },
+                bankSettlements: { select: {
+                  id: true, balanceTransactionId: true, journal: { select: payoutPostingSelect }, reversalJournalId: true, reviewReason: true,
+                } },
+              } },
+            } },
+          },
+        });
+        const reserve = row?.payout ? await payoutReservationAccount(tx, row.payout) : null;
+        return { row, reserve };
+      }, { isolationLevel: 'RepeatableRead' });
       if (!row) throw new PublicError(404, 'ARBITRATION_NOT_FOUND', 'This arbitration decision is unavailable.');
-      const transfer = row.payout?.stripeTransfers[0];
-      const manualPayout = row.payout?.manualSandboxPayouts[0];
-      const payoutMatches = row.payout && row.payout.bookingId === row.dispute.bookingId && row.payout.providerId === row.providerId &&
-        row.payout.netMinor === row.payoutMinor && row.payout.platformFeeMinor === row.feeMinor && row.payoutMinor > 0;
+      const payout = row.payout;
+      const transfer = payout?.stripeTransfers[0];
+      const manualPayout = payout?.manualSandboxPayouts[0];
+      const payoutMatches = payout && reserve && payout.bookingId === row.dispute.bookingId && payout.providerId === row.providerId &&
+        payout.netMinor === row.payoutMinor && payout.platformFeeMinor === row.feeMinor && row.payoutMinor > 0;
       const manualState = manualPayout ? manualSandboxState(manualPayout) : null;
       const manualSandboxPayoutState = manualPayout && manualState === 'settled' &&
-        (!payoutMatches || manualPayout.amountMinor !== row.payoutMinor || manualPayout.destinationRevision !== row.payout?.destinationRevision ||
-          !matchesPostedJournal(manualPayout.journal, 'payout.sandbox.manual.settle', manualPayout.id))
+        (!payout || !payoutMatches || manualPayout.destinationRevision !== payout.destinationRevision ||
+          !independentlyReviewedManualPayout(manualPayout, row.dispute.booking) ||
+          !matchesManualPayoutSettlement(payout, manualPayout, manualPayout.journal, reserve))
         ? 'review_required' : manualState;
-      const bankSettled = payoutMatches && transfer?.amountMinor === row.payoutMinor && transfer.bankSettlements.some(settlement =>
-        !settlement.reviewReason && !settlement.reversalJournalId &&
-        matchesPostedJournal(settlement.journal, 'stripe.test.bank_payout.settled', settlement.id));
+      const bankSettled = payout && payoutMatches && transfer && matchesStripeTransferPosting(payout, transfer, reserve) &&
+        transfer.bankSettlements.some(settlement => !settlement.reviewReason && !settlement.reversalJournalId &&
+          matchesStripeBankSettlementPosting(payout, settlement, settlement.journal, reserve));
       const reserveScope = 'sandbox:arbitration:' + row.id;
       const refundStates = row.sources.map(source => {
         const { stripeExecution: stripe, payHereExecution: payhere, manualPayHereRefunds: [manual], refundMinor } = source;

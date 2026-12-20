@@ -1,6 +1,12 @@
 # StageLink backend checkpoint
 
-Updated 20 December 2026 with PDF accessibility, Text.lk rejection checks, Mac preview readiness and payout allocation verification. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+Updated 20 December 2026 with arbitration payout status verification, PDF accessibility, Text.lk rejection checks and Mac preview readiness. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+
+## 20 December arbitration payout status verification
+
+The arbitration detail now checks the approved payout reserve and exact settlement postings before reporting a Stripe or manual payout as settled. Stripe requires the matching transfer, bank settlement and fee postings. Manual settlement requires an independent review and the exact reserve debit, provider credit and fee credit. The status checks reuse the ledger checks in the administrator payout audits.
+
+Local PostgreSQL regressions posted synthetic settlements with the expected references and unrelated accounts. The earlier endpoint reported the award as settled. The corrected endpoint reports that the award requires review, and a mismatched manual settlement is also marked for review in its own status field. Existing integration coverage verifies valid Stripe payouts, PayHere-funded manual payouts and reversals. Type checking, 149 unit tests and 61 integration tests passed. The generated API contracts matched the committed files. The required merchant and bank evidence remains open.
 
 ## 20 December current local PDF release verification
 

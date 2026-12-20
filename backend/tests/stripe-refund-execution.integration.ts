@@ -1396,6 +1396,35 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.equal(awardPayout.netMinor, payHerePartial.decision.payoutMinor);
     assert.equal(awardPayout.platformFeeMinor, payHerePartial.decision.feeMinor);
     const beforeAwardPayout = (await dashboard(arbitrationProvider)).settled;
+    const incorrectManualSettlement = await deps.db.$transaction(async tx => {
+      const fund = { currency: 'LKR', purpose: 'service' } as const;
+      const wrongDebit = await openAccount(tx, { ...fund, kind: 'clearing', scope: 'test:wrong-debit:' + awardPayout.id });
+      const wrongPayee = await openAccount(tx, { ...fund, kind: 'clearing', scope: 'test:wrong-payee:' + awardPayout.id });
+      const id = randomUUID();
+      const journalId = await postJournal(tx, { ...fund, source: 'payout.sandbox.manual.settle', reference: id }, [
+        { accountId: wrongDebit.id, amountMinor: -BigInt(awardPayout.netMinor) },
+        { accountId: wrongPayee.id, amountMinor: BigInt(awardPayout.netMinor) },
+      ]);
+      return tx.manualSandboxPayout.create({
+        data: { id, payoutId: awardPayout.id, journalId, testReference: 'SBX-' + randomUUID().toUpperCase(), amountMinor: awardPayout.netMinor,
+          destinationRevision: awardPayout.destinationRevision, recordedBy: admin.id, reviewedBy: manualReviewer.id,
+          reviewedAt: new Date(), recordReason: 'Synthetic transfer with an unrelated debit.',
+          reviewReason: 'Synthetic independent review of the fixture.',
+        },
+      });
+    });
+    try {
+      const mismatched = await fetch(base + 'arbitrations/' + payHerePartial.decision.id, customer);
+      assert.equal(mismatched.status, 200);
+      const state = await mismatched.json();
+      assert.equal(state.execution, 'review_required');
+      assert.equal(state.manualSandboxPayoutState, 'review_required');
+    } finally {
+      await deps.db.$transaction([
+        deps.db.bookingDocument.deleteMany({ where: { sourceId: incorrectManualSettlement.journalId! } }),
+        deps.db.manualSandboxPayout.delete({ where: { id: incorrectManualSettlement.id } }),
+      ]);
+    }
     const awardTransfer = await settlePayout(awardPayout);
     const afterAwardPayout = (await dashboard(arbitrationProvider)).settled;
     assert.equal(BigInt(afterAwardPayout.paidOutMinor) - BigInt(beforeAwardPayout.paidOutMinor), BigInt(awardPayout.netMinor));

@@ -7,7 +7,7 @@ import { openAccount, postedBalance, postJournal } from '../../../shared/payment
 import { PublicError } from '../auth/errors.js';
 import { maxMinor } from '../bookings/lifecycle.js';
 import { uuid } from './orders.js';
-import { payoutFund, payoutReservationAccount } from './payout-eligibility.js';
+import { payoutFund, payoutReservationAccount, type PayoutLedgerAmounts, type PayoutPosting } from './payout-eligibility.js';
 
 const positive = z.number().int().positive().max(maxMinor);
 const reason = z.string().trim().min(10).max(500);
@@ -148,9 +148,9 @@ export function matchesManualReversal(
   return reversal.requestKey === input.requestKey.toLowerCase() && reversal.actorId === actorId && reversal.reason === input.reason;
 }
 
-function matchesSettlement(
-  payout: PayoutOrder, record: ManualEvidence, original: Posting | null, reserve: string | null,
-): original is Posting {
+export function matchesManualPayoutSettlement(
+  payout: PayoutLedgerAmounts, record: Pick<ManualSandboxPayout, 'id' | 'amountMinor'>, original: PayoutPosting | null, reserve: string | null,
+) {
   const fund = payoutFund(payout);
   const debit = original?.entries.find(entry => entry.accountId === reserve);
   const net = original?.entries.find(entry => entry.account.scope === clearingScope && entry.account.kind === 'clearing');
@@ -160,6 +160,15 @@ function matchesSettlement(
     original.currency === fund.currency && original.purpose === fund.purpose && record.amountMinor === payout.netMinor &&
     debit?.amountMinor === -BigInt(payout.grossMinor) && net?.amountMinor === BigInt(payout.netMinor) &&
     fee?.amountMinor === (feeMinor > 0n ? feeMinor : undefined) && original.entries.length === (feeMinor > 0n ? 3 : 2));
+}
+
+export function independentlyReviewedManualPayout(
+  record: Pick<ManualSandboxPayout, 'recordedBy' | 'reviewedBy' | 'reviewedAt'>,
+  booking: Pick<Booking, 'providerId' | 'customerId'>,
+) {
+  const participants = [booking.customerId, booking.providerId];
+  return record.reviewedBy !== null && record.reviewedAt !== null && record.reviewedBy !== record.recordedBy &&
+    !participants.includes(record.reviewedBy) && !participants.includes(record.recordedBy);
 }
 
 export async function auditManualSandboxPayout(
@@ -172,9 +181,8 @@ export async function auditManualSandboxPayout(
     record.reversal ? getPosting(record.reversal.journalId) : null,
   ]);
   const participants = [booking.customerId, booking.providerId];
-  const independentReview = record.reviewedBy !== null && record.reviewedAt !== null &&
-    record.reviewedBy !== record.recordedBy && !participants.includes(record.reviewedBy) && !participants.includes(record.recordedBy);
-  const settlementPosted = matchesSettlement(payout, record, original, reserve);
+  const independentReview = independentlyReviewedManualPayout(record, booking);
+  const settlementPosted = matchesManualPayoutSettlement(payout, record, original, reserve);
   const reversal = record.reversal;
   const reversalPosted = reversal ? Boolean(settlementPosted && original && compensating?.postedAt &&
     reversal.actorId !== record.reviewedBy && !participants.includes(reversal.actorId) &&
@@ -238,7 +246,7 @@ export async function reverseManualSandboxPayout(
     }),
     payoutReservationAccount(tx, payout),
   ]);
-  if (!reserve || !matchesSettlement(payout, record, original, reserve) || await postedBalance(tx, reserve) !== 0n) {
+  if (!reserve || !original || !matchesManualPayoutSettlement(payout, record, original, reserve) || await postedBalance(tx, reserve) !== 0n) {
     throw new PublicError(409, 'MANUAL_PAYOUT_REVERSAL_NOT_ELIGIBLE', 'Review the original settlement journal and reserve before reversing.');
   }
 

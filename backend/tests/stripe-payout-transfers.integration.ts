@@ -442,6 +442,30 @@ async function checkPayoutReconciliation(
       assert.equal(overview.arbitrationPayout.id, award.id);
       assert.equal(overview.arbitrationPayout.status, 'reserved');
       const bankPath = transferPath + '/bank-settlements';
+      const incorrectBankSettlement = await deps.db.$transaction(async tx => {
+        const fund = { currency: 'LKR', purpose: 'service' } as const;
+        const wrongClearing = await openAccount(tx, { ...fund, kind: 'clearing', scope: 'test:wrong-clearing:' + award.id });
+        const wrongBank = await openAccount(tx, { ...fund, kind: 'clearing', scope: 'test:wrong-bank:' + award.id });
+        const id = randomUUID();
+        const journalId = await postJournal(tx, { ...fund, source: 'stripe.test.bank_payout.settled', reference: id }, [
+          { accountId: wrongClearing.id, amountMinor: -BigInt(award.netMinor) },
+          { accountId: wrongBank.id, amountMinor: BigInt(award.netMinor) },
+        ]);
+        return tx.stripeBankPayoutSettlement.create({
+          data: { id, transferId: sent.id, journalId, balanceTransactionId: 'txn_wrongBankFixture',
+            bankPayoutId: 'po_wrongBankFixture', actorId: admin.id },
+        });
+      });
+      try {
+        const mismatched = await fetch(base + 'arbitrations/' + decision.id, customer);
+        assert.equal(mismatched.status, 200);
+        assert.equal((await mismatched.json()).execution, 'review_required');
+      } finally {
+        await deps.db.$transaction([
+          deps.db.bookingDocument.deleteMany({ where: { sourceId: incorrectBankSettlement.journalId! } }),
+          deps.db.stripeBankPayoutSettlement.delete({ where: { id: incorrectBankSettlement.id } }),
+        ]);
+      }
       const settlement = await (await post(bankPath, { bankPayoutId: 'po_fixture' })).json();
       assert.equal(settlement.settlement.state, 'settled');
       assert.equal(await postedBalance(deps.db, account.id), 0n);
