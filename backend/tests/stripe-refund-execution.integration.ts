@@ -1727,8 +1727,10 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       }
       for (const bookingId of bookingIds) {
         await deps.db.manualArbitrationFeeSettlement.deleteMany({ where: { arbitration: { dispute: { bookingId } } } });
-        await deps.db.manualSandboxPayoutReversal.deleteMany({ where: { settlement: { payout: { bookingId } } } });
-        await deps.db.manualSandboxPayout.deleteMany({ where: { payout: { bookingId } } });
+        await deps.db.$transaction([
+          deps.db.manualSandboxPayoutReversal.deleteMany({ where: { settlement: { payout: { bookingId } } } }),
+          deps.db.manualSandboxPayout.deleteMany({ where: { payout: { bookingId } } }),
+        ]);
         await deps.db.payoutOrder.deleteMany({ where: { bookingId } });
         await deps.db.manualPayHereRefundEvidence.deleteMany({ where: { order: { bookingId } } });
         await deps.db.payHereRefundExecution.deleteMany({ where: { item: { request: { bookingId } } } });
