@@ -1,6 +1,14 @@
 # StageLink backend checkpoint
 
-Updated 20 December 2026 with a Mac preview-compatible build, readiness probe coalescing and current HTTPS release verification, PayHere token refresh and booking PDF migration recovery and content checks, concurrent SMS receipt checks, local SMS sender and response checks, payout reserve and Stripe transfer reporting checks, local browser and arbitration payout status verification, PDF accessibility, Text.lk rejection checks and Mac preview readiness. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+Updated 20 December 2026 with the local development upgrade, a Mac preview-compatible build, readiness probe coalescing and current HTTPS release verification, PayHere token refresh and booking PDF migration recovery and content checks, concurrent SMS receipt checks, local SMS sender and response checks, payout reserve and Stripe transfer reporting checks, local browser and arbitration payout status verification, PDF accessibility, Text.lk rejection checks and Mac preview readiness. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+
+## 20 December local development backend upgrade
+
+The regular Mac stack at `http://127.0.0.1:4000` now runs the image built from `e525ca8`, fingerprint `137dc7c43b133624e98bb98c81a771856d45b672a9245096ce87f0ae8e32529b`. Before applying `20261220120000_booking_document_snapshot_integrity`, a backup of the local `stagelink_dev` database was restored into a disposable PostgreSQL container. User, session, booking, document and payment order counts and identifiers matched across the original database, backup restore and upgraded database. All eight ready PDF objects matched their saved file digests after the upgrade.
+
+The updated API and worker both returned HTTP 200 with PostgreSQL and Redis ready. The worker dispatcher reported ready, and the loopback API accepted credentialed preflight requests from the existing frontend origin `http://localhost:8443`. The runtime uses the saved local Compose image override alongside the existing environment and Compose files. The backup folder contains that override, the pre-upgrade database archive and its checksum. The previous image is retained locally as `stagelink-backend:dev-before-e525ca8`; it expects the pre-upgrade schema. The earlier isolated migration rehearsal verified restoring that schema and keeping the associated private objects.
+
+This upgrade covered the development stack. The hosted preview API and worker retained their original container and image IDs. Hosted and provider evidence remains open.
 
 ## 20 December Mac preview-compatible readiness build
 
