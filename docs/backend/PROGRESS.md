@@ -1,6 +1,12 @@
 # StageLink backend checkpoint
 
-Updated 20 December 2026 with the local development upgrade, a Mac preview-compatible build, readiness probe coalescing and current HTTPS release verification, PayHere token refresh and booking PDF migration recovery and content checks, concurrent SMS receipt checks, local SMS sender and response checks, payout reserve and Stripe transfer reporting checks, local browser and arbitration payout status verification, PDF accessibility, Text.lk rejection checks and Mac preview readiness. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+Updated 20 December 2026 with local Gemini event brief verification, the local development upgrade, a Mac preview-compatible build, readiness probe coalescing and current HTTPS release verification, PayHere token refresh and booking PDF migration recovery and content checks, concurrent SMS receipt checks, local SMS sender and response checks, payout reserve and Stripe transfer reporting checks, local browser and arbitration payout status verification, PDF accessibility, Text.lk rejection checks and Mac preview readiness. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+
+## 20 December local Gemini event brief verification
+
+The regular development API and private AI service already had Gemini Embedding 2 enabled for opt-in artist recommendations. An isolated PostgreSQL database and Redis ran with the same development API image from `e525ca8` and called the configured local AI service. A verified test customer saved a fictional Colombo acoustic jazz dinner brief and requested both rankings. The weighted catalog ranked the big band first. After explicit Gemini opt-in, the acoustic jazz trio moved to first place. The saved run reported `semantic_hybrid_v1`, `gemini-embedding-2` and a 30% semantic weight.
+
+The backend recorded three successful provider calls, two fictional listing embeddings and one fictional brief embedding. Reusing the request key returned the same run without another provider call. A separate customer could not read the saved results. The test database, volumes and network were removed. A read-only check of the regular development database found three published gigs and a ready embedding for each current published version.
 
 ## 20 December local development backend upgrade
 

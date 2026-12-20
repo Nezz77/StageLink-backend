@@ -137,7 +137,7 @@ Checked boxes mark completed repository work. Hosted checks and remaining client
 - [x] P15 Natural-language artist search preview with confirmable catalog filters.
 - [x] P15 Administrator indexing and status checks for versioned public gig embeddings.
 - [x] P15 PostgreSQL time governs listing embedding claims and retries. Expired replies leave the saved vector intact. [PR #52](https://github.com/Nezz77/StageLink-backend/pull/52).
-- [x] P15 Opt-in semantic reranking, weighted fallback, embedding provenance and repeatable synthetic ranking evaluation.
+- [x] P15 Opt-in semantic reranking, weighted fallback, embedding provenance and repeatable synthetic ranking evaluation. [Local Gemini event brief verification](PROGRESS.md#20-december-local-gemini-event-brief-verification).
 - [x] P15 Semantic recommendation deadlines use PostgreSQL time. Same-key retries return the saved weighted ranking after expiry. [PR #51](https://github.com/Nezz77/StageLink-backend/pull/51).
 - [x] P15 Offline paired ranking evaluator with graded relevance, fallback counts and snapshot compatibility checks.
 - [x] P15 Staging command to capture and score paired runs using the same briefs, explicit semantic opt-in and replay-safe request keys.
