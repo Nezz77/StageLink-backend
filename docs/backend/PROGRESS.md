@@ -1,6 +1,12 @@
 # StageLink backend checkpoint
 
-Updated 20 December 2026 with payout reserve and Stripe transfer reporting checks, local browser and arbitration payout status verification, PDF accessibility, Text.lk rejection checks and Mac preview readiness. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+Updated 20 December 2026 with local SMS sender and response checks, payout reserve and Stripe transfer reporting checks, local browser and arbitration payout status verification, PDF accessibility, Text.lk rejection checks and Mac preview readiness. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+
+## 20 December local SMS sender and response verification
+
+StageLink now rejects the Text.lk demo sender for verification codes in every environment. A provider response with an error flag and message data remains unknown even on HTTP 4xx. An explicit provider rejection without message data still marks the attempt failed. The existing worker checks verified contact enrollment, reminder and campaign dispatch, opt-out, and administrator reminder operations with simulated Text.lk responses. Type checking, 149 unit tests and 61 integration tests passed. Regenerating the API contracts produced no changes. [Text.lk sender rules](https://text.lk/docs/) · [Text.lk send responses](https://text.lk/docs/sms-api-endpoints/).
+
+The running Mac preview worker has a Text.lk token and the demo sender. Verification, booking reminder and campaign sends were disabled when checked. The separate local development worker has neither a Text.lk token nor a sender, and both member SMS features were disabled. No messages were sent during these checks. A controlled handset test requires a live Text.lk account and an approved sender. [Text.lk demo limits](https://text.lk/demo/).
 
 ## 20 December local payout reserve reporting verification
 

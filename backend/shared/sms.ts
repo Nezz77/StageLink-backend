@@ -55,7 +55,7 @@ export class TextLk {
             const raw: unknown = JSON.parse(text);
             const rejected = rejectedSubmission.safeParse(raw);
             const clientError = response.status >= 400 && response.status < 500;
-            if (rejected.success && (clientError || (response.ok && rejected.data.data == null)))
+            if (rejected.success && rejected.data.data == null && (response.ok || clientError))
                 return { status: 'failed', providerId: null, code: 'PROVIDER_REJECTED' };
             if (!response.ok)
                 return { status: 'unknown', providerId: null, code: 'PROVIDER_OUTCOME_UNKNOWN' };

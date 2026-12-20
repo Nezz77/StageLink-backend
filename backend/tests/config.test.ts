@@ -46,7 +46,7 @@ test('Stripe requires paired test-mode configuration', () => {
   assert.throws(() => readConfig({ ...valid, STRIPE_TEST_SECRET_KEY: 'sk_test_fixture' }));
 });
 
-test('production SMS delivery rejects the Text.lk demo sender for every send flag', () => {
+test('the Text.lk demo sender is blocked for verification and production SMS', () => {
   const production = { ...valid, NODE_ENV: 'production', MEDIA_DRIVER: 'aws', WEB_ORIGIN: 'https://stage.example' };
   const demo = { TEXTLK_TOKEN: 'fixture-token', TEXTLK_SENDER: 'TextLKDemo' };
   assert.equal(readConfig({ ...production, ...demo }).TEXTLK_SENDER, 'TextLKDemo');
@@ -57,7 +57,13 @@ test('production SMS delivery rejects the Text.lk demo sender for every send fla
     assert.throws(() => readConfig({ ...production, ...enabled, TEXTLK_SENDER: 'textlkdemo ' }), /TEXTLK_SENDER/);
     assert.throws(() => readConfig({ ...production, ...enabled, TEXTLK_TOKEN: '' }), new RegExp(flag));
     assert.equal(readConfig({ ...production, ...enabled, TEXTLK_SENDER: 'StageLink' })[flag], 'true');
-    assert.equal(readConfig({ ...valid, ...enabled })[flag], 'true');
+    if (flag === 'SMS_VERIFICATION_ENABLED') {
+      assert.throws(() => readConfig({ ...valid, ...enabled }), /TEXTLK_SENDER/);
+      assert.throws(() => readConfig({ ...valid, ...enabled, NODE_ENV: 'test' }), /TEXTLK_SENDER/);
+      assert.equal(readConfig({ ...valid, ...enabled, TEXTLK_SENDER: 'StageLink' })[flag], 'true');
+    } else {
+      assert.equal(readConfig({ ...valid, ...enabled })[flag], 'true');
+    }
   }
 });
 
