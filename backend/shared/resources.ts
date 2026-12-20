@@ -35,7 +35,19 @@ export async function ensureRedis(redis:Redis):Promise<void>{
   connecting.set(redis,pending);try{await pending;}finally{if(connecting.get(redis)===pending)connecting.delete(redis);}
 }
 
-export async function databaseMatchesBuild(db: Resources['db']) {
+const schemaQueries = new WeakMap<Resources['db'], Promise<boolean>>();
+
+export function databaseMatchesBuild(db: Resources['db']) {
+  const running = schemaQueries.get(db);
+  if (running) return running;
+
+  // Share an active query without caching the outcome across migration changes.
+  const check = checkDatabaseSchema(db).finally(() => { schemaQueries.delete(db); });
+  schemaQueries.set(db, check);
+  return check;
+}
+
+async function checkDatabaseSchema(db: Resources['db']) {
   try {
     const [migration] = await db.$queryRaw<Array<{ migration_name: string | null; unfinished: boolean }>>`
       SELECT (

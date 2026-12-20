@@ -1,6 +1,12 @@
 # StageLink backend checkpoint
 
-Updated 20 December 2026 with current HTTPS release verification, PayHere token refresh and booking PDF migration recovery and content checks, concurrent SMS receipt checks, local SMS sender and response checks, payout reserve and Stripe transfer reporting checks, local browser and arbitration payout status verification, PDF accessibility, Text.lk rejection checks and Mac preview readiness. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+Updated 20 December 2026 with readiness probe coalescing and current HTTPS release verification, PayHere token refresh and booking PDF migration recovery and content checks, concurrent SMS receipt checks, local SMS sender and response checks, payout reserve and Stripe transfer reporting checks, local browser and arbitration payout status verification, PDF accessibility, Text.lk rejection checks and Mac preview readiness. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+
+## 20 December overlapping readiness probes
+
+The API and worker now share one in-flight PostgreSQL schema query per database client. A completed check is discarded so subsequent probes still detect an unfinished or incompatible migration. The worker's scheduled scans and queue consumer share the same check with worker readiness.
+
+The local regression held eight readiness probes open together. The previous code queued eight PostgreSQL queries. The updated code issued one query and checked the database again on the next request. Existing integration checks still block processing on a mismatched or unfinished migration and verify recovery after rollback. The change reduces overlapping database work during slow probes. Type checking, 150 unit tests and 62 integration tests passed. The generated API contracts matched. It still needs verification on the hosted Mac preview.
 
 ## 20 December current HTTPS candidate and hosted preview checks
 

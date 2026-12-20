@@ -38,6 +38,36 @@ test('database readiness reuses an idle PostgreSQL connection between probes', a
   }
 });
 
+test('overlapping readiness probes share the PostgreSQL query and check again after it finishes', async () => {
+  const deps = resources(config);
+  const query = deps.db.$queryRaw.bind(deps.db);
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let queries = 0;
+  const captureQuery = async (...args: Parameters<typeof query>) => {
+    queries++;
+    await held;
+    return query(...args);
+  };
+  const db = new Proxy(deps.db, {
+    get(target, key, receiver) {
+      return key === '$queryRaw' ? captureQuery : Reflect.get(target, key, receiver);
+    },
+  });
+  const fixture = { ...deps, db };
+  const probes = Array.from({ length: 8 }, () => readiness(fixture));
+  try {
+    release();
+    const results = await Promise.all(probes);
+    assert.deepEqual(results.map(result => result.status), Array.from({ length: 8 }, () => 'ready'));
+    assert.equal(queries, 1);
+    assert.equal((await readiness(fixture)).status, 'ready');
+    assert.equal(queries, 2);
+  } finally {
+    await closeResources(deps);
+  }
+});
+
 test('database readiness requires the built schema and blocks an unfinished migration until rollback', async () => {
   const deps = resources(config);
   const failedId = randomUUID();
