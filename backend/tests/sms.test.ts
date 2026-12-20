@@ -72,6 +72,12 @@ test('Text.lk queued responses must match the submitted recipient and contain a 
     assert.deepEqual(await send(), { status: 'unknown', providerId: null, code: 'INVALID_PROVIDER_RESPONSE' });
     response = Response.json({ status: false }, { status: 422 });
     assert.deepEqual(await send(), { status: 'failed', providerId: null, code: 'PROVIDER_REJECTED' });
+    for (const status of [false, 'error']) {
+        response = Response.json({ status, message: 'Rejected' });
+        assert.deepEqual(await send(), { status: 'failed', providerId: null, code: 'PROVIDER_REJECTED' });
+    }
+    response = Response.json({ status: false, data: { sms_id: 'conflicting-reference', recipient: number } });
+    assert.equal((await send()).status, 'unknown');
     response = Response.json({ status: false }, { status: 503 });
     assert.deepEqual(await send(), { status: 'unknown', providerId: null, code: 'PROVIDER_OUTCOME_UNKNOWN' });
 });

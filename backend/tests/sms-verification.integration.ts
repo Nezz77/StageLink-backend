@@ -34,7 +34,7 @@ test('SMS verification, encrypted contact, explicit consent and uncertain delive
             if (mode === 'timeout')
                 throw Error('Possible accepted message');
             if (mode === 'reject')
-                return Response.json({ status: 'error', message: 'Rejected' }, { status: 422 });
+                return Response.json({ status: false, message: 'Rejected' });
             return Response.json({ status: true, data: { sms_id: id, recipient: body.recipient } });
         }
         reads++;
@@ -138,11 +138,18 @@ test('SMS verification, encrypted contact, explicit consent and uncertain delive
         const rejected = await actor();
         mode = 'reject';
         const rejectedId = await request(rejected, '0771234573');
+        const rejectedCode = await code(rejectedId);
         await processSmsVerifications(deps.db, config);
         const afterRejection = sends;
         await processSmsVerifications(deps.db, config);
         assert.equal(sends, afterRejection);
-        assert.equal((await deps.db.smsVerification.findUniqueOrThrow({ where: { id: rejectedId } })).status, 'failed');
+        const rejectedRow = await deps.db.smsVerification.findUniqueOrThrow({ where: { id: rejectedId } });
+        assert.equal(rejectedRow.status, 'failed');
+        assert.equal(rejectedRow.lastCode, 'PROVIDER_REJECTED');
+        assert.equal(rejectedRow.codeDigest, null);
+        assert.equal(rejectedRow.sealedPayload, null);
+        assert.equal((await call(rejected, 'me/sms-contact')).data.pending, null);
+        assert.equal((await call(rejected, 'me/sms-contact/confirm', { challengeId: rejectedId, code: rejectedCode })).status, 400);
         mode = 'accepted';
         const undelivered = await actor(), undeliveredId = await request(undelivered, '0771234574');
         const undeliveredCode = await code(undeliveredId);

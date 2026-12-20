@@ -1,6 +1,14 @@
 # StageLink backend checkpoint
 
-Updated 20 December 2026 with Mac preview readiness, local HTTPS release and payout allocation verification. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+Updated 20 December 2026 with Text.lk rejection checks, Mac preview readiness, local HTTPS release and payout allocation verification. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+
+## 20 December Text.lk rejection handling
+
+The shared SMS transport now recognizes Text.lk's documented error response when it arrives with HTTP 200 and carries no message data. Verification and booking-reminder regressions reproduced an unknown outcome before the fix. The worker now marks those messages failed, clears the rejected verification challenge, and avoids submitting the same message again. Server errors and contradictory responses still leave the outcome unknown. [Text.lk queued and error response formats](https://text.lk/docs/sms-api-endpoints/) · [Text.lk send response examples](https://text.lk/docs/send-sms/).
+
+The Mac preview worker used its existing credential for a read-only history check. Text.lk returned HTTP 200 and an empty first page. The configured sender is `TextLKDemo` and the three send settings are disabled. Live delivery still requires an approved sender and a controlled handset. [Text.lk message history](https://text.lk/docs/view-all-sms/) · [Text.lk demo delivery limits](https://text.lk/demo/).
+
+Type checking, 149 unit tests and 61 integration tests passed. Regenerating the API contracts produced no changes.
 
 ## 20 December Mac preview readiness and connection reuse
 

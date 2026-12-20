@@ -17,7 +17,7 @@ if (config.NODE_ENV !== 'test' || !new URL(config.DATABASE_URL).pathname.endsWit
   throw new Error('Booking SMS integration requires an isolated test database.');
 }
 
-test('booking SMS reminders honor current consent and share a durable SMS submission cap', async () => {
+test('booking SMS reminders honor current consent and share a durable SMS submission cap', async t => {
   const deps = resources(config);
   const { app } = await createApp(config, deps);
   const users: string[] = [];
@@ -163,6 +163,25 @@ test('booking SMS reminders honor current consent and share a durable SMS submis
     assert.ok(items.some((row: { id: string; status: string }) => row.id === accepted.id && row.status === 'delivered'));
     assert.doesNotMatch(JSON.stringify(items), new RegExp(`${number}|${targetDigest}|${providerId}`));
     assert.deepEqual(await (await fetch(base, provider)).json(), { items: [] });
+
+    await deps.db.smsContact.update({ where: { userId: customer.id }, data: { bookingConsent: true } });
+    const localFetch = globalThis.fetch;
+    let providerRequests = 0;
+    t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input) !== 'https://app.text.lk/api/v3/sms/send') return localFetch(input, init);
+      assert.equal(init?.method, 'POST');
+      providerRequests++;
+      return Response.json({ status: 'error', message: 'Rejected' });
+    });
+    await processBookingSmsReminders(deps.db, config);
+    await processBookingSmsReminders(deps.db, config);
+    assert.equal(providerRequests, 1);
+    const rejected = await deps.db.bookingSmsReminder.findFirstOrThrow({ where: { bookingId: consentChanging.id } });
+    assert.equal(rejected.status, 'failed');
+    assert.equal(rejected.lastCode, 'PROVIDER_REJECTED');
+    assert.equal(rejected.providerId, null);
+    const afterRejection = await (await fetch(base, customer)).json();
+    assert.ok(afterRejection.items.some((row: { id: string; status: string }) => row.id === rejected.id && row.status === 'failed'));
   } finally {
     try {
       await deps.db.bookingSmsReminder.deleteMany({ where: { bookingId: { in: bookings } } });
