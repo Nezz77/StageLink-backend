@@ -1,6 +1,12 @@
 # StageLink backend checkpoint
 
-Updated 20 December 2026 with local SMS sender and response checks, payout reserve and Stripe transfer reporting checks, local browser and arbitration payout status verification, PDF accessibility, Text.lk rejection checks and Mac preview readiness. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+Updated 20 December 2026 with concurrent SMS receipt checks, local SMS sender and response checks, payout reserve and Stripe transfer reporting checks, local browser and arbitration payout status verification, PDF accessibility, Text.lk rejection checks and Mac preview readiness. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+
+## 20 December concurrent SMS verification receipts
+
+Two local workers polled the same accepted verification. One recorded a pending provider response while an earlier failed response was delayed. The earlier response previously overwrote the newer check, marked the message failed and removed the still-valid code. The verification worker now applies a receipt only when the delivery state and check timestamp still match what it read before polling. A later eligible poll can still record a confirmed failure and clear the code and encrypted payload.
+
+The regression uses PostgreSQL and simulated Text.lk responses. Type checking, 149 unit tests and 61 integration tests passed. The generated API contracts matched. The hosted handset verification gate remains open.
 
 ## 20 December local SMS sender and response verification
 
