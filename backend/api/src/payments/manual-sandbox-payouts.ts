@@ -40,6 +40,8 @@ export const manualSandboxView = z.object({
 });
 export const manualSandboxAudit = z.object({
   payoutId: uuid, bookingId: uuid, settlementId: uuid, journalId: uuid.nullable(), amountMinor: positive,
+  revision: positive, destinationRevision: positive, reversalJournalId: uuid.nullable(),
+  settlementDocumentId: uuid.nullable(), reversalDocumentId: uuid.nullable(),
   environment: z.literal('sandbox'), currency: z.literal('LKR'), state: manualSandboxStatus, passed: z.boolean(),
   checks: z.object({
     originalReservation: z.boolean(), independentReview: z.boolean(), settlementPosted: z.boolean(),
@@ -191,30 +193,35 @@ export async function auditManualSandboxPayout(
     compensating.entries.length === original.entries.length && original.entries.every(entry =>
       compensating.entries.some(offset => offset.accountId === entry.accountId && offset.amountMinor === -entry.amountMinor))) : null;
 
-  async function hasStatement(posting: Posting, state: 'settled' | 'reversed') {
+  async function matchingStatementId(posting: Posting, state: 'settled' | 'reversed') {
     const document = await tx.bookingDocument.findUnique({
       where: { bookingId_kind_sourceId: { bookingId: payout.bookingId, kind: 'settlement', sourceId: posting.id } },
-      select: { snapshot: true },
+      select: { id: true, snapshot: true },
     });
     const snapshot = documentSnapshot.safeParse(document?.snapshot);
-    if (!snapshot.success || snapshot.data.kind !== 'settlement' || snapshot.data.version !== 3) return false;
+    if (!document || !snapshot.success || snapshot.data.kind !== 'settlement' || snapshot.data.version !== 3) return null;
     const { manualSettlement, ...details } = snapshot.data;
-    return details.issuedAt === posting.postedAt?.toISOString() && details.grossMinor === payout.grossMinor &&
+    const matches = details.issuedAt === posting.postedAt?.toISOString() && details.grossMinor === payout.grossMinor &&
       details.platformFeeMinor === payout.platformFeeMinor && details.netMinor === payout.netMinor &&
       details.destinationRevision === record.destinationRevision && details.damageClaimId === (payout.damageClaimId ?? undefined) &&
       details.arbitrationId === (payout.arbitrationId ?? undefined) && manualSettlement.state === state &&
       manualSettlement.settlementId === record.id && manualSettlement.revision === record.revision && manualSettlement.journalId === posting.id &&
       (manualSettlement.state === 'settled' || manualSettlement.originalJournalId === record.journalId);
+    return matches ? document.id : null;
   }
 
-  const [settlementStatement, reversalStatement] = await Promise.all([
-    original ? hasStatement(original, 'settled') : false,
-    reversal ? (compensating ? hasStatement(compensating, 'reversed') : false) : null,
+  const [settlementDocumentId, reversalDocumentId] = await Promise.all([
+    original ? matchingStatementId(original, 'settled') : null,
+    compensating ? matchingStatementId(compensating, 'reversed') : null,
   ]);
-  const checks = { originalReservation: reserve !== null, independentReview, settlementPosted, settlementStatement, reversalPosted, reversalStatement };
+  const checks = {
+    originalReservation: reserve !== null, independentReview, settlementPosted, settlementStatement: settlementDocumentId !== null,
+    reversalPosted, reversalStatement: reversal ? reversalDocumentId !== null : null,
+  };
   return {
     payoutId: payout.id, bookingId: payout.bookingId, settlementId: record.id, journalId: record.journalId,
-    amountMinor: record.amountMinor, environment: 'sandbox' as const, currency: 'LKR' as const,
+    revision: record.revision, destinationRevision: record.destinationRevision, reversalJournalId: reversal?.journalId ?? null,
+    settlementDocumentId, reversalDocumentId, amountMinor: record.amountMinor, environment: 'sandbox' as const, currency: 'LKR' as const,
     state: manualSandboxState(record), passed: Object.values(checks).every(check => check !== false), checks,
   };
 }

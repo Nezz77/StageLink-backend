@@ -848,8 +848,11 @@ async function checkPayoutReconciliation(
         const response = await fetch(auditPath, admin);
         assert.equal(response.headers.get('cache-control'), 'private, no-store');
         const audit = await response.json();
+        const statement = await deps.db.bookingDocument.findFirstOrThrow({ where: { bookingId, kind: 'settlement', sourceId: decision.journalId } });
         assert.deepEqual(audit, {
           payoutId, bookingId, settlementId: report.id, journalId: decision.journalId, amountMinor: 95000,
+          revision: decision.revision, destinationRevision: decision.destinationRevision, reversalJournalId: null,
+          settlementDocumentId: statement.id, reversalDocumentId: null,
           environment: 'sandbox', currency: 'LKR', state: 'settled', passed: true,
           checks: { originalReservation: true, independentReview: true, settlementPosted: true, settlementStatement: true,
             reversalPosted: null, reversalStatement: null },
@@ -1004,6 +1007,9 @@ async function checkPayoutReconciliation(
       assert.equal(reversedAudit.state, 'reversed');
       assert.equal(reversedAudit.checks.reversalPosted, true);
       assert.equal(reversedAudit.checks.reversalStatement, true);
+      assert.equal(reversedAudit.settlementDocumentId, statement.id);
+      assert.equal(reversedAudit.reversalDocumentId, reversalStatement.id);
+      assert.equal(reversedAudit.reversalJournalId, reversalPosting.id);
       try {
         await deps.db.bookingDocument.update({
           where: { id: reversalStatement.id }, data: { snapshot: { ...(reversalStatement.snapshot as object), netMinor: 1 } },
@@ -1157,6 +1163,12 @@ async function checkPayoutReconciliation(
       assert.deepEqual((newStatement.snapshot as { manualSettlement: object }).manualSettlement, {
         state: 'settled', settlementId: replacement.id, revision: 3, journalId: newSettlement.journalId,
       });
+      for (const _ of [0, 1, 2]) await processBookingDocuments(deps.db, store);
+      for (const config of [smokeConfig, { ...smokeConfig, settlementId: newStatement.id, reversalId: undefined }]) {
+        const report = await runPayoutStatementSmoke(config, (input, init) =>
+          fetch(new URL(new URL(String(input)).pathname, base), init));
+        assert.equal(report.passed, true, JSON.stringify(report));
+      }
       await assert.rejects(deps.db.manualSandboxPayout.update({
         where: { id: replacement.id }, data: { supersededReversalId: reversed.reversal.id },
       }), { code: 'P2003' });

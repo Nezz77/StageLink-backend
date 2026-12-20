@@ -22759,6 +22759,14 @@ export interface operations {
                         /** Format: uuid */
                         journalId: string | null;
                         amountMinor: number;
+                        revision: number;
+                        destinationRevision: number;
+                        /** Format: uuid */
+                        reversalJournalId: string | null;
+                        /** Format: uuid */
+                        settlementDocumentId: string | null;
+                        /** Format: uuid */
+                        reversalDocumentId: string | null;
                         /** @enum {string} */
                         environment: "sandbox";
                         /** @enum {string} */

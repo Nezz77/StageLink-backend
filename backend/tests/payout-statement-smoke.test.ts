@@ -19,6 +19,7 @@ const reviewedPayout = {
 };
 const payoutAudit = {
   payoutId, bookingId, settlementId, journalId: originalJournalId, amountMinor: 950, currency: 'LKR', environment: 'sandbox',
+  revision: 2, destinationRevision: 1, settlementDocumentId: settlementId, reversalDocumentId: null, reversalJournalId: null,
   state: 'settled', passed: true, checks: { originalReservation: true, independentReview: true, settlementPosted: true,
     settlementStatement: true, reversalPosted: null, reversalStatement: null },
 };
@@ -130,25 +131,6 @@ test('payout statement smoke makes reversals optional and rejects ambiguous or u
   });
 });
 
-test('matching PDFs alone cannot pass an explicitly requested payout evidence check', async () => {
-  const checked = payoutStatementSmokeConfig({
-    ...env, STAGELINK_SMOKE_PAYOUT_REVERSAL_DOCUMENT_ID: undefined, STAGELINK_SMOKE_PAYOUT_ORDER_ID: payoutId,
-  }, credentials);
-  const original = transport();
-  for (const invalid of [{ journalId: reversalJournalId }, { amountMinor: 951 }, { reviewedBy: reviewedPayout.recordedBy }]) {
-    const result = await runPayoutStatementSmoke(checked, (input, init) => {
-      const url = new URL(String(input));
-      assert.notEqual(url.pathname, ledgerAuditPath);
-      if (url.pathname !== manualPath) return original(input, init);
-      assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer ' + credentials.admin);
-      return Promise.resolve(Response.json({ settlement: { ...reviewedPayout, ...invalid } }));
-    });
-    assert.equal(result.passed, false);
-    assert.deepEqual(result.checks.filter(check => !check.passed), [{ check: 'reviewed_payout_matches_document', passed: false }]);
-    assert.doesNotMatch(JSON.stringify(result), /private evidence|6fe98539|668bc5c4/);
-  }
-});
-
 test('a matching manual payout statement requires exact ledger audit evidence when a payout order is supplied', async () => {
   const checked = payoutStatementSmokeConfig({
     ...env, STAGELINK_SMOKE_PAYOUT_REVERSAL_DOCUMENT_ID: undefined, STAGELINK_SMOKE_PAYOUT_ORDER_ID: payoutId,
@@ -157,14 +139,16 @@ test('a matching manual payout statement requires exact ledger audit evidence wh
   const cases = [
     [payoutAudit, true], [null, false], [{ ...payoutAudit, passed: false }, false],
     [{ ...payoutAudit, journalId: reversalJournalId }, false], [{ ...payoutAudit, bookingId: reversalId }, false],
-    [{ ...payoutAudit, amountMinor: 951 }, false],
+    [{ ...payoutAudit, amountMinor: 951 }, false], [{ ...payoutAudit, revision: 3 }, false],
+    [{ ...payoutAudit, destinationRevision: 2 }, false], [{ ...payoutAudit, settlementDocumentId: reversalId }, false],
+    [{ ...payoutAudit, settlementDocumentId: undefined }, false],
     [{ ...payoutAudit, checks: { ...payoutAudit.checks, originalReservation: false } }, false],
+    [{ ...payoutAudit, checks: { ...payoutAudit.checks, independentReview: false } }, false],
     [{ ...payoutAudit, checks: { ...payoutAudit.checks, reversalPosted: true } }, false],
   ] as const;
   for (const [audit, passed] of cases) {
     const result = await runPayoutStatementSmoke(checked, (input, init) => {
       const { pathname } = new URL(String(input));
-      if (pathname === manualPath) return Promise.resolve(Response.json({ settlement: reviewedPayout }));
       if (pathname !== ledgerAuditPath) return sendDocument(input, init);
       assert.equal(init?.method, 'GET');
       assert.equal(new Headers(init.headers).get('Authorization'), 'Bearer ' + credentials.admin);
@@ -174,6 +158,32 @@ test('a matching manual payout statement requires exact ledger audit evidence wh
     assert.deepEqual(result.checks.find(check => check.check === 'payout_ledger_matches_document'),
       { check: 'payout_ledger_matches_document', passed });
     assert.doesNotMatch(JSON.stringify(result), /private audit|6fe98539|668bc5c4/);
+  }
+});
+
+test('a manual reversal statement verifies its original revision after a replacement', async () => {
+  const historical = payoutStatementSmokeConfig({ ...env, STAGELINK_SMOKE_PAYOUT_ORDER_ID: payoutId }, credentials);
+  const latest = { ...reviewedPayout, revision: 3, destinationRevision: 2, id: reversalId };
+  const audit = { ...payoutAudit, revision: 2, destinationRevision: 1, state: 'reversed',
+    settlementDocumentId: settlementId, reversalDocumentId: reversalId, reversalJournalId,
+    checks: { ...payoutAudit.checks, reversalPosted: true, reversalStatement: true } };
+  const sendDocument = transport();
+  for (const [observation, passed] of [
+    [audit, true],
+    [{ ...audit, reversalDocumentId: settlementId }, false],
+    [{ ...audit, reversalJournalId: originalJournalId }, false],
+  ] as const) {
+    const paths: string[] = [];
+    const report = await runPayoutStatementSmoke(historical, async (input, init) => {
+      const { pathname } = new URL(String(input));
+      paths.push(pathname);
+      if (pathname === manualPath) return Response.json({ settlement: latest });
+      if (pathname === ledgerAuditPath) return Response.json(observation);
+      return sendDocument(input, init);
+    });
+    assert.equal(report.passed, passed, JSON.stringify(report));
+    assert.ok(paths.includes(ledgerAuditPath));
+    assert.ok(!paths.includes(manualPath));
   }
 });
 
@@ -207,7 +217,6 @@ test('a Stripe rental refund requires a current audit matching the approved depo
       }
       assert.equal(init?.method, 'GET');
       assert.equal(actor, 'Bearer ' + credentials.admin);
-      if (pathname === manualPath) return Promise.resolve(Response.json({ settlement: reviewedPayout }));
       if (pathname === ledgerAuditPath) return Promise.resolve(Response.json(payoutAudit));
       if (pathname === `/api/v1/admin/damage-claims/${claimId}/stripe-refund`) {
         return Promise.resolve(Response.json({ execution: { id: executionId, orderId, claimId, amountMinor: 50, state: 'succeeded' } }));

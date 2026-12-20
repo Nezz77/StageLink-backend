@@ -1464,6 +1464,18 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     const statementFor = (journalId: string) => deps.db.bookingDocument.findFirstOrThrow({ where: { sourceId: journalId } });
     const awardStatement = await statementFor(awardTransfer.settled.journalId);
     const reversalStatement = await statementFor(reversedAward.reversal.journalId);
+    const replacementEvidence = await mark(awardTransfer.route + '/corrections', {
+      expectedRevision: 1, testReference: 'SBX-' + randomUUID().toUpperCase(),
+      reason: 'Record a replacement for the reversed fictional arbitration payout.',
+    });
+    assert.equal(replacementEvidence.status, 200, await replacementEvidence.clone().text());
+    assert.equal((await replacementEvidence.json()).state, 'awaiting_review');
+    const replaced = await mark(awardTransfer.route + '/review', {
+      expectedRevision: 2, decision: 'confirm', reason: 'Independently confirm the replacement arbitration settlement.',
+    }, manualReviewer);
+    assert.equal(replaced.status, 200, await replaced.clone().text());
+    assert.equal((await providerDecision()).execution, 'settled');
+    assert.equal((await providerDecision()).manualSandboxPayoutState, 'settled');
     const pendingDocuments = await deps.db.bookingDocument.count({ where: { status: 'pending' } });
     for (let index = 0; index < Math.ceil(pendingDocuments / 4); index++) await processBookingDocuments(deps.db, store);
     await deps.redis.del(`${config.AUTH_RATE_PREFIX}:reconciliation-gateway:${gatewayKey}`);
