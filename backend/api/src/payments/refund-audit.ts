@@ -148,8 +148,9 @@ export function makeRefundAuditController(auth: AuthService, store: MediaStore) 
         }
         if (original.payhere && config.PAYHERE_SANDBOX_RETRIEVAL_APP_ID) {
           const result = await payHere.observe(original.payhere);
-          providerStatus = result.status === 'unavailable' ? 'unavailable' :
-            result.status === 'refunded' && result.paymentReference === original.payhere.paymentId ? 'confirmed' : 'unconfirmed';
+          const refundedCard = result.status === 'refunded' && result.paymentReference === original.payhere.paymentId &&
+            result.payHereCardPayment === true;
+          providerStatus = result.status === 'unavailable' ? 'unavailable' : refundedCard ? 'confirmed' : 'unconfirmed';
         }
         await requireAdmin(req);
         ({ receipt, ...current } = await read());

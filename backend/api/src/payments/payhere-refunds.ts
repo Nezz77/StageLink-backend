@@ -110,10 +110,12 @@ export function makePayHereRefundExecutionController(auth: AuthService) {
     await auth.limits.check('reconciliation-admin', actor.user.id, 10, 60);
     await auth.limits.check('reconciliation-gateway', 'payhere', 4, 10);
     const observation = await payHere.observe({ id: attemptId, amountMinor: order.amountMinor });
-    if (prior && (observation.status !== 'refunded' || observation.paymentReference !== paymentId)) return present(prior);
+    if (prior && (observation.status !== 'refunded' || observation.paymentReference !== paymentId || !observation.payHereCardPayment)) {
+      return present(prior);
+    }
     if (!prior) {
       if (observation.status !== 'captured' || observation.paymentReference !== paymentId) throw notEligible();
-      if ((source.damageClaimId || source.arbitrationId) && !observation.payHereCardPayment) {
+      if (!observation.payHereCardPayment) {
         throw new PublicError(409, 'PAYHERE_CARD_PAYMENT_REQUIRED', 'PayHere must confirm a card payment for this refund.');
       }
       await auth.limits.check('reconciliation-gateway', 'payhere', 4, 10);

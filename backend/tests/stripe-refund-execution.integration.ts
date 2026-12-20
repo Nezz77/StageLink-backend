@@ -460,6 +460,18 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     const balance = await reserve('balance', 'payhere');
     const payHerePath = path(balance.id).replace(/stripe-execution$/, 'payhere-execution');
     const submitPayHere = () => fetch(payHerePath, { method: 'POST', headers: admin.headers, body: '{}' });
+    const refundGatewayKey = createHmac('sha256', Buffer.from(config.AUTH_JWT_SECRET, 'hex')).update('payhere').digest('hex');
+    for (const method of ['FRIMI', undefined]) {
+      payHereMethod = method;
+      const ineligible = await submitPayHere();
+      assert.equal(ineligible.status, 409, 'Booking refunds require authenticated card evidence');
+      assert.equal((await ineligible.json()).code, 'PAYHERE_CARD_PAYMENT_REQUIRED');
+    }
+    assert.equal(payHereSubmissions, 0);
+    assert.equal((await (await fetch(payHerePath, admin)).json()).execution, null);
+    assert.equal(await postedBalance(deps.db, balance.accountId), 150001n);
+    await deps.redis.del(`${config.AUTH_RATE_PREFIX}:reconciliation-gateway:${refundGatewayKey}`);
+    payHereMethod = 'VISA';
     const accepted = await submitPayHere();
     assert.equal(accepted.status, 200);
     assert.equal((await accepted.json()).state, 'pending');
@@ -470,6 +482,11 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.equal((await dashboard()).settled.refundedMinor, '300002');
 
     payHereStatus = 'REFUNDED';
+    payHereMethod = 'FRIMI';
+    assert.equal((await (await submitPayHere()).json()).state, 'pending');
+    assert.equal(await postedBalance(deps.db, balance.accountId), 150001n);
+    await deps.redis.del(`${config.AUTH_RATE_PREFIX}:reconciliation-gateway:${refundGatewayKey}`);
+    payHereMethod = 'VISA';
     const payHereSettled = await (await submitPayHere()).json();
     assert.equal(payHereSettled.state, 'succeeded');
     assert.equal(payHereSubmissions, 1);
@@ -482,13 +499,15 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.equal(completedPayHere.paymentId, paymentId);
     assert.equal(completedPayHere.providerRefundId, String(firstProviderRefundId));
     assert.equal(completedPayHere.settlement?.source, 'payhere.sandbox.refund.settle');
-    const refundGatewayKey = createHmac('sha256', Buffer.from(config.AUTH_JWT_SECRET, 'hex')).update('payhere').digest('hex');
     await deps.redis.del(`${config.AUTH_RATE_PREFIX}:reconciliation-gateway:${refundGatewayKey}`);
     const payHereEvidence = await (await audited('payhere', completedPayHere.id)).json();
     assert.deepEqual(payHereEvidence, {
       executionId: completedPayHere.id, gateway: 'payhere', environment: 'sandbox', currency: 'LKR', amountMinor: 150001,
       source: 'provider', providerStatus: 'confirmed', checks: verifiedChecks, receiptPdfIntegrity: 'not_ready', passed: true,
     });
+    payHereMethod = undefined;
+    assert.deepEqual(await (await audited('payhere', completedPayHere.id)).json(), { ...payHereEvidence, providerStatus: 'unconfirmed', passed: false });
+    payHereMethod = 'VISA';
     payHereStatus = 'CHARGEBACKED';
     assert.deepEqual(await (await audited('payhere', completedPayHere.id)).json(), { ...payHereEvidence, providerStatus: 'unconfirmed', passed: false });
     payHereStatus = 'REFUNDED';
