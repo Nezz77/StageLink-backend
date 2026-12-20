@@ -8,7 +8,8 @@ export { MIGRATION };
 export function createDb(config: Config) {
   return new PrismaClient({ adapter: new PrismaPg({
     connectionString: config.DATABASE_URL, connectionTimeoutMillis: 3000,
-    max: 10, idleTimeoutMillis: 1000, statement_timeout: 5000,
+    // Reuse TLS connections across the API and gateway readiness polling intervals.
+    max: 10, idleTimeoutMillis: 30_000, statement_timeout: 5000,
   }) });
 }
 export function resources(config: Config) {

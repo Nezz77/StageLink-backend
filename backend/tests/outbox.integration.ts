@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
+import { setTimeout as pause } from 'node:timers/promises';
 import { Queue } from 'bullmq';
 import { Redis } from 'ioredis';
 import { createApp } from '../api/src/app.js';
@@ -21,6 +22,22 @@ async function until(check: () => Promise<boolean>, timeout = 15000) {
   while (Date.now() < end) { if (await check()) return; await new Promise(r => setTimeout(r, 100)); }
   throw new Error('Timed out waiting for integration condition');
 }
+test('database readiness reuses an idle PostgreSQL connection between probes', async () => {
+  const deps = resources(config);
+  try {
+    assert.equal((await readiness(deps)).status, 'ready');
+    const [first] = await deps.db.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`;
+    assert.ok(first);
+
+    await pause(1500);
+    assert.equal((await readiness(deps)).status, 'ready');
+    const [next] = await deps.db.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`;
+    assert.equal(next?.pid, first.pid);
+  } finally {
+    await closeResources(deps);
+  }
+});
+
 test('database readiness requires the built schema and blocks an unfinished migration until rollback', async () => {
   const deps = resources(config);
   const failedId = randomUUID();

@@ -1,6 +1,14 @@
 # StageLink backend checkpoint
 
-Updated 20 December 2026 with local HTTPS release and payout allocation verification. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+Updated 20 December 2026 with Mac preview readiness, local HTTPS release and payout allocation verification. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+
+## 20 December Mac preview readiness and connection reuse
+
+The Mac API and worker, public frontend and protected Vercel readiness page reported deployed fingerprint `f04a064a15c460f53854120a818f541d35fe41ec29b422b233093f0251021b02` and schema `20261216185000_stripe_embedded_checkout`. The protected preview returned the StageLink 401 response for anonymous analytics, private PDFs, manual payout audits and SMS campaign receipts. One earlier analytics request returned 503. The 16-check Mac, relay and public frontend sweep passed on a later run. Earlier runs saw relay timeouts and HTTP 503s, including a readiness response from StageLink. [Protected preview readiness](https://stagelink-git-frontend-nezz77.vercel.app/api/v1/health/ready) · [Public frontend readiness](https://stagelink-kohl.vercel.app/api/v1/health/ready).
+
+The Mac API logged readiness failures after about three seconds. A bounded read-only PostgreSQL connection probe reproduced three timeouts in four attempts with the existing one-second idle limit. With a 30-second idle limit, the first connection attempt still timed out and the second connected. The same connection then handled both later queries in 316 and 141 ms. The local candidate now holds an idle connection for 30 seconds. Connection establishment and query execution still have separate three-second and five-second deadlines. The local integration regression shows that readiness probes reuse the same PostgreSQL backend process after an idle interval. Type checking, all 149 unit tests and all 61 integration tests passed. Generated API contracts matched the committed files. Verification of this fix under the deployed preview configuration is pending.
+
+The running Mac preview has Stripe test checkout configured. Its test refunds and transfers are disabled, PayHere checkout and retrieval and the registered document issuer are unconfigured, and its email transport is Mailpit. Text.lk settings are present. Verification texts, reminder texts and SMS campaigns were disabled when checked. External provider and production evidence remains open.
 
 ## 20 December local HTTPS release verification
 
