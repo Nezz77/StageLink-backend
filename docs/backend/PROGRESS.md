@@ -1,6 +1,14 @@
 # StageLink backend checkpoint
 
-Updated 20 December 2026 with booking PDF content checks, concurrent SMS receipt checks, local SMS sender and response checks, payout reserve and Stripe transfer reporting checks, local browser and arbitration payout status verification, PDF accessibility, Text.lk rejection checks and Mac preview readiness. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+Updated 20 December 2026 with booking PDF migration recovery and content checks, concurrent SMS receipt checks, local SMS sender and response checks, payout reserve and Stripe transfer reporting checks, local browser and arbitration payout status verification, PDF accessibility, Text.lk rejection checks and Mac preview readiness. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+
+## 20 December booking PDF migration and rollback verification
+
+A network-isolated Mac rehearsal upgraded from backend commit `d3d5754` (schema `20261216185000_stripe_embedded_checkout`, fingerprint `fe6a401e43b97fb92d60996e308450fd3812c81e6e53fd08a7d2818a91365544`) to `36c89ce` (schema `20261220120000_booking_document_snapshot_integrity`, fingerprint `7ca6054864d59fee6448f1a6a5897d5f8ab104a5210f5aebf0e3ca4346396717`). The previous build issued a private receipt from a signed synthetic Stripe callback. After upgrade, the same receipt kept its bytes and reported `legacy_unverified` in the audit. A second signed synthetic capture produced a new private receipt with verified content. Changing its stored issuer caused the audit to report a mismatch and the customer download to return the integrity error.
+
+Restoring the upgraded PostgreSQL and private object archives preserved both receipts byte for byte, including the fictional issuer, LKR 6,000.00 ledger amount and SGD 23.36 charge. The original customer and administrator sessions could download both files. Anonymous and unrelated account requests returned HTTP 401 and 404 respectively. Each receipt kept the audit status expected for its renderer.
+
+The previous API and worker returned HTTP 503 against the upgraded schema. Restoring the matching pre-upgrade archives made both services ready and served the original receipt again. The receipt issued after upgrade was absent from the pre-upgrade snapshot. Reapplying the migration preserved the legacy receipt and verified a fresh render. Both disposable stacks and their private archives were removed. P13 still requires a confirmed live financial record and an authorized issuer. P18 still requires live financial reconciliation and production release sign-off.
 
 ## 20 December booking PDF content verification
 
