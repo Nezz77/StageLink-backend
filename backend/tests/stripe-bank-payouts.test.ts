@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkStripeBankPayout } from '../shared/payments/stripe-bank-payouts.js';
+import { checkStripeBankPayout, checkStripeBankReversal } from '../shared/payments/stripe-bank-payouts.js';
 
 const expected = {
   id: 'd3c97918-c08b-4ce8-bde7-67c951b3d6c1', amountMinor: 95000, providerTransferId: 'tr_fixture',
@@ -75,5 +75,28 @@ test('Stripe bank payout confirmation requires fresh test evidence on the linked
   }
   const { send, paths } = fixture();
   assert.equal((await checkStripeBankPayout('sk_live_fixture', expected, 'po_fixture', send)).status, 'unavailable');
+  assert.deepEqual(paths, []);
+});
+
+test('Stripe bank reversal evidence uses the exact sandbox payout and observes failures after a transfer reversal', async () => {
+  const bankFailure = { ...expected, reason: 'bank_payout_failed', bankPayoutId: 'po_fixture' } as const;
+  for (const [patch, status] of [
+    [{ payout: { status: 'failed' }, transfer: { amount_reversed: 1000 } }, 'confirmed'],
+    [{ payout: { status: 'canceled' } }, 'confirmed'],
+    [{ payout: { failure_balance_transaction: 'txn_failed' } }, 'confirmed'],
+    [{ payout: { reversed_by: 'po_reversal' } }, 'confirmed'],
+    [{ transfer: { amount_reversed: 1000 } }, 'unconfirmed'],
+    [{ payout: { automatic: false, status: 'failed' } }, 'unconfirmed'],
+    [{ payout: { id: 'po_other', status: 'failed' } }, 'unavailable'],
+    [{ payout: { livemode: true, status: 'failed' } }, 'unavailable'],
+    [{ platformAccountId: 'acct_other', payout: { status: 'failed' } }, 'unavailable'],
+    [{ transfer: { destination: 'acct_other' }, payout: { status: 'failed' } }, 'unavailable'],
+  ] as const) {
+    const { send, paths } = fixture(patch);
+    assert.equal(await checkStripeBankReversal('sk_test_fixture', bankFailure, send), status);
+    assert.equal(paths.includes('/v1/balance_transactions'), false);
+  }
+  const { send, paths } = fixture();
+  assert.equal(await checkStripeBankReversal('sk_live_fixture', bankFailure, send), 'unavailable');
   assert.deepEqual(paths, []);
 });

@@ -24313,7 +24313,9 @@ export interface operations {
     };
     StripePayoutTransfersController_bankSettlementAudit: {
         parameters: {
-            query?: never;
+            query?: {
+                verifyProvider?: "true" | "false";
+            };
             header?: never;
             path: {
                 id: string;
@@ -24350,6 +24352,8 @@ export interface operations {
                         currency: "LKR";
                         /** @enum {string} */
                         state: "settled" | "review_required";
+                        /** @enum {string} */
+                        providerReversalStatus?: "confirmed" | "unconfirmed" | "unavailable" | "changed";
                         passed: boolean;
                         checks: {
                             originalReservation: boolean;

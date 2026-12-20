@@ -62277,6 +62277,18 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "name": "verifyProvider",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -62353,6 +62365,15 @@
                       "enum": [
                         "settled",
                         "review_required"
+                      ]
+                    },
+                    "providerReversalStatus": {
+                      "type": "string",
+                      "enum": [
+                        "confirmed",
+                        "unconfirmed",
+                        "unavailable",
+                        "changed"
                       ]
                     },
                     "passed": {

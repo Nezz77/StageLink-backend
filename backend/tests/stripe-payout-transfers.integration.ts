@@ -299,6 +299,7 @@ async function checkPayoutReconciliation(
       });
       assert.equal(report.passed, true, JSON.stringify(report));
       assert.equal(report.checks.some(row => row.check === 'stripe_provider_matches_bank_settlement'), !reversal);
+      assert.equal(report.checks.some(row => row.check === 'stripe_provider_matches_payout_reversal'), Boolean(reversal));
     }
     const now = new Date();
     const startsAt = new Date(now.getTime() - 7200_000);
@@ -1545,7 +1546,7 @@ async function checkPayoutReconciliation(
 
       await withUnrelatedPayoutReserve(deps.db, payoutId, async tx => {
         const payout = await tx.payoutOrder.findUniqueOrThrow({ where: { id: payoutId } });
-        const audit = await auditStripeBankSettlement(tx, payout, settlement.id);
+        const { audit } = await auditStripeBankSettlement(tx, payout, settlement.id);
         assert.equal(audit.checks.originalReservation, false);
         const period = analyticsPeriod({ from, to });
         const providerReport = (await readAnalytics(tx, period, provider.id)).settled;
@@ -1566,7 +1567,7 @@ async function checkPayoutReconciliation(
         // Keep the exact bank posting, but link its transfer to a journal debiting an unrelated account.
         await tx.stripePayoutTransfer.update({ where: { id: saved.id }, data: { journalId, providerTransferId } });
         const payout = await tx.payoutOrder.findUniqueOrThrow({ where: { id: payoutId } });
-        const audit = await auditStripeBankSettlement(tx, payout, settlement.id);
+        const { audit } = await auditStripeBankSettlement(tx, payout, settlement.id);
         assert.equal(audit.checks.transferPosted, false);
         const period = analyticsPeriod({ from, to });
         const providerReport = (await readAnalytics(tx, period, provider.id)).settled;
@@ -1622,12 +1623,20 @@ async function checkPayoutReconciliation(
         },
       });
       assert.deepEqual(await deps.db.bookingDocument.findUnique({ where: { id: statement.id } }), statement);
-      const reversedAudit = await (await fetch(auditPath, admin)).json();
+      const ledgerOnlyAudit = await (await fetch(auditPath, admin)).json();
+      assert.equal(ledgerOnlyAudit.passed, true);
+      assert.equal(ledgerOnlyAudit.providerReversalStatus, undefined);
+      const providerAuditPath = auditPath + '?verifyProvider=true';
+      const reversedAudit = await (await fetch(providerAuditPath, admin)).json();
       assert.equal(reversedAudit.state, 'review_required');
       assert.equal(reversedAudit.passed, true);
       assert.equal(reversedAudit.settlementDocumentId, statement.id);
       assert.equal(reversedAudit.reversalDocumentId, reversal.id);
       assert.deepEqual(reversedAudit.checks, { ...expectedChecks, reversalPosted: true, reversalStatement: true });
+      assert.equal(reversedAudit.providerReversalStatus, 'confirmed');
+      bankPayoutStatus = 'paid';
+      assert.equal((await (await fetch(providerAuditPath, admin)).json()).providerReversalStatus, 'unconfirmed');
+      bankPayoutStatus = 'failed';
 
       const rollbackFixture = new Error('Discard the synthetic incorrect journal');
       await assert.rejects(deps.db.$transaction(async tx => {
@@ -1645,7 +1654,7 @@ async function checkPayoutReconciliation(
           data: { id, transferId: saved.id, bankPayoutId: 'po_missingFee', balanceTransactionId: 'txn_missingFee', journalId, actorId: admin.id },
         });
         const payout = await tx.payoutOrder.findUniqueOrThrow({ where: { id: payoutId } });
-        const invalid = await auditStripeBankSettlement(tx, payout, id);
+        const { audit: invalid } = await auditStripeBankSettlement(tx, payout, id);
         assert.equal(invalid.passed, false);
         assert.equal(invalid.checks.settlementStatement, true);
         assert.equal(invalid.checks.settlementPosted, false);
@@ -1722,6 +1731,11 @@ async function checkPayoutReconciliation(
         state: 'reversed', reason: 'transfer_reversed', settlementId: reversedBank.id,
         journalId: reversedBank.reversalJournalId, originalJournalId: reversedBank.journalId,
       });
+      const reversedAuditPath = settlementPath + '/' + reversedBank.id + '/audit?verifyProvider=true';
+      assert.equal((await (await fetch(reversedAuditPath, admin)).json()).providerReversalStatus, 'confirmed');
+      reversedMinor = 500;
+      assert.equal((await (await fetch(reversedAuditPath, admin)).json()).providerReversalStatus, 'unconfirmed');
+      reversedMinor = 1000;
     }
     assert.equal((await (await authorize(partial.id)).json()).code, 'STRIPE_RETRY_NOT_ELIGIBLE');
 

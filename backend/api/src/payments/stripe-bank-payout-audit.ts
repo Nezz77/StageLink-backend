@@ -1,7 +1,7 @@
 import type { z } from 'zod';
 import type { PayoutOrder, Prisma } from '../../../generated/prisma/client.js';
 import { documentSnapshot } from '../../../shared/booking-documents.js';
-import { stripeBalanceTransactionId, type stripeBankSettlementAudit } from '../../../shared/payments/stripe-bank-payouts.js';
+import { stripeBalanceTransactionId, type StripeBankReversalEvidence, type stripeBankSettlementAudit } from '../../../shared/payments/stripe-bank-payouts.js';
 import { PublicError } from '../auth/errors.js';
 import { payoutFund, payoutReservationAccount, type PayoutLedgerAmounts, type PayoutPosting } from './payout-eligibility.js';
 import { stripeBankLedger } from './stripe-bank-payout-settlement.js';
@@ -70,7 +70,7 @@ export function matchesStripeBankSettlementPosting(
 
 export async function auditStripeBankSettlement(
   tx: Prisma.TransactionClient, payout: PayoutOrder, settlementId: string,
-): Promise<z.output<typeof stripeBankSettlementAudit>> {
+): Promise<{ audit: z.output<typeof stripeBankSettlementAudit>; reversalEvidence: StripeBankReversalEvidence | null }> {
   const [reserve, row] = await Promise.all([
     payoutReservationAccount(tx, payout),
     tx.stripeBankPayoutSettlement.findUnique({
@@ -116,11 +116,23 @@ export async function auditStripeBankSettlement(
     originalReservation: reserve !== null, transferPosted, settlementPosted, settlementStatement: settlementDocumentId !== null,
     reversalPosted, reversalStatement: reversed ? reversalDocumentId !== null : null,
   };
-  return {
+  const audit: z.output<typeof stripeBankSettlementAudit> = {
     settlementId: row.id, payoutId: payout.id, transferId: transfer.id, stripeAccountId: transfer.destination.stripeAccountId,
     bankPayoutId: row.bankPayoutId, balanceTransactionId: row.balanceTransactionId, journalId: row.journalId,
     settlementDocumentId, reversalDocumentId,
     environment: 'sandbox', currency: 'LKR', state: reversed ? 'review_required' : 'settled',
     passed: !Object.values(checks).includes(false), checks,
   };
+  if (!audit.passed || !transfer.providerTransferId) return { audit, reversalEvidence: null };
+  const expected = {
+    id: transfer.id, amountMinor: transfer.amountMinor, providerTransferId: transfer.providerTransferId,
+    stripeAccountId: transfer.destination.stripeAccountId, platformAccountId: transfer.destination.platformAccountId,
+  };
+  if (reviewReason === 'bank_payout_failed') {
+    return { audit, reversalEvidence: { ...expected, reason: reviewReason, bankPayoutId: row.bankPayoutId } };
+  }
+  if (reviewReason === 'transfer_reversed') {
+    return { audit, reversalEvidence: { ...expected, reason: reviewReason, reversedMinor: transfer.reversedMinor } };
+  }
+  return { audit, reversalEvidence: null };
 }

@@ -2,12 +2,13 @@ import { isWebOrigin } from '../../../shared/config.js';
 import { Body, Controller, Get, Header, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import type { Request } from 'express';
 import { z } from 'zod';
 import type { Prisma, StripeBankPayoutSettlement, StripePayoutTransfer } from '../../../generated/prisma/client.js';
 import { databaseNow } from '../../../shared/database-clock.js';
 import { postedBalance } from '../../../shared/payments/journal.js';
-import { checkStripeBankPayout, stripeBankPayoutCheck, stripeBankPayoutEvidence, stripeBankPayoutId, stripeBankSettlementAudit } from '../../../shared/payments/stripe-bank-payouts.js';
+import { checkStripeBankPayout, checkStripeBankReversal, stripeBankPayoutCheck, stripeBankPayoutEvidence, stripeBankPayoutId, stripeBankSettlementAudit } from '../../../shared/payments/stripe-bank-payouts.js';
 import { readStripeTestAccounts, supportsAutomaticLkrBankPayout } from '../../../shared/payments/stripe-capabilities.js';
 import { processStripePayoutTransfer, stripeTransferRejection, verifyStripeTransferCapture } from '../../../shared/payments/stripe-transfers.js';
 import { PublicError } from '../auth/errors.js';
@@ -282,15 +283,31 @@ export function makeStripePayoutTransfersController(auth: AuthService) {
     @Header('Cache-Control', 'private, no-store')
     @ApiParam({ name: 'id', format: 'uuid' })
     @ApiParam({ name: 'settlementId', format: 'uuid' })
+    @ApiQuery({ name: 'verifyProvider', required: false, enum: ['true', 'false'] })
     @ApiOkResponse({ schema: schema(stripeBankSettlementAudit) })
-    async bankSettlementAudit(@Req() req: Request, @Param('id') rawId: string, @Param('settlementId') rawSettlementId: string) {
-      await admin(req);
+    async bankSettlementAudit(
+      @Req() req: Request, @Param('id') rawId: string, @Param('settlementId') rawSettlementId: string,
+      @Query('verifyProvider') rawVerifyProvider: unknown,
+    ) {
+      const actor = await admin(req);
       const payoutId = parse(uuid, rawId);
       const settlementId = parse(uuid, rawSettlementId);
-      return db.$transaction(async tx => {
+      const verifyProvider = parse(z.enum(['true', 'false']).optional(), rawVerifyProvider) === 'true';
+      const readAudit = () => db.$transaction(async tx => {
         const payout = await loadPayout(tx, payoutId);
         return auditStripeBankSettlement(tx, payout, settlementId);
       }, { isolationLevel: 'RepeatableRead' });
+      const original = await readAudit();
+      if (!verifyProvider || !original.reversalEvidence) return original.audit;
+
+      const key = config.STRIPE_TEST_SECRET_KEY;
+      if (!key) return { ...original.audit, providerReversalStatus: 'unavailable' };
+      await auth.limits.check('stripe-bank-reversal-audit-admin', actor.user.id, 10, 60);
+      await auth.limits.check('stripe-bank-reversal-audit-shared', 'shared', 20, 60);
+      const providerReversalStatus = await checkStripeBankReversal(key, original.reversalEvidence);
+      await admin(req);
+      const current = await readAudit();
+      return { ...current.audit, providerReversalStatus: isDeepStrictEqual(current, original) ? providerReversalStatus : 'changed' };
     }
 
     @Post('bank-settlements')

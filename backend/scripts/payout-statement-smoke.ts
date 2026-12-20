@@ -145,8 +145,9 @@ export async function runPayoutStatementSmoke(config: Config, send = fetch) {
 
   async function verifyStripeSettlement(payoutId: string, reference: { settlementId: string; journalId: string }): Promise<Check[]> {
     const path = `/api/v1/admin/payouts/${payoutId}/stripe-transfer`;
-    const audit = await readJson(path + '/bank-settlements/' + reference.settlementId + '/audit', config.admin, stripeBankSettlementAudit);
     const historical = config.reversalId !== undefined;
+    const auditPath = path + '/bank-settlements/' + reference.settlementId + '/audit';
+    const audit = await readJson(auditPath + (historical ? '?verifyProvider=true' : ''), config.admin, stripeBankSettlementAudit);
     const reversalCheck = historical ? true : null;
     const matches = audit?.passed && audit.payoutId === payoutId && audit.settlementId === reference.settlementId &&
       audit.journalId === reference.journalId && audit.balanceTransactionId !== null &&
@@ -155,7 +156,9 @@ export async function runPayoutStatementSmoke(config: Config, send = fetch) {
       audit.checks.transferPosted && audit.checks.settlementPosted && audit.checks.settlementStatement &&
       audit.checks.reversalPosted === reversalCheck && audit.checks.reversalStatement === reversalCheck;
     const checks = [{ check: 'stripe_payout_ledger_matches_documents', passed: Boolean(matches) }];
-    if (matches && !historical) {
+    if (historical) {
+      checks.push({ check: 'stripe_provider_matches_payout_reversal', passed: Boolean(matches && audit.providerReversalStatus === 'confirmed') });
+    } else if (matches) {
       const query = new URLSearchParams({ bankPayoutId: audit.bankPayoutId });
       const provider = await readJson(path + '/bank-payout?' + query, config.admin, stripeBankPayoutCheck);
       checks.push({ check: 'stripe_provider_matches_bank_settlement', passed: Boolean(

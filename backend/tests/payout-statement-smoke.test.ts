@@ -224,7 +224,7 @@ test('a Stripe rental refund requires a current audit matching the approved depo
   }
 });
 
-test('Stripe settlement statements require the exact audited documents and fresh paid evidence for the same transfer', async () => {
+test('Stripe settlement statements require the exact audited documents and fresh provider evidence', async () => {
   const path = `/api/v1/admin/payouts/${payoutId}/stripe-transfer`;
   const live = { ...env, STAGELINK_SMOKE_PAYOUT_REVERSAL_DOCUMENT_ID: undefined, STAGELINK_SMOKE_PAYOUT_ORDER_ID: payoutId };
   const bank = { bankPayoutId: 'po_fixture', stripeAccountId: 'acct_fixture', transferId: reversalJournalId, balanceTransactionId: 'txn_fixture' };
@@ -236,8 +236,9 @@ test('Stripe settlement statements require the exact audited documents and fresh
       reversalPosted: null, reversalStatement: null,
     },
   };
-  const reversedAudit = { ...audit, state: 'review_required', reversalDocumentId: reversalId,
+  const historicalLedger = { ...audit, state: 'review_required', reversalDocumentId: reversalId,
     checks: { ...audit.checks, reversalPosted: true, reversalStatement: true } };
+  const reversedAudit = { ...historicalLedger, providerReversalStatus: 'confirmed' };
   const fixture = transport(undefined, undefined, true);
   for (const [isReversed, evidence, observation, expect] of [
     [false, audit, {}, true],
@@ -248,6 +249,10 @@ test('Stripe settlement statements require the exact audited documents and fresh
     [false, audit, { balanceTransactionId: 'txn_wrong' }, false],
     [false, audit, { stripePayoutStatus: 'pending' }, false],
     [true, reversedAudit, {}, true],
+    [true, historicalLedger, {}, false],
+    [true, { ...reversedAudit, providerReversalStatus: 'changed' }, {}, false],
+    [true, { ...reversedAudit, providerReversalStatus: 'unavailable' }, {}, false],
+    [true, { ...reversedAudit, providerReversalStatus: 'unconfirmed' }, {}, false],
     [true, { ...reversedAudit, reversalDocumentId: originalJournalId }, {}, false],
     [true, { ...reversedAudit, checks: { ...reversedAudit.checks, reversalPosted: false } }, {}, false],
   ] as const) {
@@ -258,7 +263,10 @@ test('Stripe settlement statements require the exact audited documents and fresh
       if (url.pathname.startsWith('/api/v1/documents/')) return fixture(input, init);
       assert.equal(init?.method, 'GET');
       assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer ' + credentials.admin);
-      if (url.pathname === path + '/bank-settlements/' + settlementId + '/audit') return Response.json(evidence);
+      if (url.pathname === path + '/bank-settlements/' + settlementId + '/audit') {
+        assert.equal(url.searchParams.get('verifyProvider'), isReversed ? 'true' : null);
+        return Response.json(evidence);
+      }
       assert.equal(url.pathname, path + '/bank-payout');
       assert.equal(url.searchParams.get('bankPayoutId'), bank.bankPayoutId);
       bankReads++;
