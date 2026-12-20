@@ -646,7 +646,7 @@ test('renter owns revisions and public browse only shows approved published equi
       } } });
       const wrongAmount = (await call(invoiceAuditPath, undefined, admin)).data;
       assert.equal(wrongAmount.checks.invoiceMatchesAgreement, false);
-      assert.equal(wrongAmount.checks.pdfIntegrity, 'verified');
+      assert.equal(wrongAmount.checks.pdfIntegrity, 'mismatch');
       assert.equal(wrongAmount.passed, false);
       const { issuer: _, ...missingIssuer } = invoice.snapshot;
       await deps.db.bookingDocument.update({ where: { id: rendered.id }, data: { snapshot: missingIssuer } });
@@ -693,7 +693,7 @@ test('renter owns revisions and public browse only shows approved published equi
     assert.deepEqual(Buffer.from(await restored.arrayBuffer()), pdfBytes);
 
     await deps.db.bookingDocument.update({
-      where: { id: rendered.id }, data: { pdfSha256: null, pdfByteLength: null },
+      where: { id: rendered.id }, data: { pdfSha256: null, pdfByteLength: null, pdfSnapshotSha256: null },
     });
     try {
       const legacy = await downloadInvoice(winnerCustomer);
@@ -704,7 +704,9 @@ test('renter owns revisions and public browse only shows approved published equi
       assert.equal(legacyAudit.checks.pdfIntegrity, 'legacy_unverified');
     } finally {
       await deps.db.bookingDocument.update({
-        where: { id: rendered.id }, data: { pdfSha256: rendered.pdfSha256, pdfByteLength: rendered.pdfByteLength },
+        where: { id: rendered.id }, data: {
+          pdfSha256: rendered.pdfSha256, pdfByteLength: rendered.pdfByteLength, pdfSnapshotSha256: rendered.pdfSnapshotSha256,
+        },
       });
     }
 

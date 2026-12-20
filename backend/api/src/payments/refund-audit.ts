@@ -53,7 +53,10 @@ async function localEvidence(tx: Prisma.TransactionClient, gateway: Gateway, exe
     row.settlementId ? tx.journalTransaction.findUnique({ where: { id: row.settlementId }, select: capturePostingSelect }) : null,
     row.settlementId ? tx.bookingDocument.findUnique({
       where: { bookingId_kind_sourceId: { bookingId: target.booking.id, kind: 'receipt', sourceId: row.settlementId } },
-      select: { id: true, snapshot: true, status: true, renderId: true, pdfSha256: true, pdfByteLength: true },
+      select: {
+      id: true, bookingId: true, kind: true, snapshot: true, status: true, renderId: true,
+      pdfSha256: true, pdfByteLength: true, pdfSnapshotSha256: true,
+    },
     }) : null,
     stripe ? settledStripeRefundTotals(tx, row.orderId, stripe.paymentIntentId, stripe.providerCurrency) : null,
   ]);

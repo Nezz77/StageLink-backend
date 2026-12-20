@@ -217,15 +217,41 @@ for (const currency of ['LKR', 'SGD'] as const) test(`administrator reconciliati
       passed: true, checks: { captureVerified: true, receiptMatchesCapture: true, issuerRecorded: true, pdfIntegrity: 'verified' },
     });
     await deps.db.bookingDocument.update({ where: { id: receipt.id }, data: {
+      snapshot: { ...document.snapshot, issuer: { ...document.snapshot.issuer, legalName: 'Different Test Issuer' } },
+    } });
+    try {
+      const changedIssuer = await (await fetch(auditPath, admin)).json();
+      assert.equal(changedIssuer.checks.captureVerified, true);
+      assert.equal(changedIssuer.checks.issuerRecorded, true);
+      assert.equal(changedIssuer.checks.pdfIntegrity, 'mismatch');
+      assert.equal(changedIssuer.passed, false);
+      const download = await fetch(documentUrl + '/download', customer);
+      assert.equal(download.status, 503);
+      assert.equal((await download.json()).code, 'DOCUMENT_INTEGRITY_MISMATCH');
+    } finally {
+      await deps.db.bookingDocument.update({ where: { id: receipt.id }, data: { snapshot: document.snapshot } });
+    }
+    await deps.db.bookingDocument.update({ where: { id: receipt.id }, data: {
       snapshot: { ...document.snapshot, stripeAmount: { currency: 'SGD', amountMinor: expectedAmount + 1 } },
     } });
     try {
       const mismatch = await (await fetch(auditPath, admin)).json();
       assert.equal(mismatch.passed, false);
       assert.equal(mismatch.checks.receiptMatchesCapture, false);
-      assert.equal(mismatch.checks.pdfIntegrity, 'verified');
+      assert.equal(mismatch.checks.pdfIntegrity, 'mismatch');
     } finally {
       await deps.db.bookingDocument.update({ where: { id: receipt.id }, data: { snapshot: document.snapshot } });
+    }
+    const file = await deps.db.bookingDocument.findUniqueOrThrow({ where: { id: receipt.id } });
+    assert.match(file.pdfSnapshotSha256!, /^[a-f0-9]{64}$/);
+    await deps.db.bookingDocument.update({ where: { id: receipt.id }, data: { pdfSnapshotSha256: null } });
+    try {
+      const legacy = await (await fetch(auditPath, admin)).json();
+      assert.equal(legacy.checks.pdfIntegrity, 'legacy_unverified');
+      assert.equal(legacy.passed, false);
+      assert.equal((await fetch(documentUrl + '/download', customer)).status, 200);
+    } finally {
+      await deps.db.bookingDocument.update({ where: { id: receipt.id }, data: { pdfSnapshotSha256: file.pdfSnapshotSha256 } });
     }
     assert.equal(gatewayReads, readsBeforeReceiptAudit);
 

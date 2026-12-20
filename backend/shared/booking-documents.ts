@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import PDFDocument from 'pdfkit';
 import { z } from 'zod';
-import type { BookingDocument, BookingDocumentKind, Prisma } from '../generated/prisma/client.js';
+import { Prisma, type BookingDocument, type BookingDocumentKind } from '../generated/prisma/client.js';
 import type { MediaStore } from './media-store.js';
 import type { Resources } from './resources.js';
 import { bookingDocumentIssuer, type BookingDocumentIssuer } from './booking-document-issuer.js';
@@ -70,15 +70,31 @@ export const documentKey = (id: string, renderId: string) => 'booking-documents/
 export const maxBookingDocumentBytes = 1024 * 1024;
 export const bookingDocumentBytesMatch = (record: Pick<BookingDocument, 'pdfByteLength' | 'pdfSha256'>, bytes: Buffer) =>
   bytes.length === record.pdfByteLength && createHash('sha256').update(bytes).digest('hex') === record.pdfSha256;
+type RenderedDocumentData = Pick<BookingDocument, 'id' | 'bookingId' | 'kind' | 'snapshot'>;
+
+function bookingDocumentSnapshotHash(row: RenderedDocumentData) {
+  // The parsed snapshot has a stable field order regardless of JSONB key order.
+  const parsed = documentSnapshot.safeParse(row.snapshot);
+  if (!parsed.success || parsed.data.kind !== row.kind) return null;
+  const data = JSON.stringify([row.id, row.bookingId, parsed.data]);
+  return createHash('sha256').update(data).digest('hex');
+}
+
+export function bookingDocumentSnapshotMatches(row: RenderedDocumentData & Pick<BookingDocument, 'pdfSnapshotSha256'>) {
+  return row.pdfSnapshotSha256 === null || row.pdfSnapshotSha256 === bookingDocumentSnapshotHash(row);
+}
+
 export const bookingPdfIntegrityStatus = z.enum(['verified', 'not_ready', 'unavailable', 'legacy_unverified', 'mismatch']);
 
-export async function bookingPdfIntegrity(store: MediaStore, row: Pick<BookingDocument,
-  'id' | 'status' | 'renderId' | 'pdfSha256' | 'pdfByteLength'>): Promise<z.infer<typeof bookingPdfIntegrityStatus>> {
+export async function bookingPdfIntegrity(store: MediaStore, row: RenderedDocumentData & Pick<BookingDocument,
+  'status' | 'renderId' | 'pdfSnapshotSha256' | 'pdfSha256' | 'pdfByteLength'>): Promise<z.infer<typeof bookingPdfIntegrityStatus>> {
   if (row.status !== 'ready' || !row.renderId) return 'not_ready';
   if (row.pdfSha256 === null || row.pdfByteLength === null) return 'legacy_unverified';
+  if (!bookingDocumentSnapshotMatches(row)) return 'mismatch';
   try {
     const bytes = await store.get(documentKey(row.id, row.renderId), maxBookingDocumentBytes);
-    return bytes.subarray(0, 5).toString() === '%PDF-' && bookingDocumentBytesMatch(row, bytes) ? 'verified' : 'mismatch';
+    if (bytes.subarray(0, 5).toString() !== '%PDF-' || !bookingDocumentBytesMatch(row, bytes)) return 'mismatch';
+    return row.pdfSnapshotSha256 === null ? 'legacy_unverified' : 'verified';
   } catch {
     return 'unavailable';
   }
@@ -96,7 +112,7 @@ const regularFont = require.resolve('dejavu-fonts-ttf/ttf/DejaVuSans.ttf');
 const boldFont = require.resolve('dejavu-fonts-ttf/ttf/DejaVuSans-Bold.ttf');
 const points = (millimeters: number) => millimeters * 72 / 25.4;
 
-export async function renderBookingDocument(record: Pick<BookingDocument, 'id' | 'kind' | 'bookingId' | 'snapshot'>) {
+export async function renderBookingDocument(record: RenderedDocumentData) {
   const snapshot = documentSnapshot.parse(record.snapshot);
   if (snapshot.kind !== record.kind) throw new Error('Document kind mismatch');
   const bank = snapshot.kind === 'settlement' && snapshot.version === 2 ? snapshot.bankSettlement : undefined;
@@ -239,15 +255,23 @@ export async function processBookingDocuments(db: Resources['db'], store: MediaS
       RETURNING d.id, d.booking_id AS "bookingId", d.kind, d.snapshot
     `;
     if (!row) break;
+    const lease = { id: row.id, leaseId };
+    const releaseLease = { leaseId: null, leaseUntil: null };
+    const renderedVersion = {
+      ...lease, bookingId: row.bookingId, kind: row.kind, snapshot: { equals: row.snapshot ?? Prisma.JsonNull },
+    };
+    const pdfSnapshotSha256 = bookingDocumentSnapshotHash(row);
     let bytes: Buffer;
     try {
+      if (!pdfSnapshotSha256) throw new Error('Invalid booking document snapshot');
       bytes = await renderBookingDocument(row);
       if (!bytes.length || bytes.length > maxBookingDocumentBytes) throw new Error('Invalid booking PDF size');
     } catch {
-      await db.bookingDocument.updateMany({
-        where: { id: row.id, leaseId },
-        data: { status: 'failed', leaseId: null, leaseUntil: null, pdfSha256: null, pdfByteLength: null },
+      const failed = await db.bookingDocument.updateMany({
+        where: renderedVersion,
+        data: { ...releaseLease, status: 'failed', pdfSha256: null, pdfByteLength: null, pdfSnapshotSha256: null },
       });
+      if (!failed.count) await db.bookingDocument.updateMany({ where: lease, data: releaseLease });
       continue;
     }
     const pdfSha256 = createHash('sha256').update(bytes).digest('hex');
@@ -262,9 +286,12 @@ export async function processBookingDocuments(db: Resources['db'], store: MediaS
       continue;
     }
     const saved = await db.bookingDocument.updateMany({
-      where: { id: row.id, leaseId },
-      data: { status: 'ready', leaseId: null, leaseUntil: null, renderId: leaseId, pdfSha256, pdfByteLength: bytes.length },
+      where: renderedVersion,
+      data: { ...releaseLease, status: 'ready', renderId: leaseId, pdfSha256, pdfByteLength: bytes.length, pdfSnapshotSha256 },
     });
-    if (!saved.count) await store.remove(key);
+    if (!saved.count) {
+      await store.remove(key);
+      await db.bookingDocument.updateMany({ where: lease, data: releaseLease });
+    }
   }
 }
