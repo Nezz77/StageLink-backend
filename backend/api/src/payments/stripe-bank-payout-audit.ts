@@ -42,7 +42,7 @@ export function matchesStripeTransferPosting(
   return Boolean(reserve && transfer.reservedAccountId === reserve && transfer.amountMinor === payout.netMinor &&
     transfer.destination.providerId === payout.providerId && transfer.destination.destinationRevision === payout.destinationRevision &&
     net > 0n && fee >= 0n && net + fee === BigInt(payout.grossMinor) && transfer.providerTransferId &&
-    matchesPosting(transfer.journal, payoutFund(payout), 'stripe.test.payout.transfer', transfer.providerTransferId, [
+    matchesPosting(transfer.journal, payoutFund(payout), stripeBankLedger.transferSource, transfer.providerTransferId, [
       { accountId: reserve, scope: 'sandbox:payout:' + payout.id, kind: 'reserved', amount: -net },
       { scope: stripeBankLedger.clearing, kind: 'clearing', amount: net },
     ]));

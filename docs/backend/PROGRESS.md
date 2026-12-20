@@ -1,6 +1,12 @@
 # StageLink backend checkpoint
 
-Updated 20 December 2026 with local browser and arbitration payout status verification, PDF accessibility, Text.lk rejection checks and Mac preview readiness. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+Updated 20 December 2026 with Stripe transfer reporting checks, local browser and arbitration payout status verification, PDF accessibility, Text.lk rejection checks and Mac preview readiness. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+
+## 20 December local Stripe transfer reporting verification
+
+Administrator and provider sandbox analytics now require the linked Stripe transfer journal to debit the payout reserve and credit Stripe clearing for the exact payout amount before counting a bank payout or fee settlement. The same transfer evidence is required for the corresponding reversal.
+
+In a disposable PostgreSQL rehearsal, the bank settlement retained its exact postings while its linked transfer debited an unrelated account. The settlement audit rejected the transfer, but the previous analytics still counted the payout. The corrected reports excluded both the payout and fee. The focused suite also verified valid booking, rental deduction and arbitration settlements and their reversals. Type checking, 149 unit tests and 61 integration tests passed. The generated API contracts had no changes. Live financial reconciliation still requires provider and bank evidence.
 
 ## 20 December local browser settlement verification
 

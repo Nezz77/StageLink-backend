@@ -1493,6 +1493,28 @@ async function checkPayoutReconciliation(
         environment: 'sandbox', currency: 'LKR', state: 'settled', passed: true, checks: expectedChecks,
       });
       assert.equal(gatewayRequests, beforeAudit, 'the journal audit does not call the provider');
+
+      const discardTransferFixture = new Error('Discard the synthetic transfer journal');
+      await assert.rejects(deps.db.$transaction(async tx => {
+        const fund = { currency: 'LKR', purpose: 'service' as const };
+        const unrelated = await openAccount(tx, { ...fund, scope: 'test:unrelated-transfer:' + payoutId, kind: 'clearing' });
+        const clearing = await openAccount(tx, { ...fund, scope: 'gateway:stripe:test', kind: 'clearing' });
+        const providerTransferId = 'tr_fixture_' + randomUUID().replaceAll('-', '');
+        const journalId = await postJournal(tx, { ...fund, source: 'stripe.test.payout.transfer', reference: providerTransferId }, [
+          { accountId: unrelated.id, amountMinor: -95000n }, { accountId: clearing.id, amountMinor: 95000n },
+        ]);
+        // Keep the exact bank posting, but link its transfer to a journal debiting an unrelated account.
+        await tx.stripePayoutTransfer.update({ where: { id: saved.id }, data: { journalId, providerTransferId } });
+        const payout = await tx.payoutOrder.findUniqueOrThrow({ where: { id: payoutId } });
+        const audit = await auditStripeBankSettlement(tx, payout, settlement.id);
+        assert.equal(audit.checks.transferPosted, false);
+        const period = analyticsPeriod({ from, to });
+        const providerReport = (await readAnalytics(tx, period, provider.id)).settled;
+        assert.equal(providerReport.paidOutMinor, '0');
+        assert.equal(providerReport.feeRevenueMinor, '0');
+        assert.deepEqual((await readAnalytics(tx, period)).settled, adminBefore);
+        throw discardTransferFixture;
+      }), error => error === discardTransferFixture);
       const ledger = await deps.db.journalEntry.findMany({
         where: { transactionId: firstSettlement.settlement.journalId }, include: { account: true, transaction: true },
       });

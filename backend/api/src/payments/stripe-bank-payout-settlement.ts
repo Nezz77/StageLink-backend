@@ -9,6 +9,7 @@ type Evidence = Awaited<ReturnType<typeof checkStripeBankPayout>>;
 
 export const stripeBankLedger = {
   clearing: 'gateway:stripe:test', bank: 'gateway:stripe:test:bank', revenue: 'platform:stripe:test:fees',
+  transferSource: 'stripe.test.payout.transfer',
   settlementSource: 'stripe.test.bank_payout.settled', reversalSource: 'stripe.test.bank_payout.reversal',
 };
 

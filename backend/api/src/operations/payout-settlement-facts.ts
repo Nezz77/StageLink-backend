@@ -39,9 +39,22 @@ export const payoutAndFeeFacts = Prisma.sql`
         AND s.review_reason IN ('bank_payout_failed', 'transfer_reversed'))
     JOIN stripe_payout_transfers t ON t.id = s.transfer_id
     JOIN payout_orders p ON p.id = t.payout_id
+    JOIN journal_transactions transfer ON transfer.id = t.journal_id
+      AND transfer.posted_at IS NOT NULL AND transfer.reference = t.provider_transfer_id
+      AND transfer.source = ${stripeBankLedger.transferSource}
+      AND transfer.currency = j.currency AND transfer.purpose = j.purpose
+    JOIN journal_entries debit ON debit.transaction_id = transfer.id
+      AND debit.account_id = t.reserved_account_id AND debit.amount_minor = -p.net_minor
+    JOIN financial_accounts transfer_reserve ON transfer_reserve.id = debit.account_id
+      AND transfer_reserve.kind = 'reserved' AND transfer_reserve.scope = 'sandbox:payout:' || p.id
+    JOIN journal_entries credit ON credit.transaction_id = transfer.id AND credit.amount_minor = p.net_minor
+    JOIN financial_accounts transfer_clearing ON transfer_clearing.id = credit.account_id
+      AND transfer_clearing.kind = 'clearing' AND transfer_clearing.scope = ${stripeBankLedger.clearing}
     WHERE j.reference = s.id::text AND s.balance_transaction_id ~ '^txn_[A-Za-z0-9_]+$'
-      AND t.amount_minor = p.net_minor
+      AND t.amount_minor = p.net_minor AND p.net_minor > 0
+      AND p.platform_fee_minor >= 0 AND p.net_minor::bigint + p.platform_fee_minor = p.gross_minor
       AND j.purpose::text = CASE WHEN p.damage_claim_id IS NULL THEN 'service' ELSE 'deposit' END
+      AND (SELECT count(*) FROM journal_entries WHERE transaction_id = transfer.id) = 2
     UNION ALL
     SELECT j.id, j.posted_at, j.currency, j.purpose, p.booking_id,
       m.journal_id, ${manualPayoutLedger.settlementSource}::text, m.id,
