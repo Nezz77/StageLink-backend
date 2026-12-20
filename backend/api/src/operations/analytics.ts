@@ -11,6 +11,7 @@ import { schema } from '../payments/orders.js';
 import { ProfileService } from '../profiles/service.js';
 import { refundPosting } from '../payments/refund-reservations.js';
 import { payoutAndFeeFacts } from './payout-settlement-facts.js';
+import { reservationFacts } from './reservation-facts.js';
 
 const dayMs = 86_400_000;
 const date = z.iso.date().refine(value => value >= '2000-01-01');
@@ -97,6 +98,7 @@ async function financialFacts(tx: Prisma.TransactionClient, period: Period, prov
       WHERE j.source = ${captureGateways.stripe.journalSource} AND j.reference = a.session_id
     ),
     ${payoutAndFeeFacts},
+    ${reservationFacts},
     refund_settlements AS (
       SELECT j.id, j.posted_at, j.purpose, r.order_id, r.amount_minor,
         r.request_id, r.damage_claim_id, r.arbitration_id, ${refundPosting.stripe.scope}::text AS clearing_scope,
@@ -152,16 +154,6 @@ async function financialFacts(tx: Prisma.TransactionClient, period: Period, prov
           WHERE debit.transaction_id = c.id AND debit.amount_minor = -o.amount_minor AND clearing.scope = c.clearing_scope
         )
       UNION ALL
-      SELECT j.posted_at, p.booking_id, split.metric, split.minor
-      FROM journal j JOIN payout_orders p ON p.reservation_id = j.id
-      CROSS JOIN LATERAL (VALUES ('payoutReservedMinor', p.net_minor), ('feeReservedMinor', p.platform_fee_minor)) AS split(metric, minor)
-      WHERE j.source = 'payout.sandbox.reserve'
-      UNION ALL
-      SELECT j.posted_at, o.booking_id, 'refundReservedMinor', r.amount_minor
-      FROM journal j JOIN refund_items r ON r.reservation_id = j.id
-      JOIN payment_orders o ON o.id = r.order_id
-      WHERE j.source = 'refund.sandbox.reserve'
-      UNION ALL
       SELECT r.posted_at, o.booking_id, 'refundedMinor', e.amount_minor
       FROM refund_settlements r
       JOIN payment_orders o ON o.id = r.order_id
@@ -212,17 +204,11 @@ async function financialFacts(tx: Prisma.TransactionClient, period: Period, prov
       CROSS JOIN LATERAL (VALUES ('paidOutMinor', p.net_minor), ('feeRevenueMinor', p.fee_minor)) AS split(metric, minor)
       WHERE split.minor > 0
       UNION ALL
-      SELECT j.posted_at, d.booking_id, split.metric, split.minor
-      FROM journal j JOIN damage_claims d ON d.reservation_id = j.id
-      CROSS JOIN LATERAL (VALUES ('refundReservedMinor', d.refund_minor), ('payoutReservedMinor', d.deduction_minor)) AS split(metric, minor)
-      WHERE j.source = 'deposit.sandbox.reserve'
-      UNION ALL
-      SELECT j.posted_at, d.booking_id, split.metric, split.minor
-      FROM journal j JOIN arbitration_decisions a ON a.reservation_id = j.id
-      JOIN booking_disputes d ON d.id = a.dispute_id
-      CROSS JOIN LATERAL (VALUES ('refundReservedMinor', a.refund_minor), ('payoutReservedMinor', a.payout_minor),
-        ('feeReservedMinor', a.fee_minor)) AS split(metric, minor)
-      WHERE j.source = 'arbitration.sandbox.reserve'
+      SELECT r.posted_at, r.booking_id, split.metric, split.minor
+      FROM validated_reservations r
+      CROSS JOIN LATERAL (VALUES
+        ('refundReservedMinor', r.refund_minor), ('payoutReservedMinor', r.payout_minor), ('feeReservedMinor', r.fee_minor)
+      ) AS split(metric, minor)
     )
     SELECT to_char(e.at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, e.metric, sum(e.minor)::text AS total
     FROM events e JOIN bookings b ON b.id = e.booking_id
