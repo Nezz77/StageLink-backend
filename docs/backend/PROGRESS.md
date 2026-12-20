@@ -1,6 +1,14 @@
 # StageLink backend checkpoint
 
-Updated 20 December 2026 with arbitration payout status verification, PDF accessibility, Text.lk rejection checks and Mac preview readiness. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+Updated 20 December 2026 with local browser and arbitration payout status verification, PDF accessibility, Text.lk rejection checks and Mac preview readiness. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+
+## 20 December local browser settlement verification
+
+Chrome exercised the connected StageLink frontend from the local `feature-booking` working tree at `e9d062f` and the backend built from `b74d218`. The isolated Mac stack used backend fingerprint `dd689915a88fb555b852e7159c39bd360d4aff9a42fc424c4e6f924022854fe3` and schema `20261216185000_stripe_embedded_checkout`.
+
+Two synthetic closed booking disputes used approved, independently reviewed PayHere-funded manual payouts. One had the exact settlement postings. The other used the expected reference with unrelated ledger accounts. In **Disputes → Closed cases**, the administrator saw **Settled** for the exact postings and **Review required** for the mismatched postings. Refreshing the exact case preserved **Settled**. In **My bookings → Booking dispute**, the customer saw the same two results under **Sandbox payment status**.
+
+The administrator dashboard displayed its general preview banner while showing the connected dispute records. The browser check used the existing frontend and discarded the test records with the isolated database. P16 still requires real PayHere refund and bank settlement evidence.
 
 ## 20 December arbitration payout status verification
 
