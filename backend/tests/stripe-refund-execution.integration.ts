@@ -1054,7 +1054,10 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     });
     await resetPayHereLimit();
     payHereStatus = 'REFUND PROCESSING';
-    assert.deepEqual(await (await audited('payhere', uncertain.id)).json(), {
+    const recoveryAuditReader = await fixture('admin');
+    const freshRecoveryAudit = await fetch(auditPath('payhere', uncertain.id), recoveryAuditReader);
+    assert.equal(freshRecoveryAudit.status, 200, await freshRecoveryAudit.clone().text());
+    assert.deepEqual(await freshRecoveryAudit.json(), {
       ...payHereEvidence, executionId: uncertain.id, source: 'audited_recovery', providerStatus: 'unconfirmed', passed: false,
     });
     payHereStatus = 'REFUNDED';

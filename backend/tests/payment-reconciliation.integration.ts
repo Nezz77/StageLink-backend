@@ -153,7 +153,7 @@ for (const currency of ['LKR', 'SGD'] as const) test(`administrator reconciliati
     const data = await observed.json();
     assert.deepEqual({ ...data, checkedAt: undefined }, {
       orderId, gateway: 'stripe', localStatus: 'pending', localCaptureRecorded: false,
-      captureEvidence: null, recoveryCaptureVerified: false,
+      captureEvidence: null, recoveryCaptureVerified: false, stripeChargeCurrency: currency,
       providerStatus: 'captured', assessment: 'needs_review', checkedAt: undefined,
     });
     assert.ok(!JSON.stringify(data).includes('private@example.test'));
