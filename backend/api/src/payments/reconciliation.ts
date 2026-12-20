@@ -15,7 +15,7 @@ import type { MediaStore } from '../../../shared/media-store.js';
 import { notifyUsers } from '../../../shared/notifications.js';
 import { openAccount, postJournal, postedBalance } from '../../../shared/payments/journal.js';
 import { assessPayment, makePayHereSandboxClient, observeStripe, providerStatus } from '../../../shared/payments/reconciliation.js';
-import { stripeCurrencyOption } from '../../../shared/payments/stripe-currencies.js';
+import { stripeCurrency, stripeCurrencyOption } from '../../../shared/payments/stripe-currencies.js';
 import { readConfirmedStripeRefund, stripeRefundId } from '../../../shared/payments/stripe-refunds.js';
 import { readStripeCapturedCharge } from '../../../shared/payments/stripe-transfers.js';
 import { captureGateways, capturePostingSelect, lockPaymentOrder, matchesCapturePosting, recordCapture, stripeReviewedRefundSource, updatePaymentStatus } from './capture.js';
@@ -30,7 +30,7 @@ const outcome = z.enum(['captured', 'expired']);
 const reason = z.string().trim().min(10).max(500);
 const result = z.object({
   orderId: uuid, gateway: gateway.nullable(), localStatus: status, localCaptureRecorded: z.boolean(),
-  captureEvidence: captureEvidence.nullable(), recoveryCaptureVerified: z.boolean(),
+  captureEvidence: captureEvidence.nullable(), recoveryCaptureVerified: z.boolean(), stripeChargeCurrency: stripeCurrency.optional(),
   providerStatus, assessment: z.enum(['consistent', 'needs_review', 'inconclusive']), checkedAt: z.iso.datetime(),
   reviewRefund: z.object({ id: uuid, settlementVerified: z.boolean() }).optional(),
 });
@@ -284,8 +284,11 @@ export function makePaymentReconciliationController(auth: AuthService, store: Me
         evidence.status === 'captured' && (current.stripeAttempt
           ? 'charge' in observed && observed.charge.amount_refunded === 0
           : localPayHere?.reportedPaymentId != null && evidence.paymentReference === localPayHere.reportedPaymentId);
+      const stripeChargeCurrency = evidence.status === 'captured' && 'charge' in observed
+        ? stripeCurrency.safeParse(observed.charge.currency.toUpperCase()).data : undefined;
       return {
         orderId, gateway: gatewayFor(current), localStatus: current.status, localCaptureRecorded,
+        stripeChargeCurrency,
         captureEvidence: capture.evidence, recoveryCaptureVerified,
         providerStatus: evidence.status,
         assessment: reviewRefundVerified ? 'consistent' as const

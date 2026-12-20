@@ -1052,6 +1052,12 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.deepEqual(await (await audited('payhere', uncertain.id)).json(), {
       ...payHereEvidence, executionId: uncertain.id, source: 'audited_recovery',
     });
+    await resetPayHereLimit();
+    payHereStatus = 'REFUND PROCESSING';
+    assert.deepEqual(await (await audited('payhere', uncertain.id)).json(), {
+      ...payHereEvidence, executionId: uncertain.id, source: 'audited_recovery', providerStatus: 'unconfirmed', passed: false,
+    });
+    payHereStatus = 'REFUNDED';
     const recoveredReceipt = await refundReceipt(uncertain.id);
     assert.equal(recoveredReceipt.sourceId, recovery.journalId);
     // Rebuild a synthetic receipt using the routine shared by the trigger and historical backfill.

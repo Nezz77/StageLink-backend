@@ -54124,6 +54124,14 @@
                     "recoveryCaptureVerified": {
                       "type": "boolean"
                     },
+                    "stripeChargeCurrency": {
+                      "type": "string",
+                      "enum": [
+                        "LKR",
+                        "SGD",
+                        "USD"
+                      ]
+                    },
                     "providerStatus": {
                       "type": "string",
                       "enum": [

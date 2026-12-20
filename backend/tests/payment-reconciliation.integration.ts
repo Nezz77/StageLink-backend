@@ -184,6 +184,7 @@ for (const currency of ['LKR', 'SGD'] as const) test(`administrator reconciliati
     const paid = await (await fetch(endpoint, admin)).json();
     assert.equal(paid.localStatus, 'paid');
     assert.equal(paid.captureEvidence, 'signed_callback');
+    assert.equal(paid.stripeChargeCurrency, currency);
     assert.equal(paid.recoveryCaptureVerified, false);
     assert.equal(paid.providerStatus, 'captured');
     assert.equal(paid.assessment, 'consistent');
