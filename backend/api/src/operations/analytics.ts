@@ -1,4 +1,4 @@
-import { Controller, Get, Query, Req } from '@nestjs/common';
+import { Controller, Get, Header, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { z } from 'zod';
@@ -304,6 +304,7 @@ export function makeAnalyticsController(auth: AuthService) {
   @Controller()
   class AnalyticsController {
     @Get('admin/analytics')
+    @Header('Cache-Control', 'private, no-store')
     @AnalyticsFilters()
     @ApiOkResponse({ schema: schema(report) })
     async admin(@Req() req: Request, @Query() raw: unknown) {
@@ -314,6 +315,7 @@ export function makeAnalyticsController(auth: AuthService) {
     }
 
     @Get('me/analytics')
+    @Header('Cache-Control', 'private, no-store')
     @AnalyticsFilters()
     @ApiOkResponse({ schema: schema(report) })
     async provider(@Req() req: Request, @Query() raw: unknown) {

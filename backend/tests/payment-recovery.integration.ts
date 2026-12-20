@@ -287,12 +287,24 @@ test(`sandbox recovery rejects ${blockedCause} and remains idempotent once evide
       });
     }
 
+    if (blockedCause === 'partial refund') {
+      for (const route of ['admin/analytics', 'me/analytics']) {
+        for (const [actor, status] of [[undefined, 401], [customer, 403]] as const) {
+          const denied = await fetch(base + route, actor);
+          assert.equal(denied.status, status);
+          assert.equal(denied.headers.get('cache-control'), 'private, no-store');
+          await denied.body?.cancel();
+        }
+      }
+    }
+
     const dayMs = 86_400_000;
     const nextUtcDay = new Date((await databaseNow(deps.db)).getTime() + dayMs).toISOString().slice(0, 10);
     await serverClock(31 * dayMs, async () => {
       const providerSession = await sessionFor(artist.userId, 'artist');
       const response = await fetch(base + 'me/analytics', providerSession);
       assert.equal(response.status, 200);
+      assert.equal(response.headers.get('cache-control'), 'private, no-store');
       const providerReport = await response.json();
       assert.equal(providerReport.money.captureReviewMinor, '300002');
       assert.equal(providerReport.money.serviceCapturedMinor, '0');
@@ -302,6 +314,7 @@ test(`sandbox recovery rejects ${blockedCause} and remains idempotent once evide
       const adminSession = await sessionFor(admin.userId, 'admin');
       const adminResponse = await fetch(base + 'admin/analytics', adminSession);
       assert.equal(adminResponse.status, 200);
+      assert.equal(adminResponse.headers.get('cache-control'), 'private, no-store');
       assert.equal((await adminResponse.json()).to, nextUtcDay);
     });
   } finally {

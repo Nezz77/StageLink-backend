@@ -1,6 +1,16 @@
 # StageLink backend checkpoint
 
-Updated 20 December 2026 with local payout allocation verification. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+Updated 20 December 2026 with local HTTPS release and payout allocation verification. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+
+## 20 December local HTTPS release verification
+
+The previous image, built from `c5f9e5e`, returned only `no-store` for the administrator analytics denial. That failed the release checker on both local HTTPS origins. StageLink now sends `Cache-Control: private, no-store` on both administrator and provider analytics, including successful requests and authentication or role denials.
+
+The corrected Docker image passed all 15 readiness and access checks with test settings and again with production settings on a private Mac network. The API, worker and both Caddy HTTPS routes reported build fingerprint `814edc946957b7af723f30e90291b11397037ffa73aa3fb4bfb39382dafd136e` and schema `20261216185000_stripe_embedded_checkout`. Both routes allowed credentialed requests from the configured frontend origin and rejected sign-in from an unrelated origin without setting cookies. The production settings phase checked readiness and routing with placeholder storage settings.
+
+The test settings phase replayed a signed synthetic Stripe callback, recorded one capture and generated its private receipt. A rollback to the previous image reused the same PostgreSQL and object storage because both images use the same schema. Both receipts retained their hashes and authorized access, the original sessions remained usable, and the listing photo selections persisted. The candidate checker identified the old build on all four readiness paths even though the schema matched. Reinstating the corrected image returned all 15 checks to passing.
+
+The rehearsal removed its disposable containers, network, synthetic records and certificates. Type checking, 149 unit tests and 60 integration tests passed. The generated API contracts matched the committed files. The protected Vercel preview still needs verification for this build, and production release sign-off and live settlement reporting remain open.
 
 ## 20 December local payout allocation verification
 
