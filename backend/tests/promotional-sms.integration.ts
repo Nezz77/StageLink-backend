@@ -163,6 +163,7 @@ test('promotional SMS freezes a reviewed audience and honors consent, cancellati
             const auditTransport = new TextLk({ ...config, PROMOTIONAL_SMS_DELIVERY: 'false' });
             const providerReads: string[] = [];
             let incorrectReceipt = false;
+            let receiptSender = 'StageLink';
             const providerFetch = t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
                 const url = new URL(String(input));
                 const providerId = url.pathname.split('/').at(-1)!;
@@ -173,13 +174,28 @@ test('promotional SMS freezes a reviewed audience and honors consent, cancellati
                 assert.ok(expectedIds.includes(providerId));
                 providerReads.push(providerId);
                 const target = incorrectReceipt && providerId === reminder.providerId ? '94771234568' : number;
-                return Response.json({ status: true, data: { uid: providerId, to: target, from: 'StageLink', status: 'Delivered' } });
+                return Response.json({ status: true, data: { uid: providerId, to: target, from: receiptSender, status: 'Delivered' } });
             });
             try {
                 const audit = await verifySmsProviderReceipts(deps.db, fixtures, auditTransport);
                 assert.equal(audit.passed, true, JSON.stringify(audit));
                 assert.deepEqual(providerReads.slice().sort(), expectedIds.slice().sort());
                 assert.doesNotMatch(JSON.stringify(audit), /94771234567|fixture-reminder-|fixture-verify-|promo-fixture-/);
+                const readsAfterValidAudit = providerReads.length;
+                receiptSender = 'TextLKDemo';
+                const demoAudit = await verifySmsProviderReceipts(deps.db, fixtures, new TextLk({
+                    ...auditTransport.config, TEXTLK_SENDER: receiptSender,
+                }));
+                assert.equal(demoAudit.passed, false, 'Demo receipts cannot prove handset delivery');
+                assert.deepEqual(demoAudit.checks.filter(check => !check.passed), [{ check: 'non_demo_sms_sender_configured', passed: false }]);
+                assert.equal(providerReads.length, readsAfterValidAudit);
+                receiptSender = 'StageLink';
+                const noToken = await verifySmsProviderReceipts(deps.db, fixtures, new TextLk({
+                    ...auditTransport.config, TEXTLK_TOKEN: undefined,
+                }));
+                assert.equal(noToken.passed, false);
+                assert.deepEqual(noToken.checks.filter(check => !check.passed), [{ check: 'sms_credentials_configured', passed: false }]);
+                assert.equal(providerReads.length, readsAfterValidAudit);
                 incorrectReceipt = true;
                 const mismatch = await verifySmsProviderReceipts(deps.db, fixtures, auditTransport);
                 assert.deepEqual(mismatch.checks.filter(check => !check.passed), [{ check: 'reminder_provider_delivered', passed: false }]);

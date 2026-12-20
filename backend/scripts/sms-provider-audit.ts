@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { PrismaClient } from '../generated/prisma/client.js';
-import { readConfig } from '../shared/config.js';
+import { isTextLkDemoSender, readConfig } from '../shared/config.js';
 import { createDb } from '../shared/resources.js';
 import { TextLk } from '../shared/sms.js';
 
@@ -10,8 +10,15 @@ const ids = z.object({
 const selection = { providerId: true, targetDigest: true, status: true, checkedAt: true } as const;
 
 export async function verifySmsProviderReceipts(
-  db: PrismaClient, fixtures: z.output<typeof ids>, transport: Pick<TextLk, 'lookupReceipt'>,
+  db: PrismaClient, fixtures: z.output<typeof ids>, transport: Pick<TextLk, 'config' | 'lookupReceipt'>,
 ) {
+  const { TEXTLK_TOKEN, TEXTLK_SENDER } = transport.config;
+  const checks = [
+    { check: 'sms_credentials_configured', passed: Boolean(TEXTLK_TOKEN && TEXTLK_SENDER) },
+    { check: 'non_demo_sms_sender_configured', passed: Boolean(TEXTLK_SENDER) && !isTextLkDemoSender(TEXTLK_SENDER) },
+  ];
+  if (checks.some(row => !row.passed)) return { passed: false, checks };
+
   const { memberId, verificationId, reminderId, campaignId } = fixtures;
   const [verification, reminder, campaign] = await db.$transaction([
     db.smsVerification.findUnique({
@@ -34,11 +41,11 @@ export async function verifySmsProviderReceipts(
     : []);
   const sameRecipient = ready.length === 3 && new Set(ready.map(row => row.targetDigest)).size === 1;
   const distinctMessages = ready.length === 3 && new Set(ready.map(row => row.providerId)).size === 3;
-  const checks = [
+  checks.push(
     ...fixturesToCheck.map(([name]) => ({ check: name + '_local_delivery', passed: ready.some(row => row.name === name) })),
     { check: 'same_controlled_recipient', passed: sameRecipient },
     { check: 'distinct_provider_messages', passed: distinctMessages },
-  ];
+  );
   if (sameRecipient && distinctMessages) {
     const providerChecks = await Promise.all(ready.map(async ({ name, providerId, targetDigest }) => {
       const result = await transport.lookupReceipt(providerId, targetDigest);
