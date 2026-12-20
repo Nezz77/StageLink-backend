@@ -7,6 +7,7 @@ import { createApp } from '../api/src/app.js';
 import { csrfFor } from '../api/src/auth/security.js';
 import { analyticsPeriod, readAnalytics } from '../api/src/operations/analytics.js';
 import { recordCapture } from '../api/src/payments/capture.js';
+import { approvedManualPayHereArbitration } from '../api/src/payments/payhere-payout-eligibility.js';
 import { payoutStatementSmokeConfig, runPayoutStatementSmoke } from '../scripts/payout-statement-smoke.js';
 import { documentKey, processBookingDocuments, renderBookingDocument } from '../shared/booking-documents.js';
 import { readConfig } from '../shared/config.js';
@@ -1371,6 +1372,24 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.equal((await (await executePayHereArbitration(payHerePartial.decision.id, fullAwardSource.id, awardGatewayAdmin)).json()).state, 'pending');
     payHereStatus = 'REFUNDED';
     assert.equal((await (await executePayHereArbitration(payHerePartial.decision.id, fullAwardSource.id, awardGatewayAdmin)).json()).state, 'succeeded');
+    const discardWrongPayHereSettlement = new Error('Discard the synthetic PayHere settlement');
+    await assert.rejects(deps.db.$transaction(async tx => {
+      const execution = await tx.payHereRefundExecution.findUniqueOrThrow({
+        where: { arbitrationId_orderId: { arbitrationId: payHerePartial.decision.id, orderId: fullAwardSource.id } },
+      });
+      const fund = { currency: 'LKR', purpose: 'service' } as const;
+      const unrelated = await openAccount(tx, { ...fund, kind: 'clearing', scope: 'test:award-refund:' + execution.id });
+      const gateway = await openAccount(tx, { ...fund, kind: 'clearing', scope: 'gateway:payhere:sandbox' });
+      const reference = String(providerRefundId + 1);
+      const settlementId = await postJournal(tx, { ...fund, source: 'payhere.sandbox.refund.settle', reference }, [
+        { accountId: unrelated.id, amountMinor: -BigInt(execution.amountMinor) },
+        { accountId: gateway.id, amountMinor: BigInt(execution.amountMinor) },
+      ]);
+      await tx.payHereRefundExecution.update({ where: { id: execution.id }, data: { providerRefundId: reference, settlementId } });
+      assert.equal(await approvedManualPayHereArbitration(tx, payHerePartial.decision.id, fullAwardSource.bookingId), null,
+        'the gateway refund must debit the approved arbitration reserve');
+      throw discardWrongPayHereSettlement;
+    }), error => error === discardWrongPayHereSettlement);
     const awardPayoutResponse = await reserveAward(payHerePartial.decision.id);
     assert.equal(awardPayoutResponse.status, 200, await awardPayoutResponse.clone().text());
     const awardPayout = await awardPayoutResponse.json();

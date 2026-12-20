@@ -2,6 +2,8 @@ import type { AuthRole, Booking, PayoutOrder, Prisma, VerificationStatus } from 
 import { PublicError } from '../auth/errors.js';
 import { paymentBlocked } from '../bookings/lifecycle.js';
 import { assertReviewedDestination, reviewedDestination } from '../profiles/service.js';
+import { capturePostingSelect, matchesCapturePosting } from './capture.js';
+import { matchesRefundSettlement, type RefundSettlementReserve } from './refund-reservations.js';
 
 type BookingProvider = Pick<Booking, 'providerId' | 'targetKind'>;
 type Verification = { kind: AuthRole; status: VerificationStatus };
@@ -96,18 +98,29 @@ export async function payoutBlocked(tx: Prisma.TransactionClient, bookingId: str
 
 export const stripePayoutCaptureInclude = {
   payhereAttempt: { select: { id: true } },
-  stripeAttempt: { include: { journal: { select: { postedAt: true, source: true, reference: true } } } },
+  stripeAttempt: { include: { journal: { select: capturePostingSelect } } },
 } satisfies Prisma.PaymentOrderInclude;
 
 export function stripePayoutCapture(order: Prisma.PaymentOrderGetPayload<{ include: typeof stripePayoutCaptureInclude }>, amountMinor: number) {
   const attempt = order.stripeAttempt;
   if (order.status !== 'paid' || order.currency !== 'LKR' || order.amountMinor !== amountMinor ||
-    order.payhereAttempt || !attempt?.sessionId || !attempt.journal?.postedAt ||
-    attempt.journal.reference !== attempt.sessionId || attempt.journal.source !== 'stripe.test.capture') return null;
+    order.payhereAttempt || !attempt?.sessionId || !matchesCapturePosting(order, 'stripe', attempt.sessionId, attempt.journal)) return null;
   return {
     id: attempt.id, sessionId: attempt.sessionId, amountMinor, expiresAt: attempt.expiresAt,
     chargeCurrency: attempt.chargeCurrency, chargeAmountMinor: attempt.chargeAmountMinor,
   };
+}
+
+type StripePayoutRefund = Prisma.StripeRefundExecutionGetPayload<{
+  include: { settlement: { select: typeof capturePostingSelect } };
+}>;
+
+export function matchesStripePayoutRefund(
+  refund: StripePayoutRefund | null, orderId: string, refundMinor: number, reserve: RefundSettlementReserve,
+) {
+  if (refundMinor === 0) return refund === null;
+  return refund?.status === 'succeeded' && refund.orderId === orderId && refund.amountMinor === refundMinor &&
+    matchesRefundSettlement(refund.settlement, 'stripe', refund.providerRefundId, refundMinor, reserve);
 }
 
 export async function approvedStripeDeduction(tx: Prisma.TransactionClient, claimId: string, bookingId: string) {
@@ -115,7 +128,7 @@ export async function approvedStripeDeduction(tx: Prisma.TransactionClient, clai
     where: { id: claimId, bookingId },
     include: {
       booking: { select: { targetKind: true } }, depositOrder: { include: stripePayoutCaptureInclude },
-      stripeExecution: { include: { settlement: { select: { postedAt: true, source: true, reference: true } } } },
+      stripeExecution: { include: { settlement: { select: capturePostingSelect } } },
     },
   });
   if (!claim?.resolvedAt || !claim.reservationId || claim.booking.targetKind !== 'rental' || !claim.deductionMinor ||
@@ -124,9 +137,8 @@ export async function approvedStripeDeduction(tx: Prisma.TransactionClient, clai
   const capture = stripePayoutCapture(claim.depositOrder, claim.depositMinor);
   if (!capture) return null;
   const refund = claim.stripeExecution;
-  if (claim.refundMinor > 0 && (refund?.status !== 'succeeded' || refund.orderId !== claim.depositOrder.id ||
-    refund.amountMinor !== claim.refundMinor || !refund.settlement?.postedAt ||
-    refund.settlement.source !== 'stripe.test.refund.settle' || refund.settlement.reference !== refund.providerRefundId)) return null;
+  const reserve = { purpose: 'deposit', scope: 'sandbox:damage:' + claim.id + ':customer' } as const;
+  if (!matchesStripePayoutRefund(refund, claim.depositOrder.id, claim.refundMinor, reserve)) return null;
   return {
     reservationId: claim.reservationId, amountMinor: claim.deductionMinor, fundingMinor: claim.depositMinor,
     capture: { ...capture, refundMinor: refund?.providerAmountMinor ?? claim.refundMinor, refundPaymentIntentId: refund?.paymentIntentId },
@@ -140,22 +152,21 @@ export async function approvedStripeArbitration(tx: Prisma.TransactionClient, ar
       dispute: { select: { id: true, dismissedAt: true, booking: { select: { providerId: true } } } },
       sources: { orderBy: { orderId: 'asc' }, include: {
         order: { include: stripePayoutCaptureInclude },
-        stripeExecution: { include: { settlement: { select: { source: true, reference: true, postedAt: true } } } },
+        stripeExecution: { include: { settlement: { select: capturePostingSelect } } },
       } },
     },
   });
   if (!decision || decision.dispute.dismissedAt || decision.providerId !== decision.dispute.booking.providerId ||
     decision.sources.reduce((sum, source) => sum + source.capturedMinor, 0) !== decision.heldMinor ||
     decision.sources.reduce((sum, source) => sum + source.refundMinor, 0) !== decision.refundMinor) return null;
+  const reserve = { purpose: 'service', scope: 'sandbox:arbitration:' + decision.id + ':customer' } as const;
   const captures = [];
   for (const source of decision.sources) {
     if (source.order.bookingId !== bookingId || source.order.purpose === 'deposit') return null;
     const capture = stripePayoutCapture(source.order, source.capturedMinor);
     if (!capture) return null;
     const refund = source.stripeExecution;
-    if (source.refundMinor > 0 && (refund?.status !== 'succeeded' || refund.amountMinor !== source.refundMinor ||
-      !refund.settlement?.postedAt || refund.settlement.source !== 'stripe.test.refund.settle' ||
-      refund.settlement.reference !== refund.providerRefundId)) return null;
+    if (!matchesStripePayoutRefund(refund, source.orderId, source.refundMinor, reserve)) return null;
     captures.push({ ...capture, refundMinor: refund?.providerAmountMinor ?? source.refundMinor, refundPaymentIntentId: refund?.paymentIntentId });
   }
   return { decision, captures };

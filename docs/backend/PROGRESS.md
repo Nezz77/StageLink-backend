@@ -1,6 +1,12 @@
 # StageLink backend checkpoint
 
-Updated 18 December 2026 with local capture reconciliation and refund verification. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+Updated 20 December 2026 with local payout allocation verification. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+
+## 20 December local payout allocation verification
+
+Stripe and PayHere payout eligibility now check the exact original booking capture and the amount debited from the approved customer refund reserve. Rental deductions and arbitration payouts require the refund credit to reach the correct clearing account. A recovered PayHere refund also needs the corresponding recovery record. Refund audits use the same posting check, while retaining their separate checks for the original reservation, receipt and provider evidence.
+
+The isolated PostgreSQL tests exercise an oversized Stripe capture and otherwise correctly referenced Stripe and PayHere refunds funded by unrelated accounts. The corrected checks reject those records. The valid Stripe and PayHere rental and arbitration flows still pass, including independently reviewed PayHere partial refunds, payout statements and reversals. Type checking, 149 unit tests and 60 integration tests passed. The generated OpenAPI contracts matched the committed files. Merchant and bank settlement evidence remains open.
 
 ## 18 December local capture reconciliation
 

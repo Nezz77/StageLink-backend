@@ -14,10 +14,10 @@ import { readStripeCapturedCharge } from '../../../shared/payments/stripe-transf
 import { PublicError } from '../auth/errors.js';
 import type { AuthService } from '../auth/service.js';
 import { ProfileService } from '../profiles/service.js';
-import { captureGateways, matchesCapturePosting } from './capture.js';
+import { captureGateways, capturePostingSelect, matchesCapturePosting } from './capture.js';
 import { parse, schema, uuid } from './orders.js';
 import { matchesRefundReceiptDetails } from './refund-receipt.js';
-import { payHereRefundCapture, refundReservationAccount, refundTarget, settledStripeRefundTotals } from './refund-reservations.js';
+import { matchesRefundSettlement, payHereRefundCapture, refundReservationAccount, refundTarget, settledStripeRefundTotals } from './refund-reservations.js';
 
 const gateways = z.enum(['stripe', 'payhere']);
 type Gateway = z.infer<typeof gateways>;
@@ -50,8 +50,7 @@ async function localEvidence(tx: Prisma.TransactionClient, gateway: Gateway, exe
   const reference = row.providerRefundId ?? (recovered ? 'recovery:' + row.id : null);
   const [reserveAccount, journal, receipt, stripeTotals] = await Promise.all([
     target.reservationId ? refundReservationAccount(tx, target.reservationId, target.reserve, target.reserveAmountMinor) : null,
-    row.settlementId ? tx.journalTransaction.findUnique({ where: { id: row.settlementId },
-      include: { entries: { include: { account: { select: { scope: true, kind: true } } } } } }) : null,
+    row.settlementId ? tx.journalTransaction.findUnique({ where: { id: row.settlementId }, select: capturePostingSelect }) : null,
     row.settlementId ? tx.bookingDocument.findUnique({
       where: { bookingId_kind_sourceId: { bookingId: target.booking.id, kind: 'receipt', sourceId: row.settlementId } },
       select: { id: true, snapshot: true, status: true, renderId: true, pdfSha256: true, pdfByteLength: true },
@@ -66,13 +65,8 @@ async function localEvidence(tx: Prisma.TransactionClient, gateway: Gateway, exe
   const approvedRefund = Boolean(target.approved && order?.id === row.orderId && target.amountMinor === row.amountMinor &&
     captureMatches && (stripe ? target.stripeExecution?.id === row.id && !target.payHereExecution
       : target.payHereExecution?.id === row.id && !target.stripeExecution));
-  const amount = BigInt(row.amountMinor);
-  const expectedSource = gateway === 'stripe' ? 'stripe.test.refund.settle' : 'payhere.sandbox.refund.settle';
-  const settlementPosted = Boolean(row.status === 'succeeded' && reference && journal?.postedAt && journal.source === expectedSource &&
-    journal.reference === reference && journal.currency === 'LKR' && journal.purpose === target.reserve.purpose &&
-    journal.entries.length === 2 && journal.entries.some(entry => entry.accountId === reserveAccount && entry.amountMinor === -amount) &&
-    journal.entries.some(entry => entry.account.scope === captureGateways[gateway].clearingScope &&
-      entry.account.kind === 'clearing' && entry.amountMinor === amount));
+  const settlementPosted = reserveAccount !== null && row.status === 'succeeded' &&
+    matchesRefundSettlement(journal, gateway, reference, row.amountMinor, target.reserve);
   const snapshot = documentSnapshot.safeParse(receipt?.snapshot).data;
   const context = row.arbitrationId ? 'arbitration' : row.damageClaimId ? 'deposit_claim' : 'cancellation';
   const receiptLinked = Boolean(snapshot?.kind === 'receipt' && snapshot.version === 2 && snapshot.refundMethod === undefined &&

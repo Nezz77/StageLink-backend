@@ -12,11 +12,11 @@ import { PublicError } from '../auth/errors.js';
 import type { AuthService, Identity } from '../auth/service.js';
 import { lockBooking, maxMinor, paymentBlocked } from '../bookings/lifecycle.js';
 import { ProfileService } from '../profiles/service.js';
-import { lockPaymentOrder } from './capture.js';
+import { capturePostingSelect, lockPaymentOrder } from './capture.js';
 import { parse, schema, uuid } from './orders.js';
 import { matchesRefundReceiptDetails } from './refund-receipt.js';
 import {
-  findReservedFunds, lockPayHereRefundPayment, payHereRefundCapture, refundPosting, refundReservationAccount,
+  findReservedFunds, lockPayHereRefundPayment, matchesRefundSettlement, payHereRefundCapture, refundReservationAccount,
   refundTarget, requireRecentIndependentAdmin, settleRefund, type RefundKey,
 } from './refund-reservations.js';
 
@@ -185,20 +185,15 @@ export function makeManualPayHereRefundController(auth: AuthService, store: Medi
         const [reserveAccount, journal, receipt] = await Promise.all([
           target.reservationId ? refundReservationAccount(tx, target.reservationId, target.reserve, target.reserveAmountMinor) : null,
           row.settlementId ? tx.journalTransaction.findUnique({
-            where: { id: row.settlementId }, include: { entries: { include: { account: true } } },
+            where: { id: row.settlementId }, select: capturePostingSelect,
           }) : null,
           row.settlementId ? tx.bookingDocument.findUnique({
             where: { bookingId_kind_sourceId: { bookingId: booking.id, kind: 'receipt', sourceId: row.settlementId } },
             select: { id: true, snapshot: true, status: true, renderId: true, pdfSha256: true, pdfByteLength: true },
           }) : null,
         ]);
-        const { source, scope } = refundPosting['payhere-manual'];
-        const amount = BigInt(row.amountMinor);
-        const settlementPosted = Boolean(reserveAccount && journal?.postedAt && journal.source === source &&
-          journal.reference === evidenceId && journal.currency === 'LKR' && journal.purpose === target.reserve.purpose &&
-          journal.entries.length === 2 && journal.entries.some(entry => entry.accountId === reserveAccount && entry.amountMinor === -amount) &&
-          journal.entries.some(entry => entry.amountMinor === amount && entry.account.scope === scope &&
-            entry.account.kind === 'clearing' && entry.account.currency === 'LKR' && entry.account.purpose === journal.purpose));
+        const settlementPosted = reserveAccount !== null &&
+          matchesRefundSettlement(journal, 'payhere-manual', evidenceId, row.amountMinor, target.reserve);
         const snapshot = receipt && documentSnapshot.safeParse(receipt.snapshot).data;
         const receiptLinked = Boolean(capture && snapshot?.kind === 'receipt' && snapshot.version === 2 && snapshot.gateway === 'PayHere' &&
           snapshot.orderId === orderId && snapshot.refundExecutionId === evidenceId && snapshot.journalId === row.settlementId &&

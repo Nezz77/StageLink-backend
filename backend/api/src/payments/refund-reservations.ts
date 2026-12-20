@@ -185,6 +185,22 @@ export const refundPosting = {
   'payhere-manual': { source: 'payhere.sandbox.manual.refund.settle', scope: 'sandbox:payhere:manual-refunds' },
 } as const;
 
+export type RefundSettlementReserve = Pick<ReserveFunding, 'purpose' | 'scope'>;
+
+export function matchesRefundSettlement(
+  posting: Prisma.JournalTransactionGetPayload<{ select: typeof capturePostingSelect }> | null,
+  gateway: keyof typeof refundPosting, reference: string | null, amountMinor: number, reserve: RefundSettlementReserve,
+) {
+  const { source, scope } = refundPosting[gateway];
+  if (!reference || amountMinor <= 0 || !posting?.postedAt || posting.source !== source || posting.reference !== reference ||
+    posting.currency !== 'LKR' || posting.purpose !== reserve.purpose || posting.entries.length !== 2) return false;
+  const amount = BigInt(amountMinor);
+  return posting.entries.some(entry =>
+    entry.account.kind === 'reserved' && entry.account.scope === reserve.scope && entry.amountMinor === -amount) &&
+    posting.entries.some(entry =>
+      entry.account.kind === 'clearing' && entry.account.scope === scope && entry.amountMinor === amount);
+}
+
 export async function settleRefund(
   tx: Prisma.TransactionClient, booking: { id: string; customerId: string; providerId: string }, reserved: Reserved, gateway: keyof typeof refundPosting,
   reference: string, executionId: string, amountMinor: number,

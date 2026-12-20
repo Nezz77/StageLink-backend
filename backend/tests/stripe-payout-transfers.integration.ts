@@ -6,7 +6,7 @@ import { createApp } from '../api/src/app.js';
 import { csrfFor } from '../api/src/auth/security.js';
 import { analyticsPeriod, readAnalytics } from '../api/src/operations/analytics.js';
 import { recordCapture } from '../api/src/payments/capture.js';
-import { payoutReservationAccount } from '../api/src/payments/payout-eligibility.js';
+import { approvedStripeDeduction, payoutReservationAccount } from '../api/src/payments/payout-eligibility.js';
 import { auditStripeBankSettlement } from '../api/src/payments/stripe-bank-payout-audit.js';
 import { payoutStatementSmokeConfig, runPayoutStatementSmoke } from '../scripts/payout-statement-smoke.js';
 import { documentKey, issueDocument, processBookingDocuments } from '../shared/booking-documents.js';
@@ -591,6 +591,29 @@ async function checkPayoutReconciliation(
       assert.equal(await deps.db.payoutOrder.count({ where: { damageClaimId: claim.id } }), 0);
       const refund = await post(damagePath + '/stripe-refund');
       assert.equal((await refund.json()).state, 'succeeded');
+      const discardMismatchedPosting = new Error('Discard the synthetic payout evidence');
+      await assert.rejects(deps.db.$transaction(async tx => {
+        const attempt = await tx.stripeAttempt.findUniqueOrThrow({ where: { orderId: deposit.id } });
+        const sessionId = 'cs_test_' + randomUUID().replaceAll('-', '');
+        const journalId = await recordCapture(tx, { ...deposit, amountMinor: deposit.amountMinor + 1 }, 'stripe', sessionId, 'paid', now);
+        await tx.stripeAttempt.update({ where: { id: attempt.id }, data: { sessionId, journalId } });
+        assert.equal(await approvedStripeDeduction(tx, claim.id, booking.id), null, 'a mismatched capture cannot fund a deduction');
+        throw discardMismatchedPosting;
+      }), error => error === discardMismatchedPosting);
+      await assert.rejects(deps.db.$transaction(async tx => {
+        const execution = await tx.stripeRefundExecution.findUniqueOrThrow({ where: { damageClaimId: claim.id } });
+        const fund = { currency: 'LKR', purpose: 'deposit' } as const;
+        const unrelated = await openAccount(tx, { ...fund, kind: 'clearing', scope: 'test:deduction-refund:' + claim.id });
+        const gateway = await openAccount(tx, { ...fund, kind: 'clearing', scope: 'gateway:stripe:test' });
+        const providerRefundId = 're_' + randomUUID().replaceAll('-', '');
+        const settlementId = await postJournal(tx, { ...fund, source: 'stripe.test.refund.settle', reference: providerRefundId }, [
+          { accountId: unrelated.id, amountMinor: -BigInt(execution.amountMinor) },
+          { accountId: gateway.id, amountMinor: BigInt(execution.amountMinor) },
+        ]);
+        await tx.stripeRefundExecution.update({ where: { id: execution.id }, data: { providerRefundId, settlementId } });
+        assert.equal(await approvedStripeDeduction(tx, claim.id, booking.id), null, 'the refund must debit the approved customer reserve');
+        throw discardMismatchedPosting;
+      }), error => error === discardMismatchedPosting);
       const holdPath = base + 'admin/bookings/' + booking.id + '/holds';
       assert.equal((await post(holdPath, { held: true, expectedRevision: 0, reason: 'Review the deduction.' })).status, 200);
       assert.equal((await reserveDeduction()).status, 409);
