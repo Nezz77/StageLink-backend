@@ -26,7 +26,7 @@ const queuedSubmission = z.object({
     status: z.literal(true),
     data: z.object({ sms_id: providerMessageId, recipient: z.string() }).strict(),
 });
-const rejectedSubmission = z.object({ status: z.literal(['error', false]) });
+const rejectedSubmission = z.object({ status: z.literal(['error', false]), data: z.unknown().optional() });
 export type SmsResult = {
     status: 'accepted' | 'delivered' | 'failed' | 'unknown';
     providerId: string | null;
@@ -53,7 +53,9 @@ export class TextLk {
             if (text.length > 16384)
                 throw Error();
             const raw: unknown = JSON.parse(text);
-            if (response.status >= 400 && response.status < 500 && rejectedSubmission.safeParse(raw).success)
+            const rejected = rejectedSubmission.safeParse(raw);
+            const clientError = response.status >= 400 && response.status < 500;
+            if (rejected.success && rejected.data.data == null && (response.ok || clientError))
                 return { status: 'failed', providerId: null, code: 'PROVIDER_REJECTED' };
             if (!response.ok)
                 return { status: 'unknown', providerId: null, code: 'PROVIDER_OUTCOME_UNKNOWN' };

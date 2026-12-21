@@ -1,8 +1,8 @@
 import 'reflect-metadata';
-import { Catch, Controller, ExceptionFilter, Get, HttpException, Module, ServiceUnavailableException, ValidationPipe } from '@nestjs/common';
+import { Catch, Controller, ExceptionFilter, Get, HttpException, Module, Query, ServiceUnavailableException, ValidationPipe } from '@nestjs/common';
 import type { ArgumentsHost, INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { ApiOkResponse, ApiProperty, ApiResponse, DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { ApiOkResponse, ApiProperty, ApiPropertyOptional, ApiQuery, ApiResponse, DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { randomUUID } from 'node:crypto';
 import type { Application, Request, Response, NextFunction } from 'express';
 import type { Config } from '../../shared/config.js';
@@ -78,6 +78,7 @@ class LiveResponse {
 class Dependencies {
   @ApiProperty({ type: String, enum: ['up', 'down'] }) postgres!: string;
   @ApiProperty({ type: String, enum: ['up', 'down'] }) redis!: string;
+  @ApiPropertyOptional({ type: String, enum: ['up', 'down'] }) storage?: string;
 }
 class ReadyResponse {
   @ApiProperty({ type: String, enum: ['ready', 'unavailable'] }) status!: string;
@@ -106,6 +107,7 @@ class Errors implements ExceptionFilter {
 }
 
 export async function createApp(config: Config, dependencies: Resources = resources(config)) {
+  const mediaStore = new MediaStore(config);
   @Controller('health')
   class HealthController {
     @Get('live')
@@ -113,16 +115,16 @@ export async function createApp(config: Config, dependencies: Resources = resour
     live() { return { status: 'alive', service: 'stagelink-api', version: '0.1.0' }; }
 
     @Get('ready')
+    @ApiQuery({ name: 'verifyStorage', required: false, enum: ['true'] })
     @ApiOkResponse({ type: ReadyResponse })
     @ApiResponse({ status: 503, type: ErrorResponse })
-    async ready() {
-      const health = await readiness(dependencies);
+    async ready(@Query('verifyStorage') verifyStorage?: string) {
+      const health = await readiness(dependencies, verifyStorage === 'true' ? mediaStore : undefined);
       if (health.status !== 'ready') throw new ServiceUnavailableException();
       return health;
     }
   }
   const auth = new AuthService(config, dependencies);
-  const mediaStore = new MediaStore(config);
   let realtime: ReturnType<typeof attachBookingChat> | undefined;
   const chat = makeBookingChat(auth, change => realtime?.notify(change));
   @Module({ controllers: [HealthController, makeAuthController(auth), makeAiOperationsController(auth), makePromptController(auth), makeGenerationsController(auth), makeEquipmentSourcesController(auth), makeListingEmbeddingsController(auth), makeRecommendationController(auth), makeVerificationController(auth), makeSupportController(auth, change => realtime?.notifySupport(change)), makeArbitrationController(auth), makeRemindersController(auth), makeCommunicationsController(auth), makeSmsRemindersController(auth), makeNotificationsController(auth), makeSmsContactsController(auth), makeSmsCampaignController(auth), ...makeSystemControllers(auth), ...makeCampaignControllers(auth), makeAnalyticsController(auth), ...makeProfileControllers(auth), ...makeMediaControllers(auth, mediaStore), ...makeGigControllers(auth), DiscoveryIntentController, ...makeRentalControllers(auth), makeInventoryController(auth), ...makeRentalGalleryControllers(auth), makePublicFeedController(dependencies.db), makeEventBriefController(auth), makeSavedItemsController(auth), makeDraftsController(auth), makeInquiriesController(auth), ...makeAvailabilityControllers(auth), makeBookingRequestsController(auth), makeQuotationsController(auth), makeBookingMessagesController(auth, chat), makeCompletionController(auth), makeRefundsController(auth), makeDocumentsController(auth, mediaStore), makeReviewsController(auth, mediaStore), makeInspectionsController(auth), makeDamageClaimsController(auth), makePaymentOrdersController(auth), makePaymentCapabilitiesController(auth), makePaymentReconciliationController(auth, mediaStore), makePayoutsController(auth), makePayHereController(auth), makePayHereRefundExecutionController(auth), makeManualPayHereRefundController(auth, mediaStore), makeStripeController(auth), makeStripeCapabilitiesController(auth), makeStripeDestinationsController(auth), makeStripePayoutTransfersController(auth), makeStripeRefundExecutionController(auth), makeRefundAuditController(auth, mediaStore), makeStripeArbitrationFeesController(auth), makeManualArbitrationFeesController(auth)] })

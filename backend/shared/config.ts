@@ -20,6 +20,7 @@ const dkimPrivateKey = z.base64().max(8192).refine(value => {
   }
 });
 const smsDeliveryFlags = ['SMS_VERIFICATION_ENABLED', 'BOOKING_SMS_REMINDERS', 'PROMOTIONAL_SMS_DELIVERY'] as const;
+export const isTextLkDemoSender = (sender?: string) => sender?.trim().toLowerCase() === 'textlkdemo';
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   AUTH_JWT_SECRET: z.string().regex(/^[0-9a-f]{64}$/),
@@ -114,9 +115,10 @@ const schema = z.object({
       ctx.addIssue({ code: 'custom', path: [flag], message: 'Configure text.lk credentials and approved sender.' });
     }
   }
-  if (config.NODE_ENV === 'production' && config.TEXTLK_SENDER?.trim().toLowerCase() === 'textlkdemo' &&
-      smsDeliveryFlags.some(flag => config[flag] === 'true')) {
-    ctx.addIssue({ code: 'custom', path: ['TEXTLK_SENDER'], message: 'Use an approved production sender instead of the demo sender.' });
+  const demoSender = isTextLkDemoSender(config.TEXTLK_SENDER);
+  const productionSmsEnabled = config.NODE_ENV === 'production' && smsDeliveryFlags.some(flag => config[flag] === 'true');
+  if (demoSender && (config.SMS_VERIFICATION_ENABLED === 'true' || productionSmsEnabled)) {
+    ctx.addIssue({ code: 'custom', path: ['TEXTLK_SENDER'], message: 'Use an approved sender for verification or production SMS.' });
   }
   if (Boolean(config.STRIPE_TEST_SECRET_KEY) !== Boolean(config.STRIPE_TEST_WEBHOOK_SECRET)) {
     ctx.addIssue({ code: 'custom', path: ['STRIPE_TEST_SECRET_KEY'], message: 'Configure both Stripe test settings together.' });

@@ -21,16 +21,12 @@ async function main() {
   const deps = resources(config);
   const mailer = createMailer(config);
   const mediaStore = new MediaStore(config);
-  let schemaCheck: Promise<boolean> | undefined;
-  function schemaReady() {
-    return schemaCheck ??= databaseMatchesBuild(deps.db).finally(() => { schemaCheck = undefined; });
-  }
   let mediaRunning = false, mediaStopping = false;
   async function mediaScan() {
     if (mediaRunning || mediaStopping) return;
     mediaRunning = true;
     try {
-      if (!await schemaReady() || mediaStopping) return;
+      if (!await databaseMatchesBuild(deps.db) || mediaStopping) return;
       await processMediaBatch(deps, mediaStore);
       await cleanupMediaBatch(deps, mediaStore);
       await processBookingDocuments(deps.db, mediaStore);
@@ -46,7 +42,7 @@ async function main() {
     attempts: 5, backoff: { type: 'exponential', delay: 500 }, removeOnComplete: true, removeOnFail: true,
   } });
   const worker = new Worker(QUEUE, async (job, token) => {
-    if (!await schemaReady()) {
+    if (!await databaseMatchesBuild(deps.db)) {
       await job.moveToDelayed(Date.now() + 2000, token);
       throw new DelayedError();
     }
@@ -72,7 +68,7 @@ async function main() {
     if (running || stopping) return;
     running = true;
     try {
-      if (!await schemaReady() || stopping) return;
+      if (!await databaseMatchesBuild(deps.db) || stopping) return;
       await dispatchBatch(deps.db, queue);
       lastScan = Date.now();
       void scanAuthMail();
@@ -84,7 +80,7 @@ async function main() {
     if (stopping || remindersRunning) return;
     remindersRunning = true;
     try {
-      if (!await schemaReady() || stopping) return;
+      if (!await databaseMatchesBuild(deps.db) || stopping) return;
       await processBookingReminders(deps.db, config, mailer);
       await processSmsVerifications(deps.db, config);
       await processBookingSmsReminders(deps.db, config);
@@ -97,7 +93,7 @@ async function main() {
     if (stopping || campaignsRunning) return;
     campaignsRunning = true;
     try {
-      if (!await schemaReady() || stopping) return;
+      if (!await databaseMatchesBuild(deps.db) || stopping) return;
       await processPromotionalEmail(deps.db, config, mailer);
       await processPromotionalSms(deps.db, config);
     }
@@ -114,8 +110,9 @@ async function main() {
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Cache-Control', 'no-store');
     if (req.url === '/health/live') { res.end(JSON.stringify({ status: 'alive', service: 'worker' })); return; }
-    if (req.url !== '/health/ready') { res.writeHead(404); res.end('{"code":"NOT_FOUND"}'); return; }
-    const health = await readiness(deps);
+    const verifyStorage = req.url === '/health/ready?verifyStorage=true';
+    if (req.url !== '/health/ready' && !verifyStorage) { res.writeHead(404); res.end('{"code":"NOT_FOUND"}'); return; }
+    const health = await readiness(deps, verifyStorage ? mediaStore : undefined);
     const active = !stopping && Date.now() - lastScan < 5000 && worker.isRunning() && subscriber.status === 'ready' && publisher.status === 'ready';
     res.writeHead(health.status === 'ready' && active ? 200 : 503);
     res.end(JSON.stringify({ ...health, status: health.status === 'ready' && active ? 'ready' : 'unavailable', dispatcher: active ? 'up' : 'down' }));

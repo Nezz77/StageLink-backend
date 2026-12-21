@@ -3,12 +3,14 @@ import { PrismaClient } from '../generated/prisma/client.js';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Redis } from 'ioredis';
 import type { Config } from './config.js';
+import type { MediaStore } from './media-store.js';
 
 export { MIGRATION };
 export function createDb(config: Config) {
   return new PrismaClient({ adapter: new PrismaPg({
     connectionString: config.DATABASE_URL, connectionTimeoutMillis: 3000,
-    max: 10, idleTimeoutMillis: 1000, statement_timeout: 5000,
+    // Reuse TLS connections across the API and gateway readiness polling intervals.
+    max: 10, idleTimeoutMillis: 30_000, statement_timeout: 5000,
   }) });
 }
 export function resources(config: Config) {
@@ -34,7 +36,19 @@ export async function ensureRedis(redis:Redis):Promise<void>{
   connecting.set(redis,pending);try{await pending;}finally{if(connecting.get(redis)===pending)connecting.delete(redis);}
 }
 
-export async function databaseMatchesBuild(db: Resources['db']) {
+const schemaQueries = new WeakMap<Resources['db'], Promise<boolean>>();
+
+export function databaseMatchesBuild(db: Resources['db']) {
+  const running = schemaQueries.get(db);
+  if (running) return running;
+
+  // Share an active query without caching the outcome across migration changes.
+  const check = checkDatabaseSchema(db).finally(() => { schemaQueries.delete(db); });
+  schemaQueries.set(db, check);
+  return check;
+}
+
+async function checkDatabaseSchema(db: Resources['db']) {
   try {
     const [migration] = await db.$queryRaw<Array<{ migration_name: string | null; unfinished: boolean }>>`
       SELECT (
@@ -51,14 +65,18 @@ export async function databaseMatchesBuild(db: Resources['db']) {
   }
 }
 
-export async function readiness({ db, redis }: Resources) {
-  const [postgres, redisOk] = await Promise.all([
+export async function readiness({ db, redis }: Resources, store?: Pick<MediaStore, 'ready'>) {
+  const [postgres, redisOk, storageOk] = await Promise.all([
     databaseMatchesBuild(db),
     ensureRedis(redis).then(() => redis.ping()).then(reply => reply === 'PONG').catch(() => false),
+    store?.ready().then(() => true).catch(() => false),
   ]);
   return {
-    status: postgres && redisOk ? 'ready' as const : 'unavailable' as const,
-    dependencies: { postgres: postgres ? 'up' : 'down', redis: redisOk ? 'up' : 'down' },
+    status: postgres && redisOk && storageOk !== false ? 'ready' as const : 'unavailable' as const,
+    dependencies: {
+      postgres: postgres ? 'up' : 'down', redis: redisOk ? 'up' : 'down',
+      ...(storageOk === undefined ? {} : { storage: storageOk ? 'up' : 'down' }),
+    },
     schemaVersion: postgres ? MIGRATION : null,
     buildFingerprint: BUILD_FINGERPRINT,
   };

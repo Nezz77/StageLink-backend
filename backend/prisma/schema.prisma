@@ -1427,6 +1427,7 @@ model BookingDocument {
   status BookingDocumentStatus @default(pending)
   renderId String? @map("render_id") @db.Uuid
   pdfSha256 String? @map("pdf_sha256") @db.Char(64)
+  pdfSnapshotSha256 String? @map("pdf_snapshot_sha256") @db.Char(64)
   pdfByteLength Int? @map("pdf_byte_length")
   leaseId String? @map("lease_id") @db.Uuid
   leaseUntil DateTime? @map("lease_until") @db.Timestamptz(3)

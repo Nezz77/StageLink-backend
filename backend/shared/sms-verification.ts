@@ -51,15 +51,15 @@ export async function processSmsVerifications(db: PrismaClient, config: Config, 
     }
     const now = await databaseNow(db);
     const pending = await db.smsVerification.findFirst({ where: { sendingAt: { gt: new Date(now.getTime() - 86400000) }, providerId: { not: null }, status: { in: ['accepted', 'unknown'] }, OR: [{ checkedAt: null }, { checkedAt: { lt: new Date(now.getTime() - 30000) } }] }, orderBy: { checkedAt: { sort: 'asc', nulls: 'first' } } });
-    if (pending) {
-        const result = await transport.read(pending.providerId!, pending.targetDigest);
-        // A temporary retrieval failure does not overwrite a previously accepted status.
+    if (pending?.providerId) {
+        const result = await transport.read(pending.providerId, pending.targetDigest);
+        // Apply the receipt only if another worker has not updated this check.
         await db.smsVerification.updateMany({
-            where: { id: pending.id, providerId: pending.providerId, status: { in: ['accepted', 'unknown'] } },
+            where: { id: pending.id, providerId: pending.providerId, status: pending.status, checkedAt: pending.checkedAt },
             data: {
                 lastCode: result.code,
                 checkedAt: await databaseNow(db),
-                ...(result.status !== 'unknown' ? { status: result.status } : {}),
+                status: result.status === 'unknown' ? pending.status : result.status,
                 ...(result.status === 'failed' ? { codeDigest: null, sealedPayload: null } : {}),
             },
         });

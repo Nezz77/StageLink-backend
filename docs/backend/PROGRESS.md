@@ -1,6 +1,304 @@
 # StageLink backend checkpoint
 
-Updated 15 December 2026 against the Mac preview release. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+Updated 21 December 2026 with Stripe bank settlement binding, independent manual settlement reporting, local booking invoice release verification, private storage readiness and rollback evidence, current Stripe LKR charge and PayHere recovery evidence, independent PayHere refund review checks, historical manual payout verification, full SMS campaign receipt verification, Stripe payout reversal evidence, payout statement download verification, PayHere refund method verification, signed-in staging readiness and a database probe comparison, the SMS delivery audit gate, local financial reserve reporting and Gemini event brief verification, the local development upgrade, a Mac preview-compatible build, readiness probe coalescing and current HTTPS release verification, PayHere token refresh and booking PDF migration recovery and content checks, concurrent SMS receipt checks, local SMS sender and response checks, payout reserve and Stripe transfer reporting checks, local browser and arbitration payout status verification, PDF accessibility, Text.lk rejection checks and Mac preview readiness. The [completion backlog](StageLink-Completion-Backlog.md) tracks **119 of 127 backend checklist items complete (93.7%)**. The [implementation plan](StageLink-Backend-Implementation-Plan.md#14-current-release-priorities) maps the verified build to each phase.
+
+## 21 December Stripe bank settlement binding
+
+Stripe bank reconciliation now rechecks that the transfer and connected account match the provider and approved destination revision after retrieving provider evidence. It verifies the original reserve and transfer posting before recording a bank settlement or failure. Sandbox analytics require the same destination binding and an unreversed transfer for an active bank settlement. Verified historical reversals retain their accounting effect. [Stripe connected account requests](https://docs.stripe.com/connect/authentication) · [Stripe payout retrieval](https://docs.stripe.com/api/payouts/retrieve).
+
+The previous backend accepted a paid synthetic bank payout after the local transfer's destination changed during lookup. The corrected integration returned HTTP 409, left the fee reserve and settlement ledger intact, and excluded active settlements with a mismatched destination or transfer under review from administrator and provider totals. Valid duplicate submissions, bank failures, reversal statements and replacement settlements continued to pass.
+
+Build `5780331` passed type checking, 156 unit tests and 63 integration tests. The local API, worker and frontend proxy were ready at fingerprint `2b094c08bd13c2fe94f642daa88c8e28745e2b4ed5f78db21b3f4a8d79c379e5`. The release check passed, the local proxy rejected the anonymous bank payout request, and the disposable database and test services were removed.
+
+P12 still requires provider-backed hosted Stripe test bank payout evidence for a supported LKR route and PayHere refund evidence.
+
+## 21 December independent manual settlement reporting
+
+Sandbox administrator and provider analytics now apply the same actor checks as the manual settlement audits. A PayHere refund requires separate recording and reviewing actors outside the booking, with provider capture evidence observed between recording and review. A manual payout uses the same independent actor rules. A payout reversal changes the totals only when the actor is outside the booking and differs from the original reviewer.
+
+On the previous build, the local PostgreSQL regressions counted a manual PayHere refund and manual payout with a booking participant involved in the review. A separate fixture showed a conflicted reversal reducing the reported payout and fee. The corrected reports excluded those events, rejected a refund with a provider observation from before recording, and counted valid settlements and reversals. The tests also checked administrator totals after excluding the conflicted refund or payout.
+
+Build `038c900` passed type checking, 156 unit tests and 63 integration tests. The local API, worker and frontend proxy reported ready on fingerprint `1cf08d7d073ed2ed3e54e117513d434afdae12267cf9c07a8cc08d88510c86fa`. The release check passed, and the local proxy denied anonymous analytics access with HTTP 401 and private, no-store caching. The test services and fixtures were removed. The existing Mac preview API and worker both returned HTTP 200 on their earlier build.
+
+P18 still requires live financial totals reconciled against supported provider settlement evidence and release sign-off. [Analytics reporting](README.md#analytics).
+
+## 21 December booking invoice release verification
+
+The read-only booking invoice smoke command checks that the sandbox invoice matches the selected booking and its saved accepted agreement. It requires a recorded issuer and verified render. It checks the customer, provider and administrator downloads against the content digest and compares their PDF bytes. It also verifies the anonymous and unrelated-account download denials and the customer and provider audit denials. The report contains check names and HTTP statuses.
+
+The isolated rental integration passed all ten checks against an invoice created by accepting a quote. The command failed when given the wrong booking or a legacy PDF without verification data. Type checking, 156 unit tests and 63 integration tests passed. The disposable test environment was removed.
+
+The regular container build timed out reaching the package registry. Build `2011f4a` reused the previous local image with the identical dependency lockfile and compiled the committed sources offline. The local API, worker and frontend proxy reported ready with fingerprint `3ddb800bf8324fb135011c02a5a4229ceee6e0e1e1a2fe37989429f631abadb4`. The release checker passed, and the local proxy returned HTTP 401 for an anonymous invoice download and audit request.
+
+P13 production document issuance still requires an authorized issuer and a confirmed live financial record. [Booking invoice smoke command](README.md#verify-a-booking-invoice).
+
+## 20 December private storage readiness and rollback
+
+The release checker now requires the API and worker to confirm access to their configured private buckets. Both use the existing read-only bucket check. The integration test gave both services a missing bucket and received HTTP 503 from their release probes while routine application health remained available. The release command passed after the test worker and API used the configured bucket. [Amazon S3 HeadBucket](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadBucket.html) · [Cloudflare R2 storage API](https://developers.cloudflare.com/r2/api/s3/api/#implemented-bucket-level-operations).
+
+An isolated Mac rehearsal ran the previous image `c5e4ed0`, the candidate `a1ed2cd`, and a rollback to `c5e4ed0` against the same disposable PostgreSQL and private storage. The corresponding release checks passed at each step. The same private object matched byte for byte across upgrade and rollback. The rehearsal services and data were removed.
+
+Build `a1ed2cd` passed type checking, 156 unit tests and 63 integration tests. The local API, worker and frontend proxy reported storage available on fingerprint `35fe503426e0df79f7f9ff945efe20117cf1ca09164b21e684bfb9358864bd23`. The local release command passed. P18 still requires production financial records and full hosted release evidence.
+
+## 20 December Stripe LKR charge and PayHere recovery evidence
+
+The combined payment release check requires Stripe to confirm that the matched charge was captured in LKR. Stripe-only checks also verify other supported checkout currencies. The PayHere recovery check now uses the same provider and ledger audit as other settled refunds, with an audited recovery required as its source. PayHere must currently show the exact card payment as refunded, and the StageLink reserve, settlement posting and receipt must agree. A release run that supplies the same execution for recovery and settlement shares one provider audit request. [Stripe charge currency](https://docs.stripe.com/api/charges/object) · [PayHere Retrieval API](https://support.payhere.lk/api-%26-mobile-sdk/retrieval-api).
+
+Local tests verified signed LKR and SGD captures, rejected a foreign-currency charge in the combined check, and rejected a recovered refund when simulated PayHere reported processing instead of refunded. Build `c5e4ed0` passed type checking, 155 unit tests and 63 integration tests. The local API, worker and frontend proxy reported fingerprint `4b265a53d6c498f4bdd66068f3e77f98960df12007b4a5cbf75bed5b28b57126`. The proxy denied an anonymous refund audit with HTTP 401. The disposable test services were removed.
+
+P11 and P12 still require hosted PayHere merchant evidence and the supported Stripe Connect settlement route.
+
+## 20 December independent PayHere refund review
+
+The refund audit, participant status and downstream PayHere settlement checks use the same evidence for independent manual refunds. StageLink requires separate recording and reviewing administrators outside the booking, with PayHere capture evidence dated between recording and review. A failed check reports `review_required` and blocks the dependent rental deduction payout, arbitration payout or fee settlement.
+
+The isolated PostgreSQL regression reproduced a rental deduction remaining eligible when the saved refund recorder was a booking participant. The corrected API blocked the rental payout, arbitration payout and fee settlement for synthetic participant conflicts. It still completed each workflow once the fixture restored independent actors. The refund audit and participant views also reported the failed review.
+
+Build `3b4b7e8` passed type checking, 152 unit tests and 63 integration tests. The regenerated API contracts matched. The development API, worker and frontend proxy reported fingerprint `445ba23f04dafd64105fd58723a6389e5204ea6e66f8461f24d187f0f8bd5e9d`. The proxy denied an anonymous refund audit with HTTP 401. The disposable test services were removed. Hosted P14 and P16 still require PayHere merchant configuration and independent bank evidence for the manual refund and payout. [PayHere refund process](https://support.payhere.lk/refund-process).
+
+## 20 December historical manual payout verification
+
+The payout statement check now requests the independently reviewed ledger audit for the settlement named in the document. The audit returns the matched statement and reversal document IDs, journal IDs, and destination and settlement revisions. The release check compares those fields against the requested PDFs. For historical arbitration payouts, the decision verifies the allocation and refunds while the exact audit verifies the reversed payout.
+
+The regression reproduced a valid reversal failing when a newer payout revision became current. An isolated PostgreSQL walkthrough verified the original reversal after a destination repair and replacement payout, the new payout PDF, and a PayHere-funded arbitration reversal after its replacement was settled. The smoke tests rejected mismatched document and journal IDs.
+
+Build `79076b0` passed type checking, 152 unit tests and 63 integration tests. The local API, worker and frontend proxy reported fingerprint `acabbeb061bba5ce4f7e9627d93c9ae76a97d25b9400a7170ceee5187b1fc37f`. The local proxy denied anonymous audit access with HTTP 401. Both the development and existing Mac preview checks reported that PayHere sandbox checkout, retrieval and refund execution settings and the receipt issuer were unavailable. An authorized bank execution record is still required for P12. [PayHere refund process](https://support.payhere.lk/refund-process).
+
+## 20 December full SMS campaign receipt verification
+
+The release audit checks the expected size of the scheduled campaign, the individual verification and booking reminder for the controlled member, and a matching Text.lk delivery receipt for every campaign recipient. It also compares the local delivery evidence before and after the provider reads. The PostgreSQL regression reproduced a passing provider audit when only the first recipient was delivered. The revised audit rejected an incomplete audience, a contradictory provider receipt for a second recipient, and a fixture changed during lookup. It passed the two-recipient example with matching simulated receipts. [Text.lk message lookup](https://text.lk/docs/view-sms/).
+
+Build `05684cb` passed type checking, 152 unit tests and 63 integration tests. The local development API, worker and frontend proxy reported fingerprint `eb9d36e435eb6627e476219827ea35303d601d1b07d5f3c2d6e6d5e2f648b874` on schema `20261220120000_booking_document_snapshot_integrity`. The audit on the local worker exited before provider lookup because Text.lk credentials were absent. The test services were removed.
+
+The signed-in protected preview and direct Mac API both returned ready on the older build `f04a064a15c460f53854120a818f541d35fe41ec29b422b233093f0251021b02` with schema `20261216185000_stripe_embedded_checkout`. The Mac worker also reported a ready dispatcher. This verifies readiness for those requests. P17 still requires a configured approved Text.lk sender, actual delivery to a controlled handset, and external inbox delivery. [Protected preview readiness](https://stagelink-git-frontend-nezz77.vercel.app/api/v1/health/ready).
+
+## 20 December Stripe payout reversal evidence
+
+The payout statement release check now requires fresh Stripe test confirmation before an existing Stripe reversal can qualify. An administrator requests provider verification alongside the local audit. StageLink checks the cumulative reversed amount on the exact saved transfer or checks the exact bank payout for failure on the linked Stripe account. Evidence for a different amount or account, an unavailable response, or a change to the local audit during the provider read prevents the release check from passing. [Stripe transfer evidence](https://docs.stripe.com/api/transfers/object) · [Stripe payout evidence](https://docs.stripe.com/api/payouts/object).
+
+The regression reproduced acceptance of a historical statement without provider confirmation. Local PostgreSQL integration tests verified bank payout failures, partial and full transfer reversals, contradictory provider responses, and linked rental and arbitration payout documents using simulated Stripe responses.
+
+Build `b3362a7` passed type checking, 152 unit tests and 63 integration tests. The development API, worker and local frontend proxy reported fingerprint `8c6fbb79f0d7fbd9559174e74af8e15220cd8b145ea55896021208f28aed1166` on the existing schema. The proxy denied an anonymous audit with HTTP 401. The disposable test services were removed. P12, P14 and P16 still require provider-backed evidence from an eligible Stripe test Connect account and LKR settlement route.
+
+## 20 December payout statement download verification
+
+A private booking PDF download now supplies a `Content-Digest` header when its stored bytes and saved document data both match the recorded render. The payout release checker verifies that both the administrator and provider receive the matching bytes for the settlement and any reversal. Older PDFs can still be downloaded under their existing access rules. [HTTP Digest Fields](https://www.rfc-editor.org/rfc/rfc9530.html).
+
+The local regression showed that matching downloads with an omitted or incorrect digest had been eligible to pass the statement check. The revised check rejects these downloads. The integration tests exercised manual and Stripe payout statements, protected downloads, corrupt bytes, and legacy documents with and without stored file digests.
+
+Build `ff3bd7c` passed type checking, 151 unit tests and 63 integration tests. The generated API contract adds the optional response header. The local API, worker and frontend proxy reported fingerprint `9df977c88ec5265340a805c53433ec767ea54d3c3897383ba31eaefb61ceb9cb` on the existing schema. The local frontend proxy denied an anonymous booking PDF request with HTTP 401 and private cache controls. The disposable test stack was removed. Hosted settlement evidence and production issuance remain open.
+
+## 20 December PayHere refund method verification
+
+All automated PayHere sandbox refund paths now require fresh card-payment evidence for submission, pending settlement and provider audit. Booking cancellations now use the same card rule as rental and arbitration refunds. A missing or non-card method leaves the reservation available for review. A fresh audit requires the same card payment to be marked refunded. [PayHere refund methods](https://support.payhere.lk/refund-process#which-payment-methods-support-refunding-via-payhere).
+
+The isolated regression reproduced an accepted booking refund submission with a simulated FriMi wallet payment. The updated flow rejected wallet and missing-method evidence before submission, kept a pending refund reserved when the retrieval reported a wallet method, and rejected a refund audit where the method was missing. Matching Visa evidence settled the full refund once and kept the original receipt and ledger checks valid.
+
+Build `ee97dc9` passed type checking, 150 unit tests and 63 integration tests. The generated API contract matched. The local API, worker and frontend proxy reported fingerprint `28c1280432d5071a97545ed7b81ef98f9f1b128887240d6895d816a7e65e6afb` on the same database schema. The disposable test services were removed. The current local PayHere preflight still requires sandbox checkout and Merchant API credentials before the provider can verify a refund.
+
+## 20 December signed-in staging readiness and database probe comparison
+
+Two completed checks from the signed-in Vercel preview returned StageLink HTTP 503 with `DEPENDENCIES_UNAVAILABLE`. Direct requests within the Mac staging API and worker also returned both 503 and 200 in successive checks. The worker sometimes reported the expected PostgreSQL migration while its dispatcher was down. A read-only connection from the same API container resolved the Neon endpoint and ran `SELECT 1`. This confirms intermittent readiness and leaves the cause of each failed request unproven. The separate local development API was ready. [Protected preview readiness](https://stagelink-git-frontend-nezz77.vercel.app/api/v1/health/ready).
+
+Two short-lived Mac containers ran the deployed image and the schema-compatible `ce45993` candidate against the same staging database. Each ran three rounds of three simultaneous checks of `20261216185000_stripe_embedded_checkout`. Both images passed all nine checks. The deployed build sent nine migration reads. The candidate shared overlapping requests and sent three. This sample verifies the reduction in queries against the actual database. The candidate remains built locally and still needs observation in the full staging API and worker.
+
+A separate read-only Stripe test-account check returned an empty connected-account list. The Singapore platform lists LKR as a charge currency and showed no available LKR card balance. Test transfer submission is disabled locally. The next transfer evidence still requires a supported connected account, a qualifying balance, and a Stripe test transfer and bank settlement for the same reservation. [Stripe connected account list](https://docs.stripe.com/api/accounts/list).
+
+## 20 December SMS provider delivery audit gate
+
+The staging provider audit now requires Text.lk credentials and a non-demo sender before reading local delivery records or requesting provider receipts. The regression supplied otherwise matching simulated receipts from the demo sender. The previous audit passed them. The corrected audit rejects the demo setup and missing credentials without a provider request. The same regression checks that matching non-demo receipt fixtures can still pass when sending is disabled. [Text.lk demo and sender rules](https://text.lk/faq/).
+
+Build `191b874` passed type checking, 150 unit tests and 63 integration tests. The generated API contract matched. The regular local API, worker and frontend proxy reported fingerprint `41934b40cef0ad3f92b429d091186a954dd663c195b99f2d19540ff5b802b495` on schema `20261220120000_booking_document_snapshot_integrity`. The deployed audit reported missing Text.lk settings and exited without a provider lookup. The disposable test services were removed.
+
+The local worker still uses Mailpit. Its Text.lk token and sender are unconfigured and SMS verification, booking reminder, and campaign delivery are disabled. The local payment preflight confirmed Stripe test checkout and callback settings and reported missing PayHere sandbox checkout and retrieval settings, refund execution settings, and the receipt issuer. The handset and external inbox checks require their real provider evidence.
+
+## 20 December local financial reserve reporting verification
+
+Administrator and provider sandbox reports match ordinary payout, booking refund, rental deposit and arbitration reservations to the original booking debit and the exact reserve credits. The report counts the original rental or arbitration allocation once and retains separate provider net and platform fee totals.
+
+The PostgreSQL regression used correct postings alongside balanced mismatches for the funding account, the rental split and the journal reference. The prior report returned 202,000 minor units for fixture refund reserves. The corrected report returned the expected 105,000 minor units. The regression also checked payout and fee totals, UTC daily totals, administrator totals and provider isolation.
+
+Build `55e6879` passed type checking, 150 unit tests and 63 integration tests. The API contract matched. Restoring a copy of the test database preserved table contents, sequences, constraints, indexes, triggers and routines. The disposable stack was removed.
+
+The local development API, its worker and the frontend proxy on `localhost:8443` reported fingerprint `8253b7041d576311651cd4ebc23a72adaefbac562642e69c3a7cd4928b32c989` on schema `20261220120000_booking_document_snapshot_integrity`. The frontend proxy returned a non-cacheable HTTP 401 for anonymous analytics. The existing local database and Redis containers and the hosted API and worker kept their container IDs. Live financial reconciliation still requires verified production settlements.
+
+## 20 December local Gemini event brief verification
+
+The regular development API and private AI service already had Gemini Embedding 2 enabled for opt-in artist recommendations. An isolated PostgreSQL database and Redis ran with the same development API image from `e525ca8` and called the configured local AI service. A verified test customer saved a fictional Colombo acoustic jazz dinner brief and requested both rankings. The weighted catalog ranked the big band first. After explicit Gemini opt-in, the acoustic jazz trio moved to first place. The saved run reported `semantic_hybrid_v1`, `gemini-embedding-2` and a 30% semantic weight.
+
+The backend recorded three successful provider calls, two fictional listing embeddings and one fictional brief embedding. Reusing the request key returned the same run without another provider call. A separate customer could not read the saved results. The test database, volumes and network were removed. A read-only check of the regular development database found three published gigs and a ready embedding for each current published version.
+
+## 20 December local development backend upgrade
+
+The regular Mac stack at `http://127.0.0.1:4000` now runs the image built from `e525ca8`, fingerprint `137dc7c43b133624e98bb98c81a771856d45b672a9245096ce87f0ae8e32529b`. Before applying `20261220120000_booking_document_snapshot_integrity`, a backup of the local `stagelink_dev` database was restored into a disposable PostgreSQL container. User, session, booking, document and payment order counts and identifiers matched across the original database, backup restore and upgraded database. All eight ready PDF objects matched their saved file digests after the upgrade.
+
+The updated API and worker both returned HTTP 200 with PostgreSQL and Redis ready. The worker dispatcher reported ready, and the loopback API accepted credentialed preflight requests from the existing frontend origin `http://localhost:8443`. The runtime uses the saved local Compose image override alongside the existing environment and Compose files. The backup folder contains that override, the pre-upgrade database archive and its checksum. The previous image is retained locally as `stagelink-backend:dev-before-e525ca8`; it expects the pre-upgrade schema. The earlier isolated migration rehearsal verified restoring that schema and keeping the associated private objects.
+
+This upgrade covered the development stack. The hosted preview API and worker retained their original container and image IDs. Hosted and provider evidence remains open.
+
+## 20 December Mac preview-compatible readiness build
+
+Local branch `backend/mac-readiness-preview-compatible` at `ce45993` starts from the running preview source at `50febcb`. It carries PostgreSQL connection reuse, sharing of overlapping readiness queries, and private cache headers for financial analytics. Its build fingerprint is `0891f886f415542a791f9ba9d8e961609d46d26271234e4ddc774da43e612350`. The image keeps the deployed schema `20261216185000_stripe_embedded_checkout`. A rehearsal on that schema reported no pending migrations.
+
+The isolated candidate passed all 15 HTTPS release checks in the test and production profiles. The baseline passed 13, with cache-policy failures on the two analytics denial routes. A rollback with the same database and private object store preserved both synthetic booking receipts, original sessions, private access checks, and the single journal posting for a repeated signed Stripe test callback. Reapplying the candidate restored all 15 checks. The separate image test suite passed type checking, 149 unit tests and 61 integration tests. The regenerated API contracts matched the deployed source. Both disposable stacks were removed.
+
+This evidence applies to the isolated Mac-compatible build. It still needs a rollout and hosted verification to determine whether it reduces the preview's intermittent readiness failures. P18 also requires live reconciliation and release sign-off.
+
+## 20 December overlapping readiness probes
+
+The API and worker now share one in-flight PostgreSQL schema query per database client. A completed check is discarded so subsequent probes still detect an unfinished or incompatible migration. The worker's scheduled scans and queue consumer share the same check with worker readiness.
+
+The local regression held eight readiness probes open together. The previous code queued eight PostgreSQL queries. The updated code issued one query and checked the database again on the next request. Existing integration checks still block processing on a mismatched or unfinished migration and verify recovery after rollback. The change reduces overlapping database work during slow probes. Type checking, 150 unit tests and 62 integration tests passed. The generated API contracts matched. It still needs verification on the hosted Mac preview.
+
+## 20 December current HTTPS candidate and hosted preview checks
+
+The isolated Mac Docker image built from `6514b73` passed all 15 release checks in both test and production settings. The API, worker and two local HTTPS origins reported fingerprint `5a623bb2eac7b377d83d55214d482f29ff77f25ad76e21761254c9410fe974d6` and schema `20261220120000_booking_document_snapshot_integrity`. Both origins accepted requests from the configured frontend origin and rejected sign-in requests from an unrelated origin without setting a cookie. The production-profile checks used placeholder storage settings.
+
+A same-schema rollback to `36c89ce` preserved both receipts byte for byte, the original customer and administrator sessions, and anonymous and unrelated-account denials. Both receipts retained verified data and payment evidence. The current checker detected the prior fingerprint at all four readiness paths during rollback. Reapplying the candidate passed all 15 checks again. Cleanup removed the isolated services, test records and certificates.
+
+Direct Mac API and worker readiness and a successful public Vercel check still reported the older hosted fingerprint `f04a064a15c460f53854120a818f541d35fe41ec29b422b233093f0251021b02` and schema `20261216185000_stripe_embedded_checkout`. A later public health request returned 503. The direct relay returned StageLink's `DEPENDENCIES_UNAVAILABLE` on the same round. Successful public and relay analytics requests returned StageLink's uncached 401. The protected preview returned Vercel's authentication response. The signed-in browser check was unavailable during this run. P18 still requires hosted verification for the candidate, live financial reconciliation and production sign-off. [Public readiness](https://stagelink-kohl.vercel.app/api/v1/health/ready) · [Protected readiness](https://stagelink-git-frontend-nezz77.vercel.app/api/v1/health/ready).
+
+## 20 December PayHere retrieval token verification
+
+PayHere lookups now renew a rejected access token and retry once when the Merchant API returns HTTP 401 with its documented invalid-token response. Concurrent lookups share the renewal. Persistent token rejection or domain denial leaves reconciliation inconclusive. A refund submission still has a single attempt and is recorded as uncertain after token rejection. [PayHere Retrieval API](https://support.payhere.lk/api-%26-mobile-sdk/retrieval-api).
+
+The local regression used simulated Merchant API responses. Type checking, 150 unit tests and 61 integration tests passed. The generated API contracts matched. A read-only check of both Mac API containers found PayHere checkout, retrieval and refund execution unconfigured. A matching signed sandbox callback and retrieval record still require the merchant checkout settings and sandbox Merchant API credentials. [PayHere Checkout API](https://support.payhere.lk/api-%26-mobile-sdk/checkout-api).
+
+## 20 December booking PDF migration and rollback verification
+
+A network-isolated Mac rehearsal upgraded from backend commit `d3d5754` (schema `20261216185000_stripe_embedded_checkout`, fingerprint `fe6a401e43b97fb92d60996e308450fd3812c81e6e53fd08a7d2818a91365544`) to `36c89ce` (schema `20261220120000_booking_document_snapshot_integrity`, fingerprint `7ca6054864d59fee6448f1a6a5897d5f8ab104a5210f5aebf0e3ca4346396717`). The previous build issued a private receipt from a signed synthetic Stripe callback. After upgrade, the same receipt kept its bytes and reported `legacy_unverified` in the audit. A second signed synthetic capture produced a new private receipt with verified content. Changing its stored issuer caused the audit to report a mismatch and the customer download to return the integrity error.
+
+Restoring the upgraded PostgreSQL and private object archives preserved both receipts byte for byte, including the fictional issuer, LKR 6,000.00 ledger amount and SGD 23.36 charge. The original customer and administrator sessions could download both files. Anonymous and unrelated account requests returned HTTP 401 and 404 respectively. Each receipt kept the audit status expected for its renderer.
+
+The previous API and worker returned HTTP 503 against the upgraded schema. Restoring the matching pre-upgrade archives made both services ready and served the original receipt again. The receipt issued after upgrade was absent from the pre-upgrade snapshot. Reapplying the migration preserved the legacy receipt and verified a fresh render. Both disposable stacks and their private archives were removed. P13 still requires a confirmed live financial record and an authorized issuer. P18 still requires live financial reconciliation and production release sign-off.
+
+## 20 December booking PDF content verification
+
+StageLink now records a digest of the invoice, receipt or settlement data alongside the digest and byte length of each newly rendered PDF. If the document data changes during rendering, the worker discards the old render and releases the pending document for another attempt.
+
+A local test changed only the issuer on saved LKR and SGD Stripe receipts while keeping their original PDFs. Both audits previously passed. The corrected audits report a mismatch, and the customer download reports the existing document integrity error. Legacy PDFs remain downloadable with the checks available at issuance. The audits report `legacy_unverified` when the rendered data digest is missing.
+
+The migration applied to the disposable database and a second run found no pending migrations. Type checking, 149 unit tests, a full rerun of all 61 integration tests, and the PostgreSQL restore drill passed. The private-upload test initially rejected its sample PDF, then passed on its own and on the full rerun. The generated API contracts matched.
+
+P13 still requires an authorized issuer and a confirmed live financial record.
+
+## 20 December concurrent SMS verification receipts
+
+Two local workers polled the same accepted verification. One recorded a pending provider response while an earlier failed response was delayed. The earlier response previously overwrote the newer check, marked the message failed and removed the still-valid code. The verification worker now applies a receipt only when the delivery state and check timestamp still match what it read before polling. A later eligible poll can still record a confirmed failure and clear the code and encrypted payload.
+
+The regression uses PostgreSQL and simulated Text.lk responses. Type checking, 149 unit tests and 61 integration tests passed. The generated API contracts matched. The hosted handset verification gate remains open.
+
+## 20 December local SMS sender and response verification
+
+StageLink now rejects the Text.lk demo sender for verification codes in every environment. A provider response with an error flag and message data remains unknown even on HTTP 4xx. An explicit provider rejection without message data still marks the attempt failed. The existing worker checks verified contact enrollment, reminder and campaign dispatch, opt-out, and administrator reminder operations with simulated Text.lk responses. Type checking, 149 unit tests and 61 integration tests passed. Regenerating the API contracts produced no changes. [Text.lk sender rules](https://text.lk/docs/) · [Text.lk send responses](https://text.lk/docs/sms-api-endpoints/).
+
+The running Mac preview worker has a Text.lk token and the demo sender. Verification, booking reminder and campaign sends were disabled when checked. The separate local development worker has neither a Text.lk token nor a sender, and both member SMS features were disabled. No messages were sent during these checks. A controlled handset test requires a live Text.lk account and an approved sender. [Text.lk demo limits](https://text.lk/demo/).
+
+## 20 December local payout reserve reporting verification
+
+Administrator and provider sandbox analytics now match each Stripe and manually reviewed payout to its original posted reserve. The report verifies the ledger entries for the booking, rental deduction or arbitration award before counting its payout, fee or reversal.
+
+A local PostgreSQL regression linked otherwise valid Stripe and manual settlements to reserves with matching amounts credited from an unrelated booking. Both audits rejected the reserve, but the previous report still counted each payout. The corrected report excluded the payout and fee for both audiences. The focused tests also verified valid booking, rental deduction and arbitration settlements and reversals. Type checking, 149 unit tests and 61 integration tests passed. The generated API contracts matched, and PostgreSQL restored matching table contents, sequences, constraints, indexes, triggers and routines. Live bank reconciliation and production sign-off remain open.
+
+## 20 December local Stripe transfer reporting verification
+
+Administrator and provider sandbox analytics now require the linked Stripe transfer journal to debit the payout reserve and credit Stripe clearing for the exact payout amount before counting a bank payout or fee settlement. The same transfer evidence is required for the corresponding reversal.
+
+In a disposable PostgreSQL rehearsal, the bank settlement retained its exact postings while its linked transfer debited an unrelated account. The settlement audit rejected the transfer, but the previous analytics still counted the payout. The corrected reports excluded both the payout and fee. The focused suite also verified valid booking, rental deduction and arbitration settlements and their reversals. Type checking, 149 unit tests and 61 integration tests passed. The generated API contracts had no changes. Live financial reconciliation still requires provider and bank evidence.
+
+## 20 December local browser settlement verification
+
+Chrome exercised the connected StageLink frontend from the local `feature-booking` working tree at `e9d062f` and the backend built from `b74d218`. The isolated Mac stack used backend fingerprint `dd689915a88fb555b852e7159c39bd360d4aff9a42fc424c4e6f924022854fe3` and schema `20261216185000_stripe_embedded_checkout`.
+
+Two synthetic closed booking disputes used approved, independently reviewed PayHere-funded manual payouts. One had the exact settlement postings. The other used the expected reference with unrelated ledger accounts. In **Disputes → Closed cases**, the administrator saw **Settled** for the exact postings and **Review required** for the mismatched postings. Refreshing the exact case preserved **Settled**. In **My bookings → Booking dispute**, the customer saw the same two results under **Sandbox payment status**.
+
+The administrator dashboard displayed its general preview banner while showing the connected dispute records. The browser check used the existing frontend and discarded the test records with the isolated database. P16 still requires real PayHere refund and bank settlement evidence.
+
+## 20 December arbitration payout status verification
+
+The arbitration detail now checks the approved payout reserve and exact settlement postings before reporting a Stripe or manual payout as settled. Stripe requires the matching transfer, bank settlement and fee postings. Manual settlement requires an independent review and the exact reserve debit, provider credit and fee credit. The status checks reuse the ledger checks in the administrator payout audits.
+
+Local PostgreSQL regressions posted synthetic settlements with the expected references and unrelated accounts. The earlier endpoint reported the award as settled. The corrected endpoint reports that the award requires review, and a mismatched manual settlement is also marked for review in its own status field. Existing integration coverage verifies valid Stripe payouts, PayHere-funded manual payouts and reversals. Type checking, 149 unit tests and 61 integration tests passed. The generated API contracts matched the committed files. The required merchant and bank evidence remains open.
+
+## 20 December current local PDF release verification
+
+A network-isolated Docker image with fingerprint `b9a71f20c827bd23375100a1ca79608439f63dd6501cc4d8e20734846fdd7dd2` exported all 13 synthetic booking PDFs. Each passed veraPDF 1.30.4's PDF/UA-1 profile. The SHA-256 hashes match the samples previously read aloud in Preview with VoiceOver on macOS 26.6.2. Those walkthroughs covered the headings, all 147 label-and-value pairs and the sandbox notices. The repeatable export now includes the Stripe capture-review refund. Its PDF identifies the LKR 6,000.00 ledger amount, the SGD 23.34 refund and the capture-review context. The maximum-length invoice, review refund and bank reversal also passed a visual layout check. [Original spoken verification](#14-december-current-release-pdf-reader-verification) · [Stripe review refund spoken verification](#15-december-stripe-review-refund-release-audit).
+
+The same image passed all 15 local HTTPS readiness and access checks in test and production profiles. Rolling back to the preceding local image with the same database schema preserved both generated private receipts, existing sessions, receipt access rules, photo selections and the single recorded capture after replay. Reinstating the candidate brought both routes back to its expected fingerprint. The production profile used an isolated network and placeholder storage settings.
+
+All 149 unit tests and 61 integration tests passed on this candidate. Regenerating the API contracts produced no changes. This evidence covers local sandbox PDFs and release recovery. P13 still requires an authorized production document tied to a confirmed live financial record. P18 still requires current protected-preview verification, live settlement reconciliation and production sign-off.
+
+## 20 December Text.lk rejection handling
+
+The shared SMS transport now recognizes Text.lk's documented error response when it arrives with HTTP 200 and carries no message data. Verification and booking-reminder regressions reproduced an unknown outcome before the fix. The worker now marks those messages failed, clears the rejected verification challenge, and avoids submitting the same message again. Server errors and contradictory responses still leave the outcome unknown. [Text.lk queued and error response formats](https://text.lk/docs/sms-api-endpoints/) · [Text.lk send response examples](https://text.lk/docs/send-sms/).
+
+The Mac preview worker used its existing credential for a read-only history check. Text.lk returned HTTP 200 and an empty first page. The configured sender is `TextLKDemo` and the three send settings are disabled. Live delivery still requires an approved sender and a controlled handset. [Text.lk message history](https://text.lk/docs/view-all-sms/) · [Text.lk demo delivery limits](https://text.lk/demo/).
+
+Type checking, 149 unit tests and 61 integration tests passed. Regenerating the API contracts produced no changes.
+
+## 20 December Mac preview readiness and connection reuse
+
+The Mac API and worker, public frontend and protected Vercel readiness page reported deployed fingerprint `f04a064a15c460f53854120a818f541d35fe41ec29b422b233093f0251021b02` and schema `20261216185000_stripe_embedded_checkout`. The protected preview returned the StageLink 401 response for anonymous analytics, private PDFs, manual payout audits and SMS campaign receipts. One earlier analytics request returned 503. The 16-check Mac, relay and public frontend sweep passed on a later run. Earlier runs saw relay timeouts and HTTP 503s, including a readiness response from StageLink. [Protected preview readiness](https://stagelink-git-frontend-nezz77.vercel.app/api/v1/health/ready) · [Public frontend readiness](https://stagelink-kohl.vercel.app/api/v1/health/ready).
+
+The Mac API logged readiness failures after about three seconds. A bounded read-only PostgreSQL connection probe reproduced three timeouts in four attempts with the existing one-second idle limit. With a 30-second idle limit, the first connection attempt still timed out and the second connected. The same connection then handled both later queries in 316 and 141 ms. The local candidate now holds an idle connection for 30 seconds. Connection establishment and query execution still have separate three-second and five-second deadlines. The local integration regression shows that readiness probes reuse the same PostgreSQL backend process after an idle interval. Type checking, all 149 unit tests and all 61 integration tests passed. Generated API contracts matched the committed files. Verification of this fix under the deployed preview configuration is pending.
+
+The running Mac preview has Stripe test checkout configured. Its test refunds and transfers are disabled, PayHere checkout and retrieval and the registered document issuer are unconfigured, and its email transport is Mailpit. Text.lk settings are present. Verification texts, reminder texts and SMS campaigns were disabled when checked. External provider and production evidence remains open.
+
+## 20 December local HTTPS release verification
+
+The previous image, built from `c5f9e5e`, returned only `no-store` for the administrator analytics denial. That failed the release checker on both local HTTPS origins. StageLink now sends `Cache-Control: private, no-store` on both administrator and provider analytics, including successful requests and authentication or role denials.
+
+The corrected Docker image passed all 15 readiness and access checks with test settings and again with production settings on a private Mac network. The API, worker and both Caddy HTTPS routes reported build fingerprint `814edc946957b7af723f30e90291b11397037ffa73aa3fb4bfb39382dafd136e` and schema `20261216185000_stripe_embedded_checkout`. Both routes allowed credentialed requests from the configured frontend origin and rejected sign-in from an unrelated origin without setting cookies. The production settings phase checked readiness and routing with placeholder storage settings.
+
+The test settings phase replayed a signed synthetic Stripe callback, recorded one capture and generated its private receipt. A rollback to the previous image reused the same PostgreSQL and object storage because both images use the same schema. Both receipts retained their hashes and authorized access, the original sessions remained usable, and the listing photo selections persisted. The candidate checker identified the old build on all four readiness paths even though the schema matched. Reinstating the corrected image returned all 15 checks to passing.
+
+The rehearsal removed its disposable containers, network, synthetic records and certificates. Type checking, 149 unit tests and 60 integration tests passed. The generated API contracts matched the committed files. The protected Vercel preview still needs verification for this build, and production release sign-off and live settlement reporting remain open.
+
+## 20 December local payout allocation verification
+
+Stripe and PayHere payout eligibility now check the exact original booking capture and the amount debited from the approved customer refund reserve. Rental deductions and arbitration payouts require the refund credit to reach the correct clearing account. A recovered PayHere refund also needs the corresponding recovery record. Refund audits use the same posting check, while retaining their separate checks for the original reservation, receipt and provider evidence.
+
+The isolated PostgreSQL tests exercise an oversized Stripe capture and otherwise correctly referenced Stripe and PayHere refunds funded by unrelated accounts. The corrected checks reject those records. The valid Stripe and PayHere rental and arbitration flows still pass, including independently reviewed PayHere partial refunds, payout statements and reversals. Type checking, 149 unit tests and 60 integration tests passed. The generated OpenAPI contracts matched the committed files. Merchant and bank settlement evidence remains open.
+
+## 18 December local capture reconciliation
+
+StageLink now requires the exact booking credit to agree with the Paid order before administrator reconciliation accepts a provider-confirmed capture. The release checkout check still requires a verified signed callback. A credit held for review needs a matching review status and recovery record. The receipt audit checks that the payment status agrees with where the ledger placed the funds.
+
+The local PostgreSQL fixtures exercise an SGD Stripe capture with a signed callback and an LKR PayHere capture recovered through the administrator flow. They preserve the original journals, set the review-held orders to Paid, and check that reconciliation requests review. The Stripe receipt audit also rejects the mismatched capture. Both regression cases failed against the prior code. Type checking, all 149 unit tests and all 60 integration tests passed with the fix. The generated OpenAPI contracts matched the committed files. PayHere sandbox merchant evidence and authorized production documents remain open.
+
+## 18 December local refund capture verification
+
+Stripe and PayHere refund execution now use the same ledger validation as the refund audit. The original provider reference, payment purpose, currency, full amount, and both the booking credit and gateway clearing debit must match. The same PayHere check applies before recording, confirming, or auditing a manual partial refund. The API contracts are unchanged.
+
+The PostgreSQL regression recorded approved refund reservations whose linked capture journals each posted one extra minor unit. The earlier code retrieved gateway evidence for these captures. The corrected endpoints returned 409 before making any provider request, preserved both reservations, and created no refund submissions. Existing coverage still verifies full refunds, Stripe and PayHere recovery, and the manual PayHere rental and arbitration paths. Type checking, all 149 unit tests and all 60 integration tests passed. The generated OpenAPI contracts matched the committed files.
+
+PayHere's API reference shows a partial amount, and its refund guide describes handling partial refunds manually. P14 and P16 still require the sandbox merchant's exact partial settlement evidence, the linked deduction or arbitration allocations, and the matching payout and fee records. [PayHere Refund API](https://support.payhere.lk/api-%26-mobile-sdk/refund-api) · [PayHere refund process](https://support.payhere.lk/refund-process).
+
+## 17 December local Stripe test captures and payout eligibility
+
+A read-only audit matched all three paid LKR Stripe test advances in the local PostgreSQL database to their Stripe Checkout Sessions and completion events. Stripe returned HTTP 200 for each session and event. The attempt reference, charge currency, amount, expiry and paid state matched. Stripe reported custom checkout for the two payments entered in the flipping card and hosted checkout for the third. Each local capture linked exactly one signed event to a matching journal and a private receipt whose stored PDF hash verified.
+
+The same Stripe test key returned a Singapore account with `charges_enabled=false`, zero connected accounts and no available LKR card balance. The country specification listed LKR as a payment currency and omitted it from bank account currencies. This provides evidence for local test payments. The payout check still requires an eligible connected account, a supported LKR bank route, and a matched transfer and bank settlement. [Stripe country specifications](https://docs.stripe.com/api/country_specs/object) · [Stripe account fields](https://docs.stripe.com/api/accounts/object).
+
+The local database had no audited recovery actions, confirmed PayHere captures, settled Stripe refunds or Stripe bank payouts at the time of inspection. The audit read existing payments and receipts. It did not create a charge, trigger a payout, or change a deployment. [P11 and P12 evidence requirements](StageLink-Completion-Backlog.md#evidence-required-for-open-backend-checks).
+
+## 17 December local capture reporting reconciliation
+
+The administrator and provider reports now require a Stripe or PayHere capture to match the linked order, provider reference, order currency and payment purpose. The journal must contain the full order amount as a credit to the booking or capture-review account and a matching debit to the correct gateway clearing account. Foreign-currency Stripe captures retain the LKR ledger amount for reporting.
+
+A PostgreSQL regression reproduced an overcount of 4,550,008 minor units for a provider whose valid service capture was 650,001. The fix excludes incorrect amounts, references, clearing accounts, payment purposes and postings with extra entries. The same fixture verifies valid service, deposit and review totals, daily and period agreement, administrator aggregation, and isolation from another provider. Type checking, 149 unit tests and 60 integration tests passed. The generated API contracts matched the existing contract files.
+
+The local service inventory confirmed Stripe test checkout credentials and the signing secret are configured. Stripe test transfers are disabled. The local backend lacks PayHere sandbox checkout and retrieval credentials, a Text.lk token, and a registered document issuer. The worker uses Mailpit. The applicable merchant evidence, external email and handset receipts, and production release sign-off remain recorded in the [completion backlog](StageLink-Completion-Backlog.md#evidence-required-for-open-backend-checks).
+
+## 17 December local checkout and listing photo recovery
+
+An isolated Docker rehearsal used the previous backend image (schema `20261214204500_stripe_reviewed_capture_refunds`) and the image built from `50febcb` (schema `20261216185000_stripe_embedded_checkout`, fingerprint `f04a064a15c460f53854120a818f541d35fe41ec29b422b233093f0251021b02`). It backed up PostgreSQL and private object storage, applied all three new migrations, and confirmed that the second migration run had nothing pending. The original receipt and sessions survived the upgrade. Existing Stripe attempts kept hosted mode, and the existing gig and rental versions started with empty photo selections.
+
+The updated backend accepted the same signed synthetic Stripe completion event twice, stored one event, marked the embedded advance paid, and rendered its private receipt with the SGD charge and LKR ledger amount. Restoring the upgraded database and object archive preserved both PDF hashes, the paid order, the original sessions, and the order of the selected gig and rental photos. The customer and verified administrator could download both receipts. Anonymous and unrelated signed-in requests returned 401 and 404 respectively.
+
+Both previous-image health endpoints returned 503 against the upgraded schema. Restoring the matched pre-upgrade PostgreSQL and object archives brought the previous API and worker back to ready and recovered the original private receipt byte for byte. Reapplying the migrations preserved the original receipt, sessions and defaults. The pre-upgrade archives contain records through the snapshot time. Preserve upgraded records separately if writes occurred after that snapshot.
+
+The rehearsal used private local networks and synthetic credentials. Cleanup removed both test stacks and their temporary archives. P18 still requires live settlement totals and production release sign-off. [Backend PR #251](https://github.com/Nezz77/StageLink-backend/pull/251) · [P18 evidence requirements](StageLink-Completion-Backlog.md#evidence-required-for-open-backend-checks).
 
 ## 15 December public frontend release verification
 

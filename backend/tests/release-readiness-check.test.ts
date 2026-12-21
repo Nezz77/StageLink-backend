@@ -8,7 +8,8 @@ const env = {
   STAGELINK_RELEASE_WORKER_ORIGIN: 'http://127.0.0.1:4001',
 };
 const config = releaseReadinessConfig(env);
-const healthy = { status: 'ready', dependencies: { postgres: 'up', redis: 'up' }, schemaVersion: MIGRATION, buildFingerprint: BUILD_FINGERPRINT };
+const reporter = { status: 'ready', dependencies: { postgres: 'up', redis: 'up' }, schemaVersion: MIGRATION, buildFingerprint: BUILD_FINGERPRINT };
+const healthy = { ...reporter, dependencies: { ...reporter.dependencies, storage: 'up' } };
 const aiEnv = { ...env, STAGELINK_RELEASE_AI_ORIGIN: 'http://ai:8000/' };
 const aiHealth = { status: 'ready', service: 'stagelink-ai', version: '0.1.0' };
 const readyWorker = () => Response.json({ ...healthy, dispatcher: 'up' });
@@ -18,9 +19,9 @@ function transport(worker: () => Response, api = () => Response.json(healthy), a
     assert.equal(init?.method, 'GET');
     assert.equal(init?.redirect, 'error');
     assert.equal(new Headers(init?.headers).has('Authorization'), false);
-    if (String(input) === 'https://staging-api.example.test/api/v1/health/ready') return api();
+    if (String(input) === 'https://staging-api.example.test/api/v1/health/ready?verifyStorage=true') return api();
     if (ai && String(input) === 'http://ai:8000/health/ready') return ai();
-    assert.equal(String(input), 'http://127.0.0.1:4001/health/ready');
+    assert.equal(String(input), 'http://127.0.0.1:4001/health/ready?verifyStorage=true');
     return worker();
   };
 }
@@ -30,6 +31,22 @@ test('release check requires both services and the schema bundled with this buil
   assert.deepEqual(result, { passed: true, expectedSchemaVersion: MIGRATION, expectedBuildFingerprint: BUILD_FINGERPRINT, checks: [
     { service: 'api', passed: true, httpStatus: 200 }, { service: 'worker', passed: true, httpStatus: 200 },
   ] });
+});
+
+test('release check requires private storage evidence from both services', async () => {
+  for (const storage of [undefined, 'down']) {
+    for (const api of [true, false]) {
+      const unverified = { ...reporter, dependencies: { ...reporter.dependencies, storage } };
+      const result = await checkReleaseReadiness(config, transport(
+        () => Response.json({ ...(api ? healthy : unverified), dispatcher: 'up' }),
+        () => Response.json(api ? unverified : healthy),
+      ));
+      assert.equal(result.passed, false);
+      assert.deepEqual(result.checks.find(row => row.service === (api ? 'api' : 'worker')), {
+        service: api ? 'api' : 'worker', passed: false, httpStatus: 200, reason: 'storage_not_verified',
+      });
+    }
+  }
 });
 
 test('release check rejects services with matching schema and an older or missing build fingerprint', async () => {
@@ -135,7 +152,7 @@ test('release check verifies the public HTTPS gateway and fails if a protected r
       return new Response('Not found', { status: 404 });
     };
   }
-  const healthyGateway = () => Response.json(healthy);
+  const healthyGateway = () => Response.json(reporter);
   const passed = await checkReleaseReadiness(config, gateway(healthyGateway));
   assert.equal(passed.passed, true);
   assert.deepEqual(passed.checks.slice(2), [
@@ -228,7 +245,7 @@ test('release check independently verifies the public frontend API rewrite', asy
       assert.equal(headers.has('Cookie'), false);
       const override = url.origin === frontend ? overrides[url.pathname] : undefined;
       if (override) return override();
-      if (url.pathname === readinessPath) return Response.json(healthy);
+      if (url.pathname === readinessPath) return Response.json(reporter);
       if (url.pathname.startsWith('/api/v1/')) return unauthorized();
       assert.equal(url.origin, ingress);
       return new Response(null, { status: 404 });

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { bookingPdfIntegrityStatus, documentNumber, documentSnapshot } from '../shared/booking-documents.js';
 import { stripeBankPayoutCheck, stripeBankSettlementAudit } from '../shared/payments/stripe-bank-payouts.js';
-import { pdfBodyDigest } from './pdf-smoke-body.js';
+import { verifiedPdfDownload } from './pdf-smoke-body.js';
 import { settledRefundAudit } from './payment-smoke.js';
 
 const httpsOrigin = z.url({ protocol: /^https$/ }).refine(raw => {
@@ -48,14 +48,10 @@ const manualRefundAudit = z.object({
     settlementPosted: z.boolean(), receiptLinked: z.boolean(),
   }),
 });
-const payoutEvidence = z.object({ settlement: z.object({
-  id, payoutId: id, journalId: id, revision: positive, amountMinor: positive, destinationRevision: positive,
-  currency: z.literal('LKR'), environment: z.literal('sandbox'), state: z.enum(['settled', 'reversed']),
-  recordedBy: id, reviewedBy: id, reviewedAt: z.iso.datetime(),
-  reversal: z.object({ settlementId: id, journalId: id, actorId: id }).nullable(),
-}) });
 const payoutLedgerAudit = z.object({
   payoutId: id, bookingId: id, settlementId: id, journalId: id, amountMinor: positive,
+  revision: positive, destinationRevision: positive, reversalJournalId: id.nullable(),
+  settlementDocumentId: id, reversalDocumentId: id.nullable(),
   currency: z.literal('LKR'), environment: z.literal('sandbox'), state: z.enum(['settled', 'reversed']), passed: z.boolean(),
   checks: z.object({
     originalReservation: z.literal(true), independentReview: z.literal(true), settlementPosted: z.literal(true),
@@ -68,8 +64,8 @@ const claimEvidence = z.object({ claim: z.object({
   stripeRefundState: gatewayRefundState, payHereRefundState: gatewayRefundState, manualPayHereRefundState: manualRefundState,
 }) });
 const arbitrationEvidence = z.object({
-  id, disputeId: id, payoutId: id, currency: z.literal('LKR'), execution: z.enum(['settled', 'review_required']),
-  manualSandboxPayoutState: z.enum(['settled', 'reversed']).nullable(), heldMinor: positive,
+  id, disputeId: id, payoutId: id, currency: z.literal('LKR'), execution: z.enum(['awaiting_gateway', 'settled', 'review_required']),
+  manualSandboxPayoutState: z.enum(['awaiting_review', 'review_required', 'settled', 'reversed']).nullable(), heldMinor: positive,
   payoutMinor: positive, feeMinor: minor, refundMinor: minor,
   refundItems: z.array(z.object({
     orderId: id, capturedMinor: positive, refundMinor: minor,
@@ -106,7 +102,6 @@ export function payoutStatementSmokeConfig(env: NodeJS.ProcessEnv, rawSessions: 
 
 type Config = ReturnType<typeof payoutStatementSmokeConfig>;
 type Check = { check: string; passed: boolean; status?: number };
-const downloadLimit = 1024 * 1024;
 const statementPath = (documentId: string) => '/api/v1/documents/' + documentId;
 
 export async function runPayoutStatementSmoke(config: Config, send = fetch) {
@@ -114,7 +109,10 @@ export async function runPayoutStatementSmoke(config: Config, send = fetch) {
     try {
       return await send(new URL(path, config.origin), {
         method: 'GET', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(20_000),
-        headers: { Accept: accept, ...(accessToken ? { Authorization: 'Bearer ' + accessToken } : {}) },
+        headers: {
+          Accept: accept, ...(accept === 'application/pdf' ? { 'Accept-Encoding': 'identity' } : {}),
+          ...(accessToken ? { Authorization: 'Bearer ' + accessToken } : {}),
+        },
       });
     } catch { return null; }
   }
@@ -142,8 +140,9 @@ export async function runPayoutStatementSmoke(config: Config, send = fetch) {
 
   async function verifyStripeSettlement(payoutId: string, reference: { settlementId: string; journalId: string }): Promise<Check[]> {
     const path = `/api/v1/admin/payouts/${payoutId}/stripe-transfer`;
-    const audit = await readJson(path + '/bank-settlements/' + reference.settlementId + '/audit', config.admin, stripeBankSettlementAudit);
     const historical = config.reversalId !== undefined;
+    const auditPath = path + '/bank-settlements/' + reference.settlementId + '/audit';
+    const audit = await readJson(auditPath + (historical ? '?verifyProvider=true' : ''), config.admin, stripeBankSettlementAudit);
     const reversalCheck = historical ? true : null;
     const matches = audit?.passed && audit.payoutId === payoutId && audit.settlementId === reference.settlementId &&
       audit.journalId === reference.journalId && audit.balanceTransactionId !== null &&
@@ -152,7 +151,9 @@ export async function runPayoutStatementSmoke(config: Config, send = fetch) {
       audit.checks.transferPosted && audit.checks.settlementPosted && audit.checks.settlementStatement &&
       audit.checks.reversalPosted === reversalCheck && audit.checks.reversalStatement === reversalCheck;
     const checks = [{ check: 'stripe_payout_ledger_matches_documents', passed: Boolean(matches) }];
-    if (matches && !historical) {
+    if (historical) {
+      checks.push({ check: 'stripe_provider_matches_payout_reversal', passed: Boolean(matches && audit.providerReversalStatus === 'confirmed') });
+    } else if (matches) {
       const query = new URLSearchParams({ bankPayoutId: audit.bankPayoutId });
       const provider = await readJson(path + '/bank-payout?' + query, config.admin, stripeBankPayoutCheck);
       checks.push({ check: 'stripe_provider_matches_bank_settlement', passed: Boolean(
@@ -193,15 +194,8 @@ export async function runPayoutStatementSmoke(config: Config, send = fetch) {
 
   async function download(check: string, documentId: string, accessToken: string) {
     const response = await request(statementPath(documentId) + '/download', accessToken, 'application/pdf');
-    const cache = response?.headers.get('Cache-Control')?.toLowerCase().split(',').map(part => part.trim());
-    if (response?.status !== 200 || response.headers.get('Content-Type') !== 'application/pdf' ||
-      response.headers.get('Content-Disposition') !== 'attachment; filename="' + documentNumber('settlement', documentId) + '.pdf"' ||
-      !cache?.includes('private') || !cache.includes('no-store') || cache.includes('public')) {
-      await response?.body?.cancel().catch(() => undefined);
-      return { check: { check, passed: false, status: response?.status } };
-    }
-    const digest = await pdfBodyDigest(response, downloadLimit);
-    return { check: { check, passed: digest !== null, status: 200 }, digest };
+    const digest = await verifiedPdfDownload(response, documentNumber('settlement', documentId) + '.pdf');
+    return { check: { check, passed: digest !== null, status: response?.status }, digest };
   }
 
   async function denial(check: string, documentId: string, accessToken: string | undefined, expected: number): Promise<Check> {
@@ -233,25 +227,16 @@ export async function runPayoutStatementSmoke(config: Config, send = fetch) {
     checks.push(...await verifyStripeSettlement(config.payoutId, settled.bankSettlement));
   } else if (config.payoutId && settled.version === 3) {
     const manual = settled.manualSettlement;
-    const path = `/api/v1/admin/payouts/${config.payoutId}/manual-sandbox-settlement`;
-    const result = await readJson(path, config.admin, payoutEvidence);
-    const evidence = result?.settlement;
-    const reviewMatches = Boolean(evidence &&
-      evidence.id === manual.settlementId && evidence.payoutId === config.payoutId && evidence.journalId === manual.journalId &&
-      evidence.revision === manual.revision && evidence.state === state && evidence.amountMinor === settled.netMinor &&
-      evidence.destinationRevision === settled.destinationRevision && evidence.recordedBy !== evidence.reviewedBy &&
-      (reversal ? evidence.reversal !== null && evidence.reversal.settlementId === evidence.id &&
-        evidence.reversal.journalId === reversal.journalId && evidence.reversal.actorId !== evidence.reviewedBy : evidence.reversal === null));
-    checks.push({ check: 'reviewed_payout_matches_document', passed: reviewMatches });
-    if (reviewMatches) {
-      const audit = await readJson(path + '/' + original.settlementId + '/audit', config.admin, payoutLedgerAudit);
-      const reversalCheck = reversal ? true : null;
-      checks.push({ check: 'payout_ledger_matches_document', passed: Boolean(audit?.passed &&
-        audit.payoutId === config.payoutId && audit.bookingId === config.bookingId &&
-        audit.settlementId === original.settlementId && audit.journalId === original.journalId &&
-        audit.amountMinor === settled.netMinor && audit.state === state &&
-        audit.checks.reversalPosted === reversalCheck && audit.checks.reversalStatement === reversalCheck) });
-    }
+    const path = `/api/v1/admin/payouts/${config.payoutId}/manual-sandbox-settlement/${manual.settlementId}/audit`;
+    const audit = await readJson(path, config.admin, payoutLedgerAudit);
+    const reversalCheck = reversal ? true : null;
+    checks.push({ check: 'payout_ledger_matches_document', passed: Boolean(audit?.passed &&
+      audit.payoutId === config.payoutId && audit.bookingId === config.bookingId &&
+      audit.settlementId === manual.settlementId && audit.journalId === manual.journalId &&
+      audit.revision === manual.revision && audit.destinationRevision === settled.destinationRevision &&
+      audit.amountMinor === settled.netMinor && audit.state === state && audit.settlementDocumentId === config.settlementId &&
+      audit.reversalDocumentId === (config.reversalId ?? null) && audit.reversalJournalId === (reversal?.journalId ?? null) &&
+      audit.checks.reversalPosted === reversalCheck && audit.checks.reversalStatement === reversalCheck) });
   }
   if (config.damageClaimId) {
     const result = await readJson(`/api/v1/bookings/${config.bookingId}/damage-claim`, config.customer, claimEvidence);
@@ -286,12 +271,15 @@ export async function runPayoutStatementSmoke(config: Config, send = fetch) {
   if (config.arbitrationId) {
     const decision = await readJson(`/api/v1/arbitrations/${config.arbitrationId}`, config.customer, arbitrationEvidence);
     const dispute = decision && await readJson(`/api/v1/admin/disputes/${decision.disputeId}`, config.admin, disputeEvidence);
+    // The arbitration response projects the current payout. The audit above proves the historical revision.
+    const executionMatches = decision && (!stripe && reversal ? decision.manualSandboxPayoutState !== null
+      : decision.manualSandboxPayoutState === (stripe ? null : 'settled') &&
+        decision.execution === (reversal ? 'review_required' : 'settled'));
     checks.push({ check: stripe ? 'arbitration_matches_stripe_payout' : 'arbitration_matches_reviewed_payout',
       passed: Boolean(decision && dispute &&
       decision.id === config.arbitrationId && decision.payoutId === config.payoutId && dispute.id === decision.disputeId &&
       dispute.bookingId === config.bookingId && dispute.decision.id === decision.id &&
-      decision.manualSandboxPayoutState === (stripe ? null : state) &&
-      decision.execution === (reversal ? 'review_required' : 'settled') && decision.payoutMinor === settled.netMinor &&
+      executionMatches && decision.payoutMinor === settled.netMinor &&
       decision.feeMinor === settled.platformFeeMinor && decision.heldMinor === decision.refundMinor + settled.grossMinor &&
       decision.refundItems.reduce((sum, item) => sum + item.refundMinor, 0) === decision.refundMinor &&
       new Set(decision.refundItems.map(item => item.orderId)).size === decision.refundItems.length &&

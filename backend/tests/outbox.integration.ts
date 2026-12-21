@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
+import { setTimeout as pause } from 'node:timers/promises';
 import { Queue } from 'bullmq';
 import { Redis } from 'ioredis';
 import { createApp } from '../api/src/app.js';
@@ -21,6 +22,52 @@ async function until(check: () => Promise<boolean>, timeout = 15000) {
   while (Date.now() < end) { if (await check()) return; await new Promise(r => setTimeout(r, 100)); }
   throw new Error('Timed out waiting for integration condition');
 }
+test('database readiness reuses an idle PostgreSQL connection between probes', async () => {
+  const deps = resources(config);
+  try {
+    assert.equal((await readiness(deps)).status, 'ready');
+    const [first] = await deps.db.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`;
+    assert.ok(first);
+
+    await pause(1500);
+    assert.equal((await readiness(deps)).status, 'ready');
+    const [next] = await deps.db.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`;
+    assert.equal(next?.pid, first.pid);
+  } finally {
+    await closeResources(deps);
+  }
+});
+
+test('overlapping readiness probes share the PostgreSQL query and check again after it finishes', async () => {
+  const deps = resources(config);
+  const query = deps.db.$queryRaw.bind(deps.db);
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let queries = 0;
+  const captureQuery = async (...args: Parameters<typeof query>) => {
+    queries++;
+    await held;
+    return query(...args);
+  };
+  const db = new Proxy(deps.db, {
+    get(target, key, receiver) {
+      return key === '$queryRaw' ? captureQuery : Reflect.get(target, key, receiver);
+    },
+  });
+  const fixture = { ...deps, db };
+  const probes = Array.from({ length: 8 }, () => readiness(fixture));
+  try {
+    release();
+    const results = await Promise.all(probes);
+    assert.deepEqual(results.map(result => result.status), Array.from({ length: 8 }, () => 'ready'));
+    assert.equal(queries, 1);
+    assert.equal((await readiness(fixture)).status, 'ready');
+    assert.equal(queries, 2);
+  } finally {
+    await closeResources(deps);
+  }
+});
+
 test('database readiness requires the built schema and blocks an unfinished migration until rollback', async () => {
   const deps = resources(config);
   const failedId = randomUUID();
@@ -68,9 +115,9 @@ test('migrations, transactional outbox, recovery, duplicate delivery and actual 
     worker = undefined;
   }
   const healthUrl = `http://127.0.0.1:${process.env.WORKER_HEALTH_PORT ?? '14001'}`;
-  async function startWorker(healthPath = 'ready') {
+  async function startWorker(healthPath = 'ready', bucket = config.S3_BUCKET) {
     worker = spawn(process.execPath, ['dist/worker/src/main.js'], {
-      env: { ...process.env, WORKER_HEALTH_PORT: process.env.WORKER_HEALTH_PORT ?? '14001' }, stdio: 'ignore',
+      env: { ...process.env, S3_BUCKET: bucket, WORKER_HEALTH_PORT: process.env.WORKER_HEALTH_PORT ?? '14001' }, stdio: 'ignore',
     });
     await until(async () => {
       try { return (await fetch(`${healthUrl}/health/${healthPath}`)).status === 200; }
@@ -144,10 +191,34 @@ test('migrations, transactional outbox, recovery, duplicate delivery and actual 
     assert.equal((await checkReleaseReadiness(releaseConfig)).passed, true);
     await stopWorker();
 
+    const missingBucket = 'missing-release-storage-' + randomUUID();
+    const missingBucketApp = (await createApp({ ...config, S3_BUCKET: missingBucket })).app;
+    try {
+      await startWorker('ready', missingBucket);
+      await missingBucketApp.listen(0, '127.0.0.1');
+      const apiOrigin = await missingBucketApp.getUrl();
+      const plainApi = await fetch(apiOrigin + '/api/v1/health/ready');
+      const plainWorker = await fetch(healthUrl + '/health/ready');
+      assert.equal(plainApi.status, 200);
+      assert.equal(plainWorker.status, 200);
+      assert.equal((await plainApi.json()).dependencies.storage, undefined);
+      assert.equal((await plainWorker.json()).dependencies.storage, undefined);
+      const blocked = await checkReleaseReadiness({ ...releaseConfig, apiOrigin });
+      assert.equal(blocked.passed, false);
+      assert.deepEqual(blocked.checks.map(row => row.httpStatus), [503, 503]);
+      const response = await fetch(healthUrl + '/health/ready?verifyStorage=true');
+      assert.equal(response.status, 503);
+      assert.deepEqual((await response.json()).dependencies, { postgres: 'up', redis: 'up', storage: 'down' });
+    } finally {
+      await stopWorker();
+      await missingBucketApp.close();
+    }
+
     // Commit while worker is stopped; persisted event is consumed after process restart.
     const second = await deps.db.$transaction(insertPing); ids.push(second.id);
     await startWorker();
     await until(async () => (await deps.db.foundationReceipt.count({ where: { eventId: second.id } })) === 1);
+    assert.equal((await checkReleaseReadiness(releaseConfig)).passed, true);
     await stopWorker();
     await Promise.all(Array.from({ length: 8 }, () => consume(deps.db, second.id)));
     assert.equal(await deps.db.foundationReceipt.count({ where: { eventId: second.id } }), 1);

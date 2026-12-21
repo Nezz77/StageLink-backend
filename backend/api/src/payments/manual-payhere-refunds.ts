@@ -3,7 +3,7 @@ import { Body, Controller, Get, Header, HttpCode, Param, Post, Query, Req } from
 import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { z } from 'zod';
-import type { ManualPayHereRefundEvidence, Prisma } from '../../../generated/prisma/client.js';
+import type { Booking, ManualPayHereRefundEvidence, Prisma } from '../../../generated/prisma/client.js';
 import { bookingPdfIntegrity, bookingPdfIntegrityStatus, documentSnapshot, issueDocument } from '../../../shared/booking-documents.js';
 import { databaseNow } from '../../../shared/database-clock.js';
 import type { MediaStore } from '../../../shared/media-store.js';
@@ -12,12 +12,13 @@ import { PublicError } from '../auth/errors.js';
 import type { AuthService, Identity } from '../auth/service.js';
 import { lockBooking, maxMinor, paymentBlocked } from '../bookings/lifecycle.js';
 import { ProfileService } from '../profiles/service.js';
-import { lockPaymentOrder } from './capture.js';
+import { capturePostingSelect, lockPaymentOrder } from './capture.js';
 import { parse, schema, uuid } from './orders.js';
 import { matchesRefundReceiptDetails } from './refund-receipt.js';
 import {
-  findReservedFunds, lockPayHereRefundPayment, payHereRefundCapture, refundPosting, refundReservationAccount,
-  refundTarget, requireRecentIndependentAdmin, settleRefund, type RefundKey,
+  findReservedFunds, independentlyReviewedManualPayHereRefund, lockPayHereRefundPayment, manualPayHereReviewSelect,
+  matchesRefundSettlement, payHereRefundCapture, refundReservationAccount, refundTarget, requireRecentIndependentAdmin,
+  settleRefund, type RefundKey,
 } from './refund-reservations.js';
 
 const positive = z.number().int().positive().max(maxMinor);
@@ -51,13 +52,18 @@ const auditView = z.object({
   }),
 });
 
-export function manualPayHereRefundStatus(row: Pick<ManualPayHereRefundEvidence, 'decision' | 'settlementId'>) {
-  if (row.settlementId) return 'settled';
+export function manualPayHereRefundStatus(
+  row: Pick<ManualPayHereRefundEvidence, keyof typeof manualPayHereReviewSelect | 'settlementId'>,
+  booking?: Pick<Booking, 'customerId' | 'providerId'>,
+) {
+  if (row.settlementId) {
+    return !booking || independentlyReviewedManualPayHereRefund(row, booking) ? 'settled' : 'review_required';
+  }
   return row.decision === 'flagged' ? 'review_required' : 'awaiting_review';
 }
 
 export const latestManualPayHereRefund = {
-  orderBy: { revision: 'desc' }, take: 1, select: { decision: true, settlementId: true },
+  orderBy: { revision: 'desc' }, take: 1, select: { ...manualPayHereReviewSelect, settlementId: true },
 } as const;
 
 function present(row: ManualPayHereRefundEvidence) {
@@ -178,27 +184,22 @@ export function makeManualPayHereRefundController(auth: AuthService, store: Medi
           target.amountMinor === row.amountMinor && target.reservationId === row.reservationId &&
           target.damageClaimId === row.damageClaimId && target.arbitrationId === row.arbitrationId &&
           !target.stripeExecution && !target.payHereExecution);
-        const participants = [booking.customerId, booking.providerId];
-        const independentReview = Boolean(row.decision === 'confirmed' && row.reviewedBy && row.reviewedAt && row.captureObservedAt &&
-          row.recordedBy !== row.reviewedBy && !participants.includes(row.recordedBy) && !participants.includes(row.reviewedBy) &&
-          row.recordedAt <= row.captureObservedAt && row.captureObservedAt <= row.reviewedAt);
+        const independentReview = independentlyReviewedManualPayHereRefund(row, booking);
         const [reserveAccount, journal, receipt] = await Promise.all([
           target.reservationId ? refundReservationAccount(tx, target.reservationId, target.reserve, target.reserveAmountMinor) : null,
           row.settlementId ? tx.journalTransaction.findUnique({
-            where: { id: row.settlementId }, include: { entries: { include: { account: true } } },
+            where: { id: row.settlementId }, select: capturePostingSelect,
           }) : null,
           row.settlementId ? tx.bookingDocument.findUnique({
             where: { bookingId_kind_sourceId: { bookingId: booking.id, kind: 'receipt', sourceId: row.settlementId } },
-            select: { id: true, snapshot: true, status: true, renderId: true, pdfSha256: true, pdfByteLength: true },
+            select: {
+              id: true, bookingId: true, kind: true, snapshot: true, status: true, renderId: true,
+              pdfSha256: true, pdfByteLength: true, pdfSnapshotSha256: true,
+            },
           }) : null,
         ]);
-        const { source, scope } = refundPosting['payhere-manual'];
-        const amount = BigInt(row.amountMinor);
-        const settlementPosted = Boolean(reserveAccount && journal?.postedAt && journal.source === source &&
-          journal.reference === evidenceId && journal.currency === 'LKR' && journal.purpose === target.reserve.purpose &&
-          journal.entries.length === 2 && journal.entries.some(entry => entry.accountId === reserveAccount && entry.amountMinor === -amount) &&
-          journal.entries.some(entry => entry.amountMinor === amount && entry.account.scope === scope &&
-            entry.account.kind === 'clearing' && entry.account.currency === 'LKR' && entry.account.purpose === journal.purpose));
+        const settlementPosted = reserveAccount !== null &&
+          matchesRefundSettlement(journal, 'payhere-manual', evidenceId, row.amountMinor, target.reserve);
         const snapshot = receipt && documentSnapshot.safeParse(receipt.snapshot).data;
         const receiptLinked = Boolean(capture && snapshot?.kind === 'receipt' && snapshot.version === 2 && snapshot.gateway === 'PayHere' &&
           snapshot.orderId === orderId && snapshot.refundExecutionId === evidenceId && snapshot.journalId === row.settlementId &&

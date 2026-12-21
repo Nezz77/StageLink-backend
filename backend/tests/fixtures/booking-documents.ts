@@ -45,4 +45,8 @@ export const bookingPdfFixtures = ([
   } }],
   ['stripe-charge', 'Payment receipt', { ...capture, issuer, disposition: 'captured', stripeAmount: { currency: 'SGD', amountMinor: 2336 } }],
   ['stripe-refund', 'Refund receipt', { ...refund, gateway: 'Stripe', stripeAmount: { currency: 'USD', amountMinor: 425 } }],
+  ['stripe-review-refund', 'Refund receipt', {
+    ...refund, gateway: 'Stripe', refundContext: 'capture_review', amountMinor: 600_000,
+    stripeAmount: { currency: 'SGD', amountMinor: 2334 },
+  }],
 ] as const).map(([name, title, snapshot]) => ({ name, title, record: { id, bookingId, kind: snapshot.kind, snapshot } }));

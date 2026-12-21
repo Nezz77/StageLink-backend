@@ -12,6 +12,7 @@ import { documentKey, processBookingDocuments } from '../shared/booking-document
 import { processMediaBatch } from '../shared/media-processing.js';
 import { NOTIFICATION_TOPIC } from '../shared/notifications.js';
 import { consume } from '../shared/outbox.js';
+import { bookingInvoiceSmokeConfig, runBookingInvoiceSmoke } from '../scripts/booking-invoice-smoke.js';
 import { serverClock } from './fixtures/server-clock.js';
 
 const merchantId = '1210000';
@@ -625,6 +626,33 @@ test('renter owns revisions and public browse only shows approved published equi
     });
     assert.doesNotMatch(JSON.stringify(originalAudit), /[a-f0-9]{64}|Registered address|Equipment hire/);
 
+    const invoiceCheck = bookingInvoiceSmokeConfig({
+      STAGELINK_SMOKE_ORIGIN: base,
+      STAGELINK_SMOKE_BOOKING_ID: winner.id,
+      STAGELINK_SMOKE_INVOICE_DOCUMENT_ID: invoice.id,
+    }, { admin: admin.accessToken, provider: renter.accessToken,
+      customer: winnerCustomer.accessToken, outsider: other.accessToken });
+    const invoiceReport = await runBookingInvoiceSmoke(invoiceCheck);
+    assert.deepEqual(invoiceReport, {
+      passed: true,
+      checks: [
+        { check: 'invoice_matches_accepted_agreement', passed: true, status: 200 },
+        { check: 'customer_invoice_pdf_verified', passed: true, status: 200 },
+        { check: 'provider_invoice_pdf_verified', passed: true, status: 200 },
+        { check: 'admin_invoice_pdf_verified', passed: true, status: 200 },
+        { check: 'authorized_invoice_pdfs_match', passed: true },
+        { check: 'outsider_invoice_hidden', passed: true, status: 404 },
+        { check: 'anonymous_invoice_denied', passed: true, status: 401 },
+        { check: 'customer_audit_denied', passed: true, status: 403 },
+        { check: 'provider_audit_denied', passed: true, status: 403 },
+        { check: 'anonymous_audit_denied', passed: true, status: 401 },
+      ],
+    });
+    const wrongBookingReport = await runBookingInvoiceSmoke({ ...invoiceCheck, bookingId: randomUUID() });
+    assert.equal(wrongBookingReport.passed, false);
+    assert.deepEqual(wrongBookingReport.checks.filter(check => !check.passed).map(check => check.check),
+      ['invoice_matches_accepted_agreement']);
+
     const savedAgreement = await deps.db.bookingAgreement.findUniqueOrThrow({ where: { id: agreement.data.id } });
     try {
       const altered = JSON.stringify({ ...JSON.parse(savedAgreement.artifact), terms: 'Different terms' });
@@ -646,7 +674,7 @@ test('renter owns revisions and public browse only shows approved published equi
       } } });
       const wrongAmount = (await call(invoiceAuditPath, undefined, admin)).data;
       assert.equal(wrongAmount.checks.invoiceMatchesAgreement, false);
-      assert.equal(wrongAmount.checks.pdfIntegrity, 'verified');
+      assert.equal(wrongAmount.checks.pdfIntegrity, 'mismatch');
       assert.equal(wrongAmount.passed, false);
       const { issuer: _, ...missingIssuer } = invoice.snapshot;
       await deps.db.bookingDocument.update({ where: { id: rendered.id }, data: { snapshot: missingIssuer } });
@@ -690,21 +718,32 @@ test('renter owns revisions and public browse only shows approved published equi
     }
     const restored = await downloadInvoice(winnerCustomer);
     assert.equal(restored.status, 200);
+    const expectedDigest = createHash('sha256').update(pdfBytes).digest('base64');
+    assert.equal(restored.headers.get('Content-Digest'), 'sha-256=:' + expectedDigest + ':');
     assert.deepEqual(Buffer.from(await restored.arrayBuffer()), pdfBytes);
 
     await deps.db.bookingDocument.update({
-      where: { id: rendered.id }, data: { pdfSha256: null, pdfByteLength: null },
+      where: { id: rendered.id }, data: { pdfSha256: null, pdfByteLength: null, pdfSnapshotSha256: null },
     });
     try {
       const legacy = await downloadInvoice(winnerCustomer);
       assert.equal(legacy.status, 200);
+      assert.equal(legacy.headers.get('Content-Digest'), null);
       assert.deepEqual(Buffer.from(await legacy.arrayBuffer()), pdfBytes);
+      const legacyReport = await runBookingInvoiceSmoke(invoiceCheck);
+      assert.equal(legacyReport.passed, false);
+      assert.deepEqual(legacyReport.checks.filter(check => !check.passed).map(check => check.check), [
+        'invoice_matches_accepted_agreement', 'customer_invoice_pdf_verified', 'provider_invoice_pdf_verified',
+        'admin_invoice_pdf_verified', 'authorized_invoice_pdfs_match',
+      ]);
       const legacyAudit = (await call(invoiceAuditPath, undefined, admin)).data;
       assert.equal(legacyAudit.passed, false);
       assert.equal(legacyAudit.checks.pdfIntegrity, 'legacy_unverified');
     } finally {
       await deps.db.bookingDocument.update({
-        where: { id: rendered.id }, data: { pdfSha256: rendered.pdfSha256, pdfByteLength: rendered.pdfByteLength },
+        where: { id: rendered.id }, data: {
+          pdfSha256: rendered.pdfSha256, pdfByteLength: rendered.pdfByteLength, pdfSnapshotSha256: rendered.pdfSnapshotSha256,
+        },
       });
     }
 

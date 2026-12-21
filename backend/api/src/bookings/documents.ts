@@ -1,10 +1,10 @@
 import { isWebOrigin } from '../../../shared/config.js';
-import { Controller, Get, Header, HttpCode, Param, Post, Query, Req, StreamableFile } from '@nestjs/common';
+import { Controller, Get, Header, HttpCode, Param, Post, Query, Req, Res, StreamableFile } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiParam, ApiProduces, ApiQuery, ApiTags } from '@nestjs/swagger';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { z } from 'zod';
 import type { BookingDocument, Prisma } from '../../../generated/prisma/client.js';
-import { bookingDocumentBytesMatch, bookingPdfIntegrity, documentKey, documentNumber, documentSnapshot, maxBookingDocumentBytes } from '../../../shared/booking-documents.js';
+import { bookingDocumentBytesMatch, bookingDocumentSnapshotMatches, bookingPdfContentDigest, bookingPdfIntegrity, documentKey, documentNumber, documentSnapshot, maxBookingDocumentBytes } from '../../../shared/booking-documents.js';
 import { log } from '../../../shared/log.js';
 import type { MediaStore } from '../../../shared/media-store.js';
 import { PublicError } from '../auth/errors.js';
@@ -123,7 +123,7 @@ export function makeDocumentsController(auth: AuthService, store: MediaStore) {
         if (row.status !== 'failed') return present(row);
         await tx.bookingDocument.updateMany({
           where: { id: row.id, status: 'failed' },
-          data: { status: 'pending', pdfSha256: null, pdfByteLength: null },
+          data: { status: 'pending', pdfSha256: null, pdfByteLength: null, pdfSnapshotSha256: null },
         });
         return present(await tx.bookingDocument.findUniqueOrThrow({ where: { id: row.id } }));
       });
@@ -133,8 +133,14 @@ export function makeDocumentsController(auth: AuthService, store: MediaStore) {
     @Header('Cache-Control', 'private, no-store')
     @ApiParam({ name: 'id', format: 'uuid' })
     @ApiProduces('application/pdf')
-    @ApiOkResponse({ schema: { type: 'string', format: 'binary' } })
-    async download(@Req() req: Request, @Param('id') id: string) {
+    @ApiOkResponse({
+      schema: { type: 'string', format: 'binary' },
+      headers: { 'Content-Digest': {
+        description: 'SHA-256 digest for a PDF verified against its saved render and document data.',
+        schema: { type: 'string' },
+      } },
+    })
+    async download(@Req() req: Request, @Param('id') id: string, @Res({ passthrough: true }) res: Response) {
       const row = await read(db, parse(uuid, id), await identity(req));
       if (row.status !== 'ready' || !row.renderId) throw new PublicError(409, 'DOCUMENT_NOT_READY', 'This document is awaiting a successful render.');
       let bytes: Buffer;
@@ -143,9 +149,12 @@ export function makeDocumentsController(auth: AuthService, store: MediaStore) {
       } catch {
         throw new PublicError(503, 'DOCUMENT_STORAGE_UNAVAILABLE', 'The document could not be retrieved.');
       }
-      if (row.pdfSha256 !== null && !bookingDocumentBytesMatch(row, bytes)) {
+      if (!bookingDocumentSnapshotMatches(row) || (row.pdfSha256 !== null && !bookingDocumentBytesMatch(row, bytes))) {
         log('booking_document.integrity_mismatch', { code: 'DOCUMENT_INTEGRITY_MISMATCH' });
         throw new PublicError(503, 'DOCUMENT_INTEGRITY_MISMATCH', 'The document could not be verified.');
+      }
+      if (req.method === 'GET' && row.pdfSnapshotSha256 !== null && row.pdfSha256 !== null) {
+        res.setHeader('Content-Digest', bookingPdfContentDigest(row.pdfSha256));
       }
       return new StreamableFile(bytes, {
         type: 'application/pdf', disposition: 'attachment; filename="' + documentNumber(row.kind, row.id) + '.pdf"',

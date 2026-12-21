@@ -4390,6 +4390,8 @@ export interface components {
             postgres: "up" | "down";
             /** @enum {string} */
             redis: "up" | "down";
+            /** @enum {string} */
+            storage?: "up" | "down";
         };
         ReadyResponse: {
             /** @enum {string} */
@@ -4434,7 +4436,9 @@ export interface operations {
     };
     HealthController_ready: {
         parameters: {
-            query?: never;
+            query?: {
+                verifyStorage?: "true";
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -19851,6 +19855,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description SHA-256 digest for a PDF verified against its saved render and document data. */
+                    "Content-Digest"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -21676,6 +21682,8 @@ export interface operations {
                         captureEvidence: "signed_callback" | "audited_recovery" | "unverified" | null;
                         recoveryCaptureVerified: boolean;
                         /** @enum {string} */
+                        stripeChargeCurrency?: "LKR" | "SGD" | "USD";
+                        /** @enum {string} */
                         providerStatus: "not_started" | "unavailable" | "not_found" | "pending" | "expired" | "captured" | "refund_pending" | "refunded" | "chargeback" | "mismatch" | "multiple_payments";
                         /** @enum {string} */
                         assessment: "consistent" | "needs_review" | "inconclusive";
@@ -22757,6 +22765,14 @@ export interface operations {
                         /** Format: uuid */
                         journalId: string | null;
                         amountMinor: number;
+                        revision: number;
+                        destinationRevision: number;
+                        /** Format: uuid */
+                        reversalJournalId: string | null;
+                        /** Format: uuid */
+                        settlementDocumentId: string | null;
+                        /** Format: uuid */
+                        reversalDocumentId: string | null;
                         /** @enum {string} */
                         environment: "sandbox";
                         /** @enum {string} */
@@ -24311,7 +24327,9 @@ export interface operations {
     };
     StripePayoutTransfersController_bankSettlementAudit: {
         parameters: {
-            query?: never;
+            query?: {
+                verifyProvider?: "true" | "false";
+            };
             header?: never;
             path: {
                 id: string;
@@ -24348,6 +24366,8 @@ export interface operations {
                         currency: "LKR";
                         /** @enum {string} */
                         state: "settled" | "review_required";
+                        /** @enum {string} */
+                        providerReversalStatus?: "confirmed" | "unconfirmed" | "unavailable" | "changed";
                         passed: boolean;
                         checks: {
                             originalReservation: boolean;

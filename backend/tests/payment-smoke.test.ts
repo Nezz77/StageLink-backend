@@ -18,6 +18,7 @@ const readiness = { status: 'ready', dependencies: { postgres: 'up', redis: 'up'
 const order = (orderId: string, gateway: 'stripe' | 'payhere') => ({
   orderId, gateway, localStatus: 'paid', localCaptureRecorded: true, captureEvidence: 'signed_callback',
   providerStatus: 'captured', assessment: 'consistent', checkedAt,
+  ...(gateway === 'stripe' && { stripeChargeCurrency: 'LKR' }),
 });
 const recoveredOrder = (orderId: string, gateway: 'stripe' | 'payhere') => ({
   ...order(orderId, gateway), localStatus: 'review', captureEvidence: 'audited_recovery',
@@ -318,6 +319,10 @@ const refundAudit = {
   executionId: settlementEnv.STAGELINK_SMOKE_PAYHERE_REFUND_EXECUTION_ID, amountMinor: 245000, journalId, observedAt: checkedAt,
   paymentId: 'provider_payment_fixture', reason: 'private operator notes',
 };
+const refundedPayHereEvidence = {
+  gateway: 'payhere', currency: 'LKR', environment: 'sandbox', source: 'audited_recovery', providerStatus: 'confirmed', passed: true,
+  checks: { approvedRefund: true, originalReservation: true, settlementPosted: true, receiptLinked: true },
+};
 
 function settlementFixture(
   bank: object,
@@ -341,8 +346,9 @@ function settlementFixture(
     if (pathname.endsWith(config.recoveryOrder + '/reconciliation')) {
       return Response.json(recoveredOrder(config.recoveryOrder!, 'payhere'));
     }
-    if (pathname === `/api/v1/admin/payhere-refund-executions/${refundAudit.executionId}/recovery`) {
-      return Response.json({ recovery: refund });
+    if (pathname === `/api/v1/admin/refund-executions/payhere/${refundAudit.executionId}/audit`) {
+      return refund ? Response.json({ ...refund, ...refundedPayHereEvidence })
+        : Response.json({ ...refundAudit, ...refundedPayHereEvidence, source: null, providerStatus: 'not_checked', passed: false });
     }
     const payoutPath = `/api/v1/admin/payouts/${settlementEnv.STAGELINK_SMOKE_STRIPE_PAYOUT_ORDER_ID}/stripe-transfer`;
     if (pathname === payoutPath + '/bank-payout') {
@@ -371,7 +377,8 @@ test('payment smoke matches a PayHere refund audit and a fresh bank payout with 
   assert.deepEqual(sequence, ['provider', 'journal', 'audit']);
   assert.deepEqual(report.checks.slice(-2), [
     { check: 'payhere_refund_recovery_audit', status: 'pass', evidence: {
-      recoveryRecorded: true, matchesExecution: true, matchesAmount: true,
+      matchesFixture: true, recoveryRecorded: true, providerStatus: 'confirmed', source: 'audited_recovery', receiptPdfIntegrity: null,
+      ...refundedPayHereEvidence.checks,
     } },
     { check: 'stripe_bank_payout_settlement', status: 'pass', evidence: {
       payoutMatches: true, matchesConnectedAccount: true, providerStatus: 'included', stripePayoutStatus: 'paid',
@@ -424,6 +431,60 @@ test('a matching payout journal cannot verify a different or unidentified connec
   }
 });
 
+test('combined release evidence requires a freshly confirmed LKR Stripe charge', async () => {
+  const send = settlementFixture(bankEvidence, bankSettlement, refundAudit);
+  for (const stripeChargeCurrency of ['LKR', 'SGD', undefined]) {
+    const report = await runPaymentSmoke(settlementConfig, async (input, init) => {
+      const { pathname } = new URL(String(input));
+      if (pathname.endsWith(stripeOrder + '/reconciliation')) return Response.json({ ...order(stripeOrder, 'stripe'), stripeChargeCurrency });
+      return send(input, init);
+    });
+    assert.equal(report.passed, stripeChargeCurrency === 'LKR', JSON.stringify(report));
+    const capture = report.checks.find(item => item.check === 'stripe_capture_reconciliation');
+    assert.equal(capture?.status, stripeChargeCurrency === 'LKR' ? 'pass' : 'review');
+  }
+});
+
+test('the PayHere recovery fixture requires a current provider audit of an audited recovery', async () => {
+  const send = settlementFixture(bankEvidence, bankSettlement, refundAudit);
+  for (const [patch, passed] of [
+    [{}, true],
+    [{ providerStatus: 'unconfirmed' }, false],
+    [{ providerStatus: 'changed' }, false],
+    [{ source: 'provider' }, false],
+    [{ checks: { ...refundedPayHereEvidence.checks, settlementPosted: false } }, false],
+  ] as const) {
+    const auditCalls: string[] = [];
+    const report = await runPaymentSmoke(settlementConfig, async (input, init) => {
+      const { pathname } = new URL(String(input));
+      if (pathname === `/api/v1/admin/refund-executions/payhere/${refundAudit.executionId}/audit`) {
+        auditCalls.push(pathname);
+        return Response.json({ ...refundAudit, ...refundedPayHereEvidence, ...patch });
+      }
+      return send(input, init);
+    });
+    assert.equal(report.passed, passed, JSON.stringify(report));
+    assert.equal(auditCalls.length, 1);
+    assert.doesNotMatch(JSON.stringify(report), /private operator|provider_payment|245000/);
+  }
+});
+
+test('a PayHere execution used as both the recovery and settled refund is audited once', async () => {
+  const duplicate = paymentSmokeConfig({
+    ...settlementEnv, STAGELINK_SMOKE_PAYHERE_SETTLED_REFUND_ID: refundAudit.executionId,
+    STAGELINK_SMOKE_PAYHERE_SETTLED_REFUND_AMOUNT_MINOR: String(refundAudit.amountMinor),
+  }, token);
+  const send = settlementFixture(bankEvidence, bankSettlement, refundAudit);
+  let calls = 0;
+  const report = await runPaymentSmoke(duplicate, (input, init) => {
+    if (new URL(String(input)).pathname === `/api/v1/admin/refund-executions/payhere/${refundAudit.executionId}/audit`) calls++;
+    return send(input, init);
+  });
+  assert.equal(report.passed, true, JSON.stringify(report));
+  assert.equal(calls, 1);
+  assert.ok(report.checks.some(item => item.check === 'payhere_refund_provider_and_journal'));
+});
+
 test('payment smoke flags missing or mismatched refund evidence and reversed or stale bank settlements', async () => {
   const differentTransfer = 'ae44eae4-634d-48fe-88e9-0b54f5312daf';
   const reviewCases = [
@@ -466,7 +527,7 @@ test('a selected provider checkout can be checked without the other merchant or 
       assert.equal(init?.method, 'GET');
       if (path.endsWith('/health/ready')) return Response.json(readiness);
       assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer ' + token);
-      return Response.json(order(id, gateway));
+      return Response.json({ ...order(id, gateway), ...(gateway === 'stripe' && { stripeChargeCurrency: 'SGD' }) });
     });
     assert.deepEqual(requested, ['/api/v1/health/ready', '/api/v1/admin/payment-orders/' + id + '/reconciliation']);
     assert.equal(report.passed, true);
@@ -487,7 +548,7 @@ test('a PayHere-only check requires the recovery evidence to belong to PayHere',
       if (path.endsWith('/recoveries')) return Response.json({ items: [{
         orderId: scope.recoveryOrder, gateway, outcome: 'captured', observedAt: checkedAt, journalId,
       }] });
-      if (path.endsWith('/recovery')) return Response.json({ recovery: refundAudit });
+      if (path.endsWith('/audit')) return Response.json({ ...refundAudit, ...refundedPayHereEvidence });
       if (path.endsWith(scope.recoveryOrder + '/reconciliation')) {
         return Response.json(recoveredOrder(scope.recoveryOrder!, 'payhere'));
       }

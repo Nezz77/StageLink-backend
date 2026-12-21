@@ -25,7 +25,19 @@
     "/api/v1/health/ready": {
       "get": {
         "operationId": "HealthController_ready",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "verifyStorage",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "true"
+              ],
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "",
@@ -47611,6 +47623,14 @@
         ],
         "responses": {
           "200": {
+            "headers": {
+              "Content-Digest": {
+                "description": "SHA-256 digest for a PDF verified against its saved render and document data.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "description": "",
             "content": {
               "application/pdf": {
@@ -54116,6 +54136,14 @@
                     "recoveryCaptureVerified": {
                       "type": "boolean"
                     },
+                    "stripeChargeCurrency": {
+                      "type": "string",
+                      "enum": [
+                        "LKR",
+                        "SGD",
+                        "USD"
+                      ]
+                    },
                     "providerStatus": {
                       "type": "string",
                       "enum": [
@@ -57597,6 +57625,36 @@
                       "exclusiveMinimum": true,
                       "maximum": 2147483647
                     },
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "exclusiveMinimum": true,
+                      "maximum": 2147483647
+                    },
+                    "destinationRevision": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "exclusiveMinimum": true,
+                      "maximum": 2147483647
+                    },
+                    "reversalJournalId": {
+                      "nullable": true,
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "settlementDocumentId": {
+                      "nullable": true,
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "reversalDocumentId": {
+                      "nullable": true,
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
                     "environment": {
                       "type": "string",
                       "enum": [
@@ -57662,6 +57720,11 @@
                     "settlementId",
                     "journalId",
                     "amountMinor",
+                    "revision",
+                    "destinationRevision",
+                    "reversalJournalId",
+                    "settlementDocumentId",
+                    "reversalDocumentId",
                     "environment",
                     "currency",
                     "state",
@@ -62269,6 +62332,18 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "name": "verifyProvider",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -62345,6 +62420,15 @@
                       "enum": [
                         "settled",
                         "review_required"
+                      ]
+                    },
+                    "providerReversalStatus": {
+                      "type": "string",
+                      "enum": [
+                        "confirmed",
+                        "unconfirmed",
+                        "unavailable",
+                        "changed"
                       ]
                     },
                     "passed": {
@@ -64685,6 +64769,13 @@
             ]
           },
           "redis": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down"
+            ]
+          },
+          "storage": {
             "type": "string",
             "enum": [
               "up",

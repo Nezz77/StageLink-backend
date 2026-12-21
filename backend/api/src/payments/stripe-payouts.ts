@@ -2,12 +2,13 @@ import { isWebOrigin } from '../../../shared/config.js';
 import { Body, Controller, Get, Header, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import type { Request } from 'express';
 import { z } from 'zod';
 import type { Prisma, StripeBankPayoutSettlement, StripePayoutTransfer } from '../../../generated/prisma/client.js';
 import { databaseNow } from '../../../shared/database-clock.js';
 import { postedBalance } from '../../../shared/payments/journal.js';
-import { checkStripeBankPayout, stripeBankPayoutCheck, stripeBankPayoutEvidence, stripeBankPayoutId, stripeBankSettlementAudit } from '../../../shared/payments/stripe-bank-payouts.js';
+import { checkStripeBankPayout, checkStripeBankReversal, stripeBankPayoutCheck, stripeBankPayoutEvidence, stripeBankPayoutId, stripeBankSettlementAudit } from '../../../shared/payments/stripe-bank-payouts.js';
 import { readStripeTestAccounts, supportsAutomaticLkrBankPayout } from '../../../shared/payments/stripe-capabilities.js';
 import { processStripePayoutTransfer, stripeTransferRejection, verifyStripeTransferCapture } from '../../../shared/payments/stripe-transfers.js';
 import { PublicError } from '../auth/errors.js';
@@ -15,9 +16,9 @@ import type { AuthService, Identity } from '../auth/service.js';
 import { lockBooking } from '../bookings/lifecycle.js';
 import { ProfileService } from '../profiles/service.js';
 import { parse, schema, uuid } from './orders.js';
-import { approvedStripeArbitration, approvedStripeDeduction, assertPayoutProvider, payoutBlocked, payoutReservationAccount, stripePayoutCapture, stripePayoutCaptureInclude } from './payout-eligibility.js';
+import { approvedStripeArbitration, approvedStripeDeduction, assertPayoutProvider, payoutBlocked, payoutPostingSelect, payoutReservationAccount, stripePayoutCapture, stripePayoutCaptureInclude } from './payout-eligibility.js';
 import { reconcileBankSettlement } from './stripe-bank-payout-settlement.js';
-import { auditStripeBankSettlement } from './stripe-bank-payout-audit.js';
+import { auditStripeBankSettlement, matchesStripeTransferPosting } from './stripe-bank-payout-audit.js';
 import { recordConfirmedStripeTransfer } from './stripe-transfer-settlement.js';
 import { assertNoManualSandboxPayout } from './manual-sandbox-payouts.js';
 
@@ -103,6 +104,21 @@ async function loadPayout(tx: Prisma.TransactionClient, id: string) {
 }
 
 type Payout = Awaited<ReturnType<typeof loadPayout>>;
+
+function bankTransfer(payout: Payout) {
+  const [transfer] = payout.stripeTransfers;
+  if (!transfer?.providerTransferId || !transfer.journalId || transfer.status !== 'transferred' || transfer.reversedMinor !== 0 ||
+    transfer.amountMinor !== payout.netMinor || transfer.destination.providerId !== payout.providerId ||
+    transfer.destination.destinationRevision !== payout.destinationRevision || payout.providerId !== payout.booking.providerId) return null;
+  return {
+    transfer,
+    evidenceTarget: {
+      id: transfer.id, amountMinor: transfer.amountMinor, providerTransferId: transfer.providerTransferId,
+      destinationLinkId: transfer.destinationLinkId, journalId: transfer.journalId, reservedAccountId: transfer.reservedAccountId,
+      stripeAccountId: transfer.destination.stripeAccountId, platformAccountId: transfer.destination.platformAccountId,
+    },
+  };
+}
 
 function transferTarget(payout: Payout, retryOfTransferId?: string) {
   const [latest, previous] = payout.stripeTransfers;
@@ -217,18 +233,15 @@ export function makeStripePayoutTransfersController(auth: AuthService) {
   }
 
   async function readBankEvidence(actor: Identity, payout: Payout, bankPayoutId: string) {
-    const attempt = payout.stripeTransfers[0];
-    if (!attempt?.providerTransferId || !attempt.journalId || attempt.status !== 'transferred' || attempt.reversedMinor !== 0) {
-      throw new PublicError(409, 'STRIPE_BANK_PAYOUT_NOT_ELIGIBLE', 'A recorded, unreversed Stripe transfer is required.');
+    const attempt = bankTransfer(payout);
+    if (!attempt) {
+      throw new PublicError(409, 'STRIPE_BANK_PAYOUT_NOT_ELIGIBLE', 'Review the recorded transfer and its approved destination.');
     }
     const key = config.STRIPE_TEST_SECRET_KEY;
     if (!key) throw new PublicError(503, 'STRIPE_TRANSFERS_DISABLED', 'Stripe test transfer verification is unavailable.');
     await auth.limits.check('stripe-bank-payout-admin', actor.user.id, 10, 60);
     await auth.limits.check('stripe-bank-payout-shared', 'shared', 20, 60);
-    const { payoutFailed, ...evidence } = await checkStripeBankPayout(key, {
-      id: attempt.id, amountMinor: attempt.amountMinor, providerTransferId: attempt.providerTransferId,
-      stripeAccountId: attempt.destination.stripeAccountId, platformAccountId: attempt.destination.platformAccountId,
-    }, bankPayoutId);
+    const { payoutFailed, ...evidence } = await checkStripeBankPayout(key, attempt.evidenceTarget, bankPayoutId);
     return { attempt, evidence, payoutFailed };
   }
 
@@ -256,12 +269,11 @@ export function makeStripePayoutTransfersController(auth: AuthService) {
       const bankPayoutId = parse(stripeBankPayoutId, rawBankPayoutId);
       const payout = await loadPayout(db, parse(uuid, rawId));
       const { attempt, evidence } = await readBankEvidence(actor, payout, bankPayoutId);
-      const reference = { transferId: attempt.id, bankPayoutId, stripeAccountId: attempt.destination.stripeAccountId };
-      if (evidence.status === 'included') {
-        const current = (await loadPayout(db, payout.id)).stripeTransfers[0];
-        if (current?.id !== attempt.id || current.status !== 'transferred' || current.reversedMinor !== 0) {
-          return { ...reference, ...evidence, status: 'review_required', balanceTransactionId: null };
-        }
+      const { id: transferId, stripeAccountId } = attempt.evidenceTarget;
+      const reference = { transferId, bankPayoutId, stripeAccountId };
+      const current = bankTransfer(await loadPayout(db, payout.id));
+      if (!isDeepStrictEqual(current?.evidenceTarget, attempt.evidenceTarget)) {
+        return { ...reference, status: 'review_required', stripePayoutStatus: null, balanceTransactionId: null };
       }
       return { ...reference, ...evidence };
     }
@@ -282,15 +294,31 @@ export function makeStripePayoutTransfersController(auth: AuthService) {
     @Header('Cache-Control', 'private, no-store')
     @ApiParam({ name: 'id', format: 'uuid' })
     @ApiParam({ name: 'settlementId', format: 'uuid' })
+    @ApiQuery({ name: 'verifyProvider', required: false, enum: ['true', 'false'] })
     @ApiOkResponse({ schema: schema(stripeBankSettlementAudit) })
-    async bankSettlementAudit(@Req() req: Request, @Param('id') rawId: string, @Param('settlementId') rawSettlementId: string) {
-      await admin(req);
+    async bankSettlementAudit(
+      @Req() req: Request, @Param('id') rawId: string, @Param('settlementId') rawSettlementId: string,
+      @Query('verifyProvider') rawVerifyProvider: unknown,
+    ) {
+      const actor = await admin(req);
       const payoutId = parse(uuid, rawId);
       const settlementId = parse(uuid, rawSettlementId);
-      return db.$transaction(async tx => {
+      const verifyProvider = parse(z.enum(['true', 'false']).optional(), rawVerifyProvider) === 'true';
+      const readAudit = () => db.$transaction(async tx => {
         const payout = await loadPayout(tx, payoutId);
         return auditStripeBankSettlement(tx, payout, settlementId);
       }, { isolationLevel: 'RepeatableRead' });
+      const original = await readAudit();
+      if (!verifyProvider || !original.reversalEvidence) return original.audit;
+
+      const key = config.STRIPE_TEST_SECRET_KEY;
+      if (!key) return { ...original.audit, providerReversalStatus: 'unavailable' };
+      await auth.limits.check('stripe-bank-reversal-audit-admin', actor.user.id, 10, 60);
+      await auth.limits.check('stripe-bank-reversal-audit-shared', 'shared', 20, 60);
+      const providerReversalStatus = await checkStripeBankReversal(key, original.reversalEvidence);
+      await admin(req);
+      const current = await readAudit();
+      return { ...current.audit, providerReversalStatus: isDeepStrictEqual(current, original) ? providerReversalStatus : 'changed' };
     }
 
     @Post('bank-settlements')
@@ -306,11 +334,18 @@ export function makeStripePayoutTransfersController(auth: AuthService) {
       const { attempt, evidence, payoutFailed } = await readBankEvidence(actor, source, bankPayoutId);
       const settlement = await db.$transaction(async tx => {
         const { payout, operator } = await lockPayout(tx, source, actor);
-        const current = payout.stripeTransfers[0];
-        if (current?.id !== attempt.id || current.status !== 'transferred' || current.reversedMinor !== 0) {
+        const current = bankTransfer(payout);
+        if (!current || !isDeepStrictEqual(current.evidenceTarget, attempt.evidenceTarget)) {
           throw new PublicError(409, 'STRIPE_BANK_PAYOUT_NOT_ELIGIBLE', 'The Stripe transfer changed. Review its current state.');
         }
-        return reconcileBankSettlement(tx, payout, current, bankPayoutId, { ...evidence, payoutFailed }, operator.user.id);
+        const [reserve, journal] = await Promise.all([
+          payoutReservationAccount(tx, payout),
+          tx.journalTransaction.findUnique({ where: { id: current.evidenceTarget.journalId }, select: payoutPostingSelect }),
+        ]);
+        if (!reserve || !matchesStripeTransferPosting(payout, { ...current.transfer, journal }, reserve)) {
+          throw new PublicError(409, 'STRIPE_BANK_SETTLEMENT_NOT_ELIGIBLE', 'Review the Stripe transfer journal and payout reserve.');
+        }
+        return reconcileBankSettlement(tx, payout, current.transfer, reserve, bankPayoutId, { ...evidence, payoutFailed }, operator.user.id);
       });
       return { evidence, settlement: settlement ? presentBankSettlement(settlement) : null };
     }

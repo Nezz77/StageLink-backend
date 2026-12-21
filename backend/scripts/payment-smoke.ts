@@ -44,6 +44,7 @@ const reconciliation = z.object({
   orderId: z.uuid(), gateway: paymentGateway.nullable(),
   localStatus: z.enum(['open', 'pending', 'failed', 'cancelled', 'paid', 'review']), localCaptureRecorded: z.boolean(),
   captureEvidence: z.enum(['signed_callback', 'audited_recovery', 'unverified']).nullable(),
+  stripeChargeCurrency: stripeCurrency.optional(),
   providerStatus, assessment: z.enum(['consistent', 'needs_review', 'inconclusive']), checkedAt: z.iso.datetime(),
   reviewRefund: z.object({ id: z.uuid(), settlementVerified: z.boolean() }).optional(),
 });
@@ -59,9 +60,6 @@ const receiptAudit = z.object({
     pdfIntegrity: z.enum(['verified', 'not_ready', 'unavailable', 'legacy_unverified', 'mismatch']),
   }),
 });
-const payHereRefundAudit = z.object({ recovery: z.object({
-  executionId: z.uuid(), amountMinor: z.number().int().positive(), journalId: z.uuid(), observedAt: z.iso.datetime(),
-}).nullable() });
 export const settledRefundAudit = z.object({
   executionId: z.uuid(), gateway: paymentGateway, currency: z.literal('LKR'), environment: z.literal('sandbox'),
   amountMinor: z.number().int().positive(), source: z.enum(['provider', 'audited_recovery']).nullable(),
@@ -205,10 +203,13 @@ export async function runPaymentSmoke(config: ReturnType<typeof paymentSmokeConf
     if ('failure' in result) return unavailable(check, result);
     const row = result.value;
     const matchesFixture = row.orderId === orderId && row.gateway === gateway;
+    const requiresLkrCharge = gateway === 'stripe' && config.gateway === 'both';
+    const lkrChargeMatches = row.stripeChargeCurrency === 'LKR';
     const passed = matchesFixture && row.localStatus === 'paid' && row.localCaptureRecorded && row.captureEvidence === 'signed_callback' &&
-      row.providerStatus === 'captured' && row.assessment === 'consistent';
+      row.providerStatus === 'captured' && row.assessment === 'consistent' && (!requiresLkrCharge || lkrChargeMatches);
     return { check, status: passed ? 'pass' : 'review', evidence: {
       matchesFixture, localStatus: row.localStatus, localCaptureRecorded: row.localCaptureRecorded,
+      ...(requiresLkrCharge && { lkrChargeMatches }),
       captureEvidence: row.captureEvidence,
       providerStatus: row.providerStatus, assessment: row.assessment,
     } };
@@ -281,19 +282,6 @@ export async function runPaymentSmoke(config: ReturnType<typeof paymentSmokeConf
     } };
   }
 
-  async function checkPayHereRefund(executionId: string, amountMinor: number): Promise<Check> {
-    const check = 'payhere_refund_recovery_audit';
-    const result = await read(`admin/payhere-refund-executions/${executionId}/recovery`, payHereRefundAudit);
-    if ('failure' in result) return unavailable(check, result);
-    const { recovery } = result.value;
-    const matchesExecution = recovery?.executionId === executionId;
-    const matchesAmount = recovery?.amountMinor === amountMinor;
-    return {
-      check, status: matchesExecution && matchesAmount ? 'pass' : 'review',
-      evidence: { recoveryRecorded: recovery !== null, matchesExecution, matchesAmount },
-    };
-  }
-
   async function checkBankPayout(payoutOrderId: string, bankPayoutId: string): Promise<Check> {
     const check = 'stripe_bank_payout_settlement';
     const path = `admin/payouts/${payoutOrderId}/stripe-transfer`;
@@ -332,17 +320,29 @@ export async function runPaymentSmoke(config: ReturnType<typeof paymentSmokeConf
     };
   }
 
-  async function checkSettledRefund(fixture: { gateway: Gateway; executionId: string; amountMinor: number }): Promise<Check> {
-    const check = `${fixture.gateway}_refund_provider_and_journal`;
-    const result = await read(`admin/refund-executions/${fixture.gateway}/${fixture.executionId}/audit`, settledRefundAudit);
+  const refundAudits = new Map<string, Promise<ReadResult<z.output<typeof settledRefundAudit>>>>();
+  async function checkSettledRefund(fixture: {
+    gateway: Gateway; executionId: string; amountMinor: number; requireRecovery?: boolean;
+  }): Promise<Check> {
+    const { gateway, executionId, amountMinor, requireRecovery } = fixture;
+    const check = requireRecovery ? 'payhere_refund_recovery_audit' : `${gateway}_refund_provider_and_journal`;
+    const path = `admin/refund-executions/${gateway}/${executionId}/audit`;
+    let pending = refundAudits.get(path);
+    if (!pending) {
+      pending = read(path, settledRefundAudit);
+      refundAudits.set(path, pending);
+    }
+    const result = await pending;
     if ('failure' in result) return unavailable(check, result);
     const row = result.value;
-    const matchesFixture = row.executionId === fixture.executionId && row.gateway === fixture.gateway && row.amountMinor === fixture.amountMinor;
+    const matchesFixture = row.executionId === executionId && row.gateway === gateway && row.amountMinor === amountMinor;
+    const matchesSource = requireRecovery ? row.source === 'audited_recovery' : row.source !== null;
     const receiptPdfIntegrity = row.receiptPdfIntegrity ?? null;
-    const passed = matchesFixture && row.passed && row.providerStatus === 'confirmed' && row.source !== null &&
+    const passed = matchesFixture && matchesSource && row.passed && row.providerStatus === 'confirmed' &&
       Object.values(row.checks).every(Boolean) && (!config.requireCaptureReceipts || receiptPdfIntegrity === 'verified');
     return { check, status: passed ? 'pass' : 'review', evidence: {
-      matchesFixture, providerStatus: row.providerStatus, source: row.source, receiptPdfIntegrity, ...row.checks,
+      matchesFixture, ...(requireRecovery && { recoveryRecorded: matchesSource }),
+      providerStatus: row.providerStatus, source: row.source, receiptPdfIntegrity, ...row.checks,
     } };
   }
 
@@ -383,7 +383,7 @@ export async function runPaymentSmoke(config: ReturnType<typeof paymentSmokeConf
       ...(config.recoveryOrder ? [checkCaptureReceipt(config.recoveryOrder, 'audited_recovery', config.gateway === 'both' ? undefined : config.gateway)] : []),
       ...config.gatewayRecoveries.map(fixture => checkCaptureReceipt(fixture.orderId, 'audited_recovery', fixture.provider)),
     ] : []),
-    ...(payHereRefund ? [checkPayHereRefund(payHereRefund.executionId, payHereRefund.amountMinor)] : []),
+    ...(payHereRefund ? [checkSettledRefund({ ...payHereRefund, gateway: 'payhere', requireRecovery: true })] : []),
     ...config.settledRefunds.map(checkSettledRefund),
     ...(config.stripeReviewRefund ? [checkStripeReviewRefund(config.stripeReviewRefund)] : []),
     ...(stripeBankPayout ? [checkBankPayout(stripeBankPayout.payoutOrderId, stripeBankPayout.bankPayoutId)] : []),

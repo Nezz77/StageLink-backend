@@ -71,6 +71,7 @@ const oauthToken = z.object({
   access_token: z.string().regex(/^[A-Za-z0-9._~-]{1,512}$/), token_type: z.string().regex(/^bearer$/i),
   scope: z.literal('SANDBOX'), expires_in: z.number().int().min(1).max(86_400),
 });
+const invalidPayHereToken = z.object({ error: z.literal('invalid_token') });
 const retrieval = z.object({ status: z.number().int(), data: z.array(z.unknown()).nullable() });
 const payHereStatus = {
   RECEIVED: 'captured',
@@ -94,8 +95,9 @@ const payHerePayment = z.object({
 });
 
 export function makePayHereSandboxClient(appId: string | undefined, appSecret: string | undefined, send = fetch) {
-  let cached: { token: string; reuseUntil: number } | undefined;
-  let opening: Promise<string> | undefined;
+  type Access = { token: string; reuseUntil: number };
+  let cached: Access | undefined;
+  let opening: Promise<Access> | undefined;
 
   async function openToken() {
     const response = await send(sandbox + 'oauth/token', {
@@ -109,18 +111,26 @@ export function makePayHereSandboxClient(appId: string | undefined, appSecret: s
     if (!response.ok) throw new Error('PayHere sandbox authentication failed.');
     const result = oauthToken.parse(await response.json());
     cached = { token: result.access_token, reuseUntil: Date.now() + Math.max(0, result.expires_in - 10) * 1000 };
-    return cached.token;
+    return cached;
+  }
+
+  async function request(url: string | URL, body?: string) {
+    if (!appId || !appSecret) throw new Error('PayHere sandbox credentials unavailable.');
+    if (!cached || cached.reuseUntil <= Date.now()) opening ??= openToken().finally(() => { opening = undefined; });
+    const access = opening ? await opening : cached!;
+    const response = await send(url, {
+      method: body === undefined ? 'GET' : 'POST', redirect: 'error', signal: AbortSignal.timeout(8000), body,
+      headers: { Authorization: 'Bearer ' + access.token, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+    });
+    const tokenRejected = response.status === 401 &&
+      invalidPayHereToken.safeParse(await response.json().catch(() => null)).success;
+    if (tokenRejected && cached === access) cached = undefined;
+    return { response, tokenRejected };
   }
 
   async function merchant(url: string | URL, body?: string) {
-    if (!appId || !appSecret) throw new Error('PayHere sandbox credentials unavailable.');
-    if (!cached || cached.reuseUntil <= Date.now()) opening ??= openToken().finally(() => { opening = undefined; });
-    const token = opening ? await opening : cached!.token;
-    const response = await send(url, {
-      method: body ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(8000), body,
-      headers: { Authorization: 'Bearer ' + token, ...(body ? { 'Content-Type': 'application/json' } : {}) },
-    });
-    if (response.status === 401 && cached?.token === token) cached = undefined;
+    const first = await request(url, body);
+    const { response } = first.tokenRejected && body === undefined ? await request(url) : first;
     if (!response.ok) throw new Error('PayHere sandbox request failed.');
     return response.json();
   }

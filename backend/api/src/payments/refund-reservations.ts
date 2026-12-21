@@ -1,19 +1,20 @@
-import type { Prisma } from '../../../generated/prisma/client.js';
+import type { Booking, ManualPayHereRefundEvidence, Prisma } from '../../../generated/prisma/client.js';
 import { notifyUsers } from '../../../shared/notifications.js';
 import { openAccount, postedBalance, postJournal } from '../../../shared/payments/journal.js';
 import { PublicError } from '../auth/errors.js';
 import type { Identity } from '../auth/service.js';
+import { capturePostingSelect, matchesCapturePosting } from './capture.js';
 
 const refundOrderInclude = {
   manualPayHereRefunds: { select: { id: true }, take: 1 },
   stripeAttempt: { select: {
     id: true, sessionId: true, expiresAt: true, journalId: true,
     chargeCurrency: true, chargeAmountMinor: true,
-    journal: { select: { source: true, reference: true, postedAt: true } },
+    journal: { select: capturePostingSelect },
   } },
   payhereAttempt: { select: { id: true, events: {
     where: { statusCode: '2' },
-    select: { reportedPaymentId: true, journalId: true, journal: { select: { source: true, reference: true, postedAt: true } } },
+    select: { reportedPaymentId: true, journalId: true, journal: { select: capturePostingSelect } },
   } } },
 } satisfies Prisma.PaymentOrderInclude;
 
@@ -127,8 +128,8 @@ export function payHereRefundCapture(target: RefundTarget) {
   const order = target.order;
   const attempt = order?.payhereAttempt;
   const event = attempt?.events[0];
-  if (!target.approved || !order || order.stripeAttempt || !attempt || !event?.journal?.postedAt ||
-    event.journal.source !== 'payhere.sandbox.capture' || event.journal.reference !== attempt.id) return null;
+  if (!target.approved || !order || order.stripeAttempt || !attempt || !event ||
+    !matchesCapturePosting(order, 'payhere', attempt.id, event.journal)) return null;
   return { order, attemptId: attempt.id, paymentId: event.reportedPaymentId };
 }
 
@@ -178,11 +179,41 @@ export function requireRecentIndependentAdmin(actor: Identity, booking: { custom
   }
 }
 
+export const manualPayHereReviewSelect = {
+  decision: true, recordedBy: true, recordedAt: true, reviewedBy: true, reviewedAt: true, captureObservedAt: true,
+} as const satisfies Prisma.ManualPayHereRefundEvidenceSelect;
+
+export function independentlyReviewedManualPayHereRefund(
+  row: Pick<ManualPayHereRefundEvidence, keyof typeof manualPayHereReviewSelect>,
+  booking: Pick<Booking, 'customerId' | 'providerId'>,
+) {
+  const participants = [booking.customerId, booking.providerId];
+  return Boolean(row.decision === 'confirmed' && row.reviewedBy && row.reviewedAt && row.captureObservedAt &&
+    row.recordedBy !== row.reviewedBy && !participants.includes(row.recordedBy) && !participants.includes(row.reviewedBy) &&
+    row.recordedAt <= row.captureObservedAt && row.captureObservedAt <= row.reviewedAt);
+}
+
 export const refundPosting = {
   stripe: { source: 'stripe.test.refund.settle', scope: 'gateway:stripe:test' },
   payhere: { source: 'payhere.sandbox.refund.settle', scope: 'gateway:payhere:sandbox' },
   'payhere-manual': { source: 'payhere.sandbox.manual.refund.settle', scope: 'sandbox:payhere:manual-refunds' },
 } as const;
+
+export type RefundSettlementReserve = Pick<ReserveFunding, 'purpose' | 'scope'>;
+
+export function matchesRefundSettlement(
+  posting: Prisma.JournalTransactionGetPayload<{ select: typeof capturePostingSelect }> | null,
+  gateway: keyof typeof refundPosting, reference: string | null, amountMinor: number, reserve: RefundSettlementReserve,
+) {
+  const { source, scope } = refundPosting[gateway];
+  if (!reference || amountMinor <= 0 || !posting?.postedAt || posting.source !== source || posting.reference !== reference ||
+    posting.currency !== 'LKR' || posting.purpose !== reserve.purpose || posting.entries.length !== 2) return false;
+  const amount = BigInt(amountMinor);
+  return posting.entries.some(entry =>
+    entry.account.kind === 'reserved' && entry.account.scope === reserve.scope && entry.amountMinor === -amount) &&
+    posting.entries.some(entry =>
+      entry.account.kind === 'clearing' && entry.account.scope === scope && entry.amountMinor === amount);
+}
 
 export async function settleRefund(
   tx: Prisma.TransactionClient, booking: { id: string; customerId: string; providerId: string }, reserved: Reserved, gateway: keyof typeof refundPosting,

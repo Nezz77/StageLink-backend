@@ -7,6 +7,7 @@ import { createApp } from '../api/src/app.js';
 import { csrfFor } from '../api/src/auth/security.js';
 import { analyticsPeriod, readAnalytics } from '../api/src/operations/analytics.js';
 import { recordCapture } from '../api/src/payments/capture.js';
+import { approvedManualPayHereArbitration, approvedManualPayHereDeduction } from '../api/src/payments/payhere-payout-eligibility.js';
 import { payoutStatementSmokeConfig, runPayoutStatementSmoke } from '../scripts/payout-statement-smoke.js';
 import { documentKey, processBookingDocuments, renderBookingDocument } from '../shared/booking-documents.js';
 import { readConfig } from '../shared/config.js';
@@ -41,6 +42,8 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
   let feeEvidenceUnavailable = false;
   let feeChargeDisputed = false;
   let feeProviderReads = 0;
+  let stripeProviderRequests = 0;
+  let payHereProviderRequests = 0;
   const submissions: string[] = [];
   const damageRefundMinor = 120001;
   const usdChargeMinor = 425;
@@ -67,6 +70,7 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
   t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : input);
     if (url.hostname === 'sandbox.payhere.lk') {
+      payHereProviderRequests++;
       if (url.pathname.endsWith('/oauth/token')) return Response.json({
         scope: 'SANDBOX', expires_in: 599, access_token: 'fixture-token', token_type: 'bearer',
       });
@@ -91,6 +95,7 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       return Response.json({ status: 1, data: providerRefundId });
     }
     if (url.hostname !== 'api.stripe.com') return localFetch(input, init);
+    stripeProviderRequests++;
     if (url.pathname.startsWith('/v1/checkout/sessions/')) {
       return Response.json(checkoutSessions.get(url.pathname.split('/').at(-1)!));
     }
@@ -186,12 +191,13 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     } });
     refundId = refund.id;
 
-    async function stripeCapture(tx: Parameters<typeof recordCapture>[0], order: Parameters<typeof recordCapture>[1], intent: string) {
+    async function stripeCapture(tx: Parameters<typeof recordCapture>[0], order: Parameters<typeof recordCapture>[1], intent: string, postedMinor = order.amountMinor) {
       captureAmounts.set(intent, order.amountMinor);
       const sessionId = 'cs_test_' + randomUUID().replaceAll('-', '');
       const expiresAt = new Date(Math.floor(Date.now() / 1000 + 2100) * 1000);
       const inUsd = intent === 'pi_service';
-      const journalId = await recordCapture(tx, order, 'stripe', sessionId, 'paid', new Date(), inUsd ? originalStripeIssuer : undefined);
+      const journalId = await recordCapture(tx, { ...order, amountMinor: postedMinor }, 'stripe', sessionId, 'paid', new Date(),
+        inUsd ? originalStripeIssuer : undefined);
       const attempt = await tx.stripeAttempt.create({ data: {
         orderId: order.id, sessionId, journalId, createdAt: new Date(), expiresAt, returnUrl: 'https://stage.test',
         ...(inUsd ? { chargeCurrency: 'USD', chargeAmountMinor: usdChargeMinor, currencyRateUpdatedAt: new Date() } : {}),
@@ -204,11 +210,11 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       });
     }
 
-    async function payHereCapture(tx: Parameters<typeof recordCapture>[0], order: Parameters<typeof recordCapture>[1], capturedPaymentId: string) {
+    async function payHereCapture(tx: Parameters<typeof recordCapture>[0], order: Parameters<typeof recordCapture>[1], capturedPaymentId: string, postedMinor = order.amountMinor) {
       const attempt = await tx.payHereAttempt.create({ data: {
         orderId: order.id, createdAt: new Date(), expiresAt: new Date(Date.now() + 60_000),
       } });
-      const journalId = await recordCapture(tx, order, 'payhere', attempt.id, 'paid', new Date(), originalPayHereIssuer);
+      const journalId = await recordCapture(tx, { ...order, amountMinor: postedMinor }, 'payhere', attempt.id, 'paid', new Date(), originalPayHereIssuer);
       await tx.payHereEvent.create({ data: { attemptId: attempt.id, statusCode: '2', reportedPaymentId: capturedPaymentId, journalId } });
       payHereAttemptId = attempt.id;
       activePayHerePaymentId = capturedPaymentId;
@@ -232,13 +238,15 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     async function reserve(
       purpose: 'advance' | 'deposit' | 'balance', gateway: 'stripe' | 'payhere' = 'stripe',
       targetBooking = booking, targetRefund = refund, capturedPaymentId = paymentId, wrongFundingBookingId?: string,
+      captureDelta = 0,
     ) {
       return deps.db.$transaction(async tx => {
         const order = await tx.paymentOrder.create({ data: { bookingId: targetBooking.id, purpose, amountMinor: 150001, status: 'paid' } });
         if (gateway === 'stripe') {
-          await stripeCapture(tx, order, wrongFundingBookingId ? 'pi_wrong_funding' : purpose === 'advance' ? 'pi_service' : 'pi_deposit');
+          await stripeCapture(tx, order, wrongFundingBookingId ? 'pi_wrong_funding' : purpose === 'advance' ? 'pi_service' : 'pi_deposit',
+            order.amountMinor + captureDelta);
         } else {
-          await payHereCapture(tx, order, capturedPaymentId);
+          await payHereCapture(tx, order, capturedPaymentId, order.amountMinor + captureDelta);
         }
         const fund = { currency: 'LKR', purpose: purpose === 'deposit' ? 'deposit' as const : 'service' as const };
         const available = await openAccount(tx, {
@@ -452,6 +460,18 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     const balance = await reserve('balance', 'payhere');
     const payHerePath = path(balance.id).replace(/stripe-execution$/, 'payhere-execution');
     const submitPayHere = () => fetch(payHerePath, { method: 'POST', headers: admin.headers, body: '{}' });
+    const refundGatewayKey = createHmac('sha256', Buffer.from(config.AUTH_JWT_SECRET, 'hex')).update('payhere').digest('hex');
+    for (const method of ['FRIMI', undefined]) {
+      payHereMethod = method;
+      const ineligible = await submitPayHere();
+      assert.equal(ineligible.status, 409, 'Booking refunds require authenticated card evidence');
+      assert.equal((await ineligible.json()).code, 'PAYHERE_CARD_PAYMENT_REQUIRED');
+    }
+    assert.equal(payHereSubmissions, 0);
+    assert.equal((await (await fetch(payHerePath, admin)).json()).execution, null);
+    assert.equal(await postedBalance(deps.db, balance.accountId), 150001n);
+    await deps.redis.del(`${config.AUTH_RATE_PREFIX}:reconciliation-gateway:${refundGatewayKey}`);
+    payHereMethod = 'VISA';
     const accepted = await submitPayHere();
     assert.equal(accepted.status, 200);
     assert.equal((await accepted.json()).state, 'pending');
@@ -462,6 +482,11 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.equal((await dashboard()).settled.refundedMinor, '300002');
 
     payHereStatus = 'REFUNDED';
+    payHereMethod = 'FRIMI';
+    assert.equal((await (await submitPayHere()).json()).state, 'pending');
+    assert.equal(await postedBalance(deps.db, balance.accountId), 150001n);
+    await deps.redis.del(`${config.AUTH_RATE_PREFIX}:reconciliation-gateway:${refundGatewayKey}`);
+    payHereMethod = 'VISA';
     const payHereSettled = await (await submitPayHere()).json();
     assert.equal(payHereSettled.state, 'succeeded');
     assert.equal(payHereSubmissions, 1);
@@ -474,13 +499,15 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.equal(completedPayHere.paymentId, paymentId);
     assert.equal(completedPayHere.providerRefundId, String(firstProviderRefundId));
     assert.equal(completedPayHere.settlement?.source, 'payhere.sandbox.refund.settle');
-    const refundGatewayKey = createHmac('sha256', Buffer.from(config.AUTH_JWT_SECRET, 'hex')).update('payhere').digest('hex');
     await deps.redis.del(`${config.AUTH_RATE_PREFIX}:reconciliation-gateway:${refundGatewayKey}`);
     const payHereEvidence = await (await audited('payhere', completedPayHere.id)).json();
     assert.deepEqual(payHereEvidence, {
       executionId: completedPayHere.id, gateway: 'payhere', environment: 'sandbox', currency: 'LKR', amountMinor: 150001,
       source: 'provider', providerStatus: 'confirmed', checks: verifiedChecks, receiptPdfIntegrity: 'not_ready', passed: true,
     });
+    payHereMethod = undefined;
+    assert.deepEqual(await (await audited('payhere', completedPayHere.id)).json(), { ...payHereEvidence, providerStatus: 'unconfirmed', passed: false });
+    payHereMethod = 'VISA';
     payHereStatus = 'CHARGEBACKED';
     assert.deepEqual(await (await audited('payhere', completedPayHere.id)).json(), { ...payHereEvidence, providerStatus: 'unconfirmed', passed: false });
     payHereStatus = 'REFUNDED';
@@ -1025,6 +1052,15 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.deepEqual(await (await audited('payhere', uncertain.id)).json(), {
       ...payHereEvidence, executionId: uncertain.id, source: 'audited_recovery',
     });
+    await resetPayHereLimit();
+    payHereStatus = 'REFUND PROCESSING';
+    const recoveryAuditReader = await fixture('admin');
+    const freshRecoveryAudit = await fetch(auditPath('payhere', uncertain.id), recoveryAuditReader);
+    assert.equal(freshRecoveryAudit.status, 200, await freshRecoveryAudit.clone().text());
+    assert.deepEqual(await freshRecoveryAudit.json(), {
+      ...payHereEvidence, executionId: uncertain.id, source: 'audited_recovery', providerStatus: 'unconfirmed', passed: false,
+    });
+    payHereStatus = 'REFUNDED';
     const recoveredReceipt = await refundReceipt(uncertain.id);
     assert.equal(recoveredReceipt.sourceId, recovery.journalId);
     // Rebuild a synthetic receipt using the routine shared by the trigger and historical backfill.
@@ -1154,6 +1190,16 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
 
     const manualRecorder = await fixture('admin');
     const manualReviewer = await fixture('admin');
+    async function withSyntheticRefundParty(bookingId: string, customerId: string, check: () => Promise<void>) {
+      const booking = await deps.db.booking.findUniqueOrThrow({ where: { id: bookingId }, select: { customerId: true } });
+      await deps.db.booking.update({ where: { id: bookingId }, data: { customerId } });
+      try {
+        await check();
+      } finally {
+        await deps.db.booking.update({ where: { id: bookingId }, data: { customerId: booking.customerId } });
+      }
+    }
+
     const manualPath = (orderId: string) => base + 'admin/payment-orders/' + orderId + '/manual-payhere-refunds';
     const auditManual = (orderId: string, evidenceId: string, actor = manualReviewer) =>
       fetch(manualPath(orderId) + '/' + evidenceId + '/audit', actor);
@@ -1281,6 +1327,27 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.equal(manualDepositView.claim.payHereRefundState, null);
     assert.doesNotMatch(JSON.stringify(manualDepositView), /fixture-/i);
     assert.equal(BigInt((await dashboard(renter)).settled.refundedMinor) - BigInt(beforeManual.settled.refundedMinor), BigInt(damageRefundMinor));
+    const discardRefundConflict = new Error('Discard the synthetic manual refund review conflict');
+    const adminBeforeConflict = BigInt((await readAnalytics(deps.db, reportPeriod)).settled.refundedMinor!);
+    for (const conflict of ['recorder', 'reviewer', 'capture_time'] as const) {
+      await assert.rejects(deps.db.$transaction(async tx => {
+        if (conflict === 'capture_time') {
+          // Create a legacy fixture without mutating a completed review in place.
+          const record = await tx.manualPayHereRefundEvidence.delete({ where: { id: evidence.id } });
+          await tx.manualPayHereRefundEvidence.create({
+            data: { ...record, captureObservedAt: new Date(record.recordedAt.getTime() - 1) },
+          });
+        } else {
+          await tx.booking.update({
+            where: { id: partial.bookingId }, data: { customerId: conflict === 'recorder' ? manualRecorder.id : manualReviewer.id },
+          });
+        }
+        assert.equal((await readAnalytics(tx, reportPeriod, renter.id)).settled.refundedMinor, beforeManual.settled.refundedMinor);
+        const administrator = (await readAnalytics(tx, reportPeriod)).settled;
+        assert.equal(adminBeforeConflict - BigInt(administrator.refundedMinor!), BigInt(damageRefundMinor));
+        throw discardRefundConflict;
+      }), error => error === discardRefundConflict);
+    }
     const discardAllocationMismatch = new Error('Discard the synthetic refund allocation mismatch');
     await assert.rejects(deps.db.$transaction(async tx => {
       const administratorTotals = (await readAnalytics(tx, reportPeriod)).settled;
@@ -1341,6 +1408,19 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       assert.equal(settled.state, 'settled');
       return { route, settled };
     }
+    await withSyntheticRefundParty(partial.bookingId, manualRecorder.id, async () => {
+      assert.equal(await approvedManualPayHereDeduction(deps.db, partial.id, partial.bookingId), null,
+        'a rental refund recorded by a booking participant is not independent');
+      const review = await (await auditManual(depositOrderId, evidence.id)).json();
+      assert.equal(review.passed, false);
+      assert.equal(review.checks.independentReview, false);
+      const claim = await (await fetch(base + 'bookings/' + partial.bookingId + '/damage-claim', renter)).json();
+      assert.equal(claim.claim.manualPayHereRefundState, 'review_required');
+      const blocked = await mark('admin/damage-claims/' + partial.id + '/payout', { destinationRevision: 1 }, admin);
+      assert.equal(blocked.status, 409);
+      assert.equal((await blocked.json()).code, 'PAYOUT_NOT_ELIGIBLE');
+      assert.equal(await deps.db.payoutOrder.count({ where: { damageClaimId: partial.id } }), 0);
+    });
     const deductionResponse = await reserveDeduction(partial.id);
     assert.equal(deductionResponse.status, 200, await deductionResponse.clone().text());
     const deductionPayout = await deductionResponse.json();
@@ -1364,12 +1444,68 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.equal((await (await executePayHereArbitration(payHerePartial.decision.id, fullAwardSource.id, awardGatewayAdmin)).json()).state, 'pending');
     payHereStatus = 'REFUNDED';
     assert.equal((await (await executePayHereArbitration(payHerePartial.decision.id, fullAwardSource.id, awardGatewayAdmin)).json()).state, 'succeeded');
+    const discardWrongPayHereSettlement = new Error('Discard the synthetic PayHere settlement');
+    await assert.rejects(deps.db.$transaction(async tx => {
+      const execution = await tx.payHereRefundExecution.findUniqueOrThrow({
+        where: { arbitrationId_orderId: { arbitrationId: payHerePartial.decision.id, orderId: fullAwardSource.id } },
+      });
+      const fund = { currency: 'LKR', purpose: 'service' } as const;
+      const unrelated = await openAccount(tx, { ...fund, kind: 'clearing', scope: 'test:award-refund:' + execution.id });
+      const gateway = await openAccount(tx, { ...fund, kind: 'clearing', scope: 'gateway:payhere:sandbox' });
+      const reference = String(providerRefundId + 1);
+      const settlementId = await postJournal(tx, { ...fund, source: 'payhere.sandbox.refund.settle', reference }, [
+        { accountId: unrelated.id, amountMinor: -BigInt(execution.amountMinor) },
+        { accountId: gateway.id, amountMinor: BigInt(execution.amountMinor) },
+      ]);
+      await tx.payHereRefundExecution.update({ where: { id: execution.id }, data: { providerRefundId: reference, settlementId } });
+      assert.equal(await approvedManualPayHereArbitration(tx, payHerePartial.decision.id, fullAwardSource.bookingId), null,
+        'the gateway refund must debit the approved arbitration reserve');
+      throw discardWrongPayHereSettlement;
+    }), error => error === discardWrongPayHereSettlement);
+    await withSyntheticRefundParty(payHerePartial.bookingId, manualReviewer.id, async () => {
+      assert.equal(await approvedManualPayHereArbitration(deps.db, payHerePartial.decision.id, payHerePartial.bookingId), null,
+        'an arbitration refund reviewed by a booking participant is not independent');
+      const award = await (await fetch(base + 'arbitrations/' + payHerePartial.decision.id, arbitrationProvider)).json();
+      assert.equal(award.execution, 'review_required');
+      assert.equal(award.refundItems.find((item: { orderId: string }) => item.orderId === partialSource.id).manualPayHereRefundState,
+        'review_required');
+      assert.equal((await reserveAward(payHerePartial.decision.id)).status, 409);
+    });
     const awardPayoutResponse = await reserveAward(payHerePartial.decision.id);
     assert.equal(awardPayoutResponse.status, 200, await awardPayoutResponse.clone().text());
     const awardPayout = await awardPayoutResponse.json();
     assert.equal(awardPayout.netMinor, payHerePartial.decision.payoutMinor);
     assert.equal(awardPayout.platformFeeMinor, payHerePartial.decision.feeMinor);
     const beforeAwardPayout = (await dashboard(arbitrationProvider)).settled;
+    const incorrectManualSettlement = await deps.db.$transaction(async tx => {
+      const fund = { currency: 'LKR', purpose: 'service' } as const;
+      const wrongDebit = await openAccount(tx, { ...fund, kind: 'clearing', scope: 'test:wrong-debit:' + awardPayout.id });
+      const wrongPayee = await openAccount(tx, { ...fund, kind: 'clearing', scope: 'test:wrong-payee:' + awardPayout.id });
+      const id = randomUUID();
+      const journalId = await postJournal(tx, { ...fund, source: 'payout.sandbox.manual.settle', reference: id }, [
+        { accountId: wrongDebit.id, amountMinor: -BigInt(awardPayout.netMinor) },
+        { accountId: wrongPayee.id, amountMinor: BigInt(awardPayout.netMinor) },
+      ]);
+      return tx.manualSandboxPayout.create({
+        data: { id, payoutId: awardPayout.id, journalId, testReference: 'SBX-' + randomUUID().toUpperCase(), amountMinor: awardPayout.netMinor,
+          destinationRevision: awardPayout.destinationRevision, recordedBy: admin.id, reviewedBy: manualReviewer.id,
+          reviewedAt: new Date(), recordReason: 'Synthetic transfer with an unrelated debit.',
+          reviewReason: 'Synthetic independent review of the fixture.',
+        },
+      });
+    });
+    try {
+      const mismatched = await fetch(base + 'arbitrations/' + payHerePartial.decision.id, customer);
+      assert.equal(mismatched.status, 200);
+      const state = await mismatched.json();
+      assert.equal(state.execution, 'review_required');
+      assert.equal(state.manualSandboxPayoutState, 'review_required');
+    } finally {
+      await deps.db.$transaction([
+        deps.db.bookingDocument.deleteMany({ where: { sourceId: incorrectManualSettlement.journalId! } }),
+        deps.db.manualSandboxPayout.delete({ where: { id: incorrectManualSettlement.id } }),
+      ]);
+    }
     const awardTransfer = await settlePayout(awardPayout);
     const afterAwardPayout = (await dashboard(arbitrationProvider)).settled;
     assert.equal(BigInt(afterAwardPayout.paidOutMinor) - BigInt(beforeAwardPayout.paidOutMinor), BigInt(awardPayout.netMinor));
@@ -1390,6 +1526,18 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     const statementFor = (journalId: string) => deps.db.bookingDocument.findFirstOrThrow({ where: { sourceId: journalId } });
     const awardStatement = await statementFor(awardTransfer.settled.journalId);
     const reversalStatement = await statementFor(reversedAward.reversal.journalId);
+    const replacementEvidence = await mark(awardTransfer.route + '/corrections', {
+      expectedRevision: 1, testReference: 'SBX-' + randomUUID().toUpperCase(),
+      reason: 'Record a replacement for the reversed fictional arbitration payout.',
+    });
+    assert.equal(replacementEvidence.status, 200, await replacementEvidence.clone().text());
+    assert.equal((await replacementEvidence.json()).state, 'awaiting_review');
+    const replaced = await mark(awardTransfer.route + '/review', {
+      expectedRevision: 2, decision: 'confirm', reason: 'Independently confirm the replacement arbitration settlement.',
+    }, manualReviewer);
+    assert.equal(replaced.status, 200, await replaced.clone().text());
+    assert.equal((await providerDecision()).execution, 'settled');
+    assert.equal((await providerDecision()).manualSandboxPayoutState, 'settled');
     const pendingDocuments = await deps.db.bookingDocument.count({ where: { status: 'pending' } });
     for (let index = 0; index < Math.ceil(pendingDocuments / 4); index++) await processBookingDocuments(deps.db, store);
     await deps.redis.del(`${config.AUTH_RATE_PREFIX}:reconciliation-gateway:${gatewayKey}`);
@@ -1507,6 +1655,10 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     await selectPayHerePayment(partialFeeSource.id);
     const confirmFeeRefund = await reviewManual(partialFeeSource.id, { ...confirmManual, evidenceId: (await manualFeeRefund.json()).id });
     assert.equal(confirmFeeRefund.status, 200, await confirmFeeRefund.clone().text());
+    await withSyntheticRefundParty(feeOnlyPayHere.bookingId, manualReviewer.id, async () => {
+      assert.equal((await mark(feeRoute, feeCommand)).status, 409);
+      assert.equal(await deps.db.manualArbitrationFeeSettlement.count({ where: { arbitrationId: feeDecision.id } }), 0);
+    });
     assert.equal((await reserveAward(feeDecision.id)).status, 409);
     assert.equal((await mark(feeRoute, { ...feeCommand, expectedFeeMinor: 2001 })).status, 409);
     const feeBaseline = (await dashboard(arbitrationProvider)).settled;
@@ -1597,6 +1749,34 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.equal(submissions.length, submissionCount);
     assert.equal(await deps.db.stripeRefundExecution.count({ where: { orderId: wrong.id } }), 0);
     assert.equal(await postedBalance(deps.db, wrong.accountId), 150001n);
+
+    const wrongPayHereCapture = await reserve('balance', 'payhere', wrongBooking, wrongRefund,
+      String(nextPayHerePaymentId++), undefined, 1);
+    await selectPayHerePayment(wrongPayHereCapture.id);
+    payHereStatus = 'REFUNDED';
+    const beforeWrongPayHere = payHereProviderRequests;
+    const beforeWrongPayHereSubmissions = payHereSubmissions;
+    const wrongPayHereResponse = await fetch(
+      base + 'admin/refund-requests/' + wrongRefund.id + '/items/' + wrongPayHereCapture.id + '/payhere-execution',
+      { method: 'POST', headers: admin.headers, body: '{}' },
+    );
+    assert.equal(wrongPayHereResponse.status, 409, await wrongPayHereResponse.clone().text());
+    assert.equal((await wrongPayHereResponse.json()).code, 'PAYHERE_REFUND_NOT_ELIGIBLE');
+    assert.equal(await postedBalance(deps.db, wrongPayHereCapture.accountId), 150001n);
+
+    const wrongStripeCapture = await reserve('deposit', 'stripe', wrongBooking, wrongRefund, paymentId, undefined, 1);
+    const beforeWrongStripe = stripeProviderRequests;
+    const wrongStripeResponse = await fetch(
+      base + 'admin/refund-requests/' + wrongRefund.id + '/items/' + wrongStripeCapture.id + '/stripe-execution',
+      { method: 'POST', headers: admin.headers, body: '{}' },
+    );
+    assert.equal(wrongStripeResponse.status, 409, await wrongStripeResponse.clone().text());
+    assert.equal((await wrongStripeResponse.json()).code, 'STRIPE_REFUND_NOT_ELIGIBLE');
+    assert.equal(await postedBalance(deps.db, wrongStripeCapture.accountId), 150001n);
+    assert.equal(payHereProviderRequests, beforeWrongPayHere, 'invalid captures must be rejected before contacting PayHere');
+    assert.equal(stripeProviderRequests, beforeWrongStripe, 'invalid captures must be rejected before contacting Stripe');
+    assert.equal(payHereSubmissions, beforeWrongPayHereSubmissions);
+    assert.equal(submissions.length, submissionCount);
   } finally {
     release();
     try {
@@ -1613,8 +1793,10 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       }
       for (const bookingId of bookingIds) {
         await deps.db.manualArbitrationFeeSettlement.deleteMany({ where: { arbitration: { dispute: { bookingId } } } });
-        await deps.db.manualSandboxPayoutReversal.deleteMany({ where: { settlement: { payout: { bookingId } } } });
-        await deps.db.manualSandboxPayout.deleteMany({ where: { payout: { bookingId } } });
+        await deps.db.$transaction([
+          deps.db.manualSandboxPayoutReversal.deleteMany({ where: { settlement: { payout: { bookingId } } } }),
+          deps.db.manualSandboxPayout.deleteMany({ where: { payout: { bookingId } } }),
+        ]);
         await deps.db.payoutOrder.deleteMany({ where: { bookingId } });
         await deps.db.manualPayHereRefundEvidence.deleteMany({ where: { order: { bookingId } } });
         await deps.db.payHereRefundExecution.deleteMany({ where: { item: { request: { bookingId } } } });

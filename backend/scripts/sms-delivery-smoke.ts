@@ -8,12 +8,13 @@ const httpsOrigin = z.url({ protocol: /^https$/ }).refine(raw => {
 const uuid = z.uuid().transform(value => value.toLowerCase());
 const token = z.string().max(2048).regex(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
 const count = z.number().int().nonnegative();
+export const smsSmokeRecipientCount = z.string().regex(/^\d{1,3}$/).transform(Number).pipe(count.min(1).max(100));
 const settings = z.object({
   origin: httpsOrigin,
   verificationId: uuid,
   reminderId: uuid,
   campaignId: uuid,
-  expectedRecipients: z.string().regex(/^\d{1,3}$/).transform(Number).pipe(count.min(1).max(100)),
+  expectedRecipients: smsSmokeRecipientCount,
   sessions: z.object({ member: token, admin: token }).strict().refine(({ member, admin }) => member !== admin),
 });
 const verificationHistory = z.object({ items: z.array(z.object({

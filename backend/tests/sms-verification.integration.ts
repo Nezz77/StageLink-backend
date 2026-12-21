@@ -5,6 +5,7 @@ import { SignJWT } from 'jose';
 import { createApp } from '../api/src/app.js';
 import { readConfig } from '../shared/config.js';
 import { resources } from '../shared/resources.js';
+import { TextLk } from '../shared/sms.js';
 import { csrfFor, unseal } from '../api/src/auth/security.js';
 import { processSmsVerifications, payloadContext, contactContext } from '../shared/sms-verification.js';
 const config = readConfig({ ...process.env, AUTH_RATE_PREFIX: 'sms-test-' + randomUUID(), SMS_VERIFICATION_ENABLED: 'true', SMS_HOURLY_LIMIT: '20', TEXTLK_TOKEN: 'fixture-token', TEXTLK_SENDER: 'StageLink' });
@@ -34,14 +35,14 @@ test('SMS verification, encrypted contact, explicit consent and uncertain delive
             if (mode === 'timeout')
                 throw Error('Possible accepted message');
             if (mode === 'reject')
-                return Response.json({ status: 'error', message: 'Rejected' }, { status: 422 });
+                return Response.json({ status: false, message: 'Rejected' });
             return Response.json({ status: true, data: { sms_id: id, recipient: body.recipient } });
         }
         reads++;
         const id = url.pathname.split('/').at(-1)!, message = sent.get(id)!;
         return Response.json({ status: 'success', data: {
             uid: id, to: mode === 'mismatch' ? '94779999999' : message.number,
-            from: 'StageLink', status: mode === 'undelivered' ? 'Undelivered' : 'Delivered',
+            from: 'StageLink', status: mode === 'undelivered' ? 'Undelivered' : mode === 'pending' ? 'Pending' : 'Delivered',
         } });
     })(globalThis.fetch));
     async function actor(verified = true) { const user = await deps.db.authUser.create({ data: { email: randomUUID() + '@stagelink.test', displayName: 'SMS fixture', roles: ['customer'], passwordHash: 'unused', emailVerifiedAt: verified ? new Date() : null } }); users.push(user.id); const session = await deps.db.authSession.create({ data: { userId: user.id, activeRole: 'customer', expiresAt: new Date(Date.now() + 600000) } }); const token = await new SignJWT({ sid: session.id }).setProtectedHeader({ alg: 'HS256', typ: 'JWT' }).setIssuer('stagelink-api').setAudience('stagelink-web').setSubject(user.id).setIssuedAt().setExpirationTime('10m').sign(Buffer.from(config.AUTH_JWT_SECRET, 'hex')); return { id: user.id, headers: { Authorization: 'Bearer ' + token, 'X-CSRF-Token': csrfFor(config.AUTH_JWT_SECRET, session.id), Origin: config.WEB_ORIGIN, 'Content-Type': 'application/json' } }; }
@@ -138,11 +139,18 @@ test('SMS verification, encrypted contact, explicit consent and uncertain delive
         const rejected = await actor();
         mode = 'reject';
         const rejectedId = await request(rejected, '0771234573');
+        const rejectedCode = await code(rejectedId);
         await processSmsVerifications(deps.db, config);
         const afterRejection = sends;
         await processSmsVerifications(deps.db, config);
         assert.equal(sends, afterRejection);
-        assert.equal((await deps.db.smsVerification.findUniqueOrThrow({ where: { id: rejectedId } })).status, 'failed');
+        const rejectedRow = await deps.db.smsVerification.findUniqueOrThrow({ where: { id: rejectedId } });
+        assert.equal(rejectedRow.status, 'failed');
+        assert.equal(rejectedRow.lastCode, 'PROVIDER_REJECTED');
+        assert.equal(rejectedRow.codeDigest, null);
+        assert.equal(rejectedRow.sealedPayload, null);
+        assert.equal((await call(rejected, 'me/sms-contact')).data.pending, null);
+        assert.equal((await call(rejected, 'me/sms-contact/confirm', { challengeId: rejectedId, code: rejectedCode })).status, 400);
         mode = 'accepted';
         const undelivered = await actor(), undeliveredId = await request(undelivered, '0771234574');
         const undeliveredCode = await code(undeliveredId);
@@ -151,6 +159,41 @@ test('SMS verification, encrypted contact, explicit consent and uncertain delive
             where: { id: undeliveredId }, data: { checkedAt: new Date(Date.now() - 60000) },
         });
         assert.equal(awaitingReceipt.status, 'accepted');
+        let releaseOldReceipt!: () => void;
+        let notifyOldReceipt!: () => void;
+        const holdOldReceipt = new Promise<void>(resolve => { releaseOldReceipt = resolve; });
+        const oldReceiptReady = new Promise<void>(resolve => { notifyOldReceipt = resolve; });
+        const provider = new TextLk(config);
+        mode = 'undelivered';
+        const oldPoll = processSmsVerifications(deps.db, config, {
+            send: provider.send.bind(provider),
+            async read(providerId, digest) {
+                const receipt = await provider.read(providerId, digest);
+                assert.equal(receipt.status, 'failed');
+                notifyOldReceipt();
+                await holdOldReceipt;
+                return receipt;
+            },
+        });
+        let latestReceipt;
+        try {
+            await Promise.race([oldReceiptReady, oldPoll.then(() => assert.fail('The first worker did not read a receipt.'))]);
+            mode = 'pending';
+            await processSmsVerifications(deps.db, config);
+            latestReceipt = await deps.db.smsVerification.findUniqueOrThrow({ where: { id: undeliveredId } });
+            assert.equal(latestReceipt.status, 'accepted');
+            assert.ok(latestReceipt.checkedAt! > awaitingReceipt.checkedAt!);
+        } finally {
+            releaseOldReceipt();
+            await oldPoll;
+        }
+        const afterOldPoll = await deps.db.smsVerification.findUniqueOrThrow({ where: { id: undeliveredId } });
+        assert.equal(afterOldPoll.status, 'accepted');
+        assert.deepEqual(afterOldPoll.checkedAt, latestReceipt.checkedAt);
+        assert.equal(afterOldPoll.codeDigest, awaitingReceipt.codeDigest);
+        assert.equal(afterOldPoll.sealedPayload, awaitingReceipt.sealedPayload);
+
+        await deps.db.smsVerification.update({ where: { id: undeliveredId }, data: { checkedAt: new Date(Date.now() - 60000) } });
         mode = 'undelivered';
         const beforeReceipt = sends;
         await processSmsVerifications(deps.db, config);

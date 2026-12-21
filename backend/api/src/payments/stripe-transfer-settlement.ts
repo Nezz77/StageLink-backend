@@ -3,7 +3,7 @@ import { databaseNow } from '../../../shared/database-clock.js';
 import { openAccount, postJournal } from '../../../shared/payments/journal.js';
 import type { ConfirmedStripeTransfer } from '../../../shared/payments/stripe-transfers.js';
 import { payoutFund } from './payout-eligibility.js';
-import { activeBankSettlement, reverseBankSettlement } from './stripe-bank-payout-settlement.js';
+import { activeBankSettlement, reverseBankSettlement, stripeBankLedger } from './stripe-bank-payout-settlement.js';
 
 // The caller holds the booking lock and has matched the observations to this attempt.
 export async function recordConfirmedStripeTransfer(
@@ -23,10 +23,10 @@ export async function recordConfirmedStripeTransfer(
   }
 
   const fund = payoutFund(payout);
-  const clearing = await openAccount(tx, { ...fund, scope: 'gateway:stripe:test', kind: 'clearing' });
+  const clearing = await openAccount(tx, { ...fund, scope: stripeBankLedger.clearing, kind: 'clearing' });
   if (!journalId) {
     const amount = BigInt(current.amountMinor);
-    journalId = await postJournal(tx, { ...fund, source: 'stripe.test.payout.transfer', reference: observed.id }, [
+    journalId = await postJournal(tx, { ...fund, source: stripeBankLedger.transferSource, reference: observed.id }, [
       { accountId: current.reservedAccountId, amountMinor: -amount }, { accountId: clearing.id, amountMinor: amount },
     ]);
   }

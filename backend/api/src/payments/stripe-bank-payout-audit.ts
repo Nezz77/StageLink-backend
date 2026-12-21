@@ -1,9 +1,9 @@
 import type { z } from 'zod';
 import type { PayoutOrder, Prisma } from '../../../generated/prisma/client.js';
 import { documentSnapshot } from '../../../shared/booking-documents.js';
-import { stripeBalanceTransactionId, type stripeBankSettlementAudit } from '../../../shared/payments/stripe-bank-payouts.js';
+import { stripeBalanceTransactionId, type StripeBankReversalEvidence, type stripeBankSettlementAudit } from '../../../shared/payments/stripe-bank-payouts.js';
 import { PublicError } from '../auth/errors.js';
-import { payoutFund, payoutReservationAccount } from './payout-eligibility.js';
+import { payoutFund, payoutReservationAccount, type PayoutLedgerAmounts, type PayoutPosting } from './payout-eligibility.js';
 import { stripeBankLedger } from './stripe-bank-payout-settlement.js';
 
 const journalInclude = { entries: { include: { account: true } } } satisfies Prisma.JournalTransactionInclude;
@@ -16,7 +16,7 @@ type Posting = {
 };
 
 function matchesPosting(
-  journal: Journal | null, fund: ReturnType<typeof payoutFund>, source: string, reference: string, expected: Posting[],
+  journal: PayoutPosting | null, fund: ReturnType<typeof payoutFund>, source: string, reference: string, expected: Posting[],
 ) {
   return Boolean(journal?.postedAt && journal.source === source && journal.reference === reference &&
     journal.currency === fund.currency && journal.purpose === fund.purpose && journal.entries.length === expected.length &&
@@ -25,9 +25,52 @@ function matchesPosting(
       entry.account.kind === posting.kind && entry.amountMinor === posting.amount)));
 }
 
+type TransferPosting = {
+  reservedAccountId: string;
+  amountMinor: number;
+  providerTransferId: string | null;
+  destination: { providerId: string; destinationRevision: number };
+  journal: PayoutPosting | null;
+};
+
+export function matchesStripeTransferPosting(
+  payout: PayoutLedgerAmounts & Pick<PayoutOrder, 'providerId' | 'destinationRevision'>,
+  transfer: TransferPosting, reserve: string | null,
+) {
+  const net = BigInt(payout.netMinor);
+  const fee = BigInt(payout.platformFeeMinor);
+  return Boolean(reserve && transfer.reservedAccountId === reserve && transfer.amountMinor === payout.netMinor &&
+    transfer.destination.providerId === payout.providerId && transfer.destination.destinationRevision === payout.destinationRevision &&
+    net > 0n && fee >= 0n && net + fee === BigInt(payout.grossMinor) && transfer.providerTransferId &&
+    matchesPosting(transfer.journal, payoutFund(payout), stripeBankLedger.transferSource, transfer.providerTransferId, [
+      { accountId: reserve, scope: 'sandbox:payout:' + payout.id, kind: 'reserved', amount: -net },
+      { scope: stripeBankLedger.clearing, kind: 'clearing', amount: net },
+    ]));
+}
+
+export function matchesStripeBankSettlementPosting(
+  payout: PayoutLedgerAmounts, settlement: { id: string; balanceTransactionId: string | null },
+  journal: PayoutPosting | null, reserve: string | null, reversed = false,
+) {
+  if (!reserve || !stripeBalanceTransactionId.safeParse(settlement.balanceTransactionId).success) return false;
+  const net = BigInt(payout.netMinor);
+  const fee = BigInt(payout.platformFeeMinor);
+  const expected: Posting[] = [
+    { scope: stripeBankLedger.clearing, kind: 'clearing', amount: -net },
+    { scope: stripeBankLedger.bank, kind: 'clearing', amount: net },
+  ];
+  if (fee > 0n) expected.push(
+    { accountId: reserve, scope: 'sandbox:payout:' + payout.id, kind: 'reserved', amount: -fee },
+    { scope: stripeBankLedger.revenue, kind: 'available', amount: fee },
+  );
+  return matchesPosting(journal, payoutFund(payout),
+    reversed ? stripeBankLedger.reversalSource : stripeBankLedger.settlementSource, settlement.id,
+    reversed ? expected.map(entry => ({ ...entry, amount: -entry.amount })) : expected);
+}
+
 export async function auditStripeBankSettlement(
   tx: Prisma.TransactionClient, payout: PayoutOrder, settlementId: string,
-): Promise<z.output<typeof stripeBankSettlementAudit>> {
+): Promise<{ audit: z.output<typeof stripeBankSettlementAudit>; reversalEvidence: StripeBankReversalEvidence | null }> {
   const [reserve, row] = await Promise.all([
     payoutReservationAccount(tx, payout),
     tx.stripeBankPayoutSettlement.findUnique({
@@ -41,30 +84,12 @@ export async function auditStripeBankSettlement(
   ]);
   if (!row) throw new PublicError(404, 'STRIPE_BANK_SETTLEMENT_NOT_FOUND', 'This Stripe test bank settlement is unavailable.');
   const { transfer, journal, reversalJournal, reviewReason } = row;
-  const fund = payoutFund(payout);
-  const net = BigInt(payout.netMinor);
-  const fee = BigInt(payout.platformFeeMinor);
-  const reserved: Posting = { accountId: reserve ?? undefined, scope: 'sandbox:payout:' + payout.id, kind: 'reserved', amount: -net };
-  const transferPosted = Boolean(reserve && transfer.reservedAccountId === reserve && transfer.amountMinor === payout.netMinor &&
-    transfer.destination.providerId === payout.providerId && transfer.destination.destinationRevision === payout.destinationRevision &&
-    net > 0n && fee >= 0n && net + fee === BigInt(payout.grossMinor) && transfer.providerTransferId &&
-    matchesPosting(transfer.journal, fund, 'stripe.test.payout.transfer', transfer.providerTransferId, [
-      reserved, { scope: stripeBankLedger.clearing, kind: 'clearing', amount: net },
-    ]));
-  const expected: Posting[] = [
-    { scope: stripeBankLedger.clearing, kind: 'clearing', amount: -net },
-    { scope: stripeBankLedger.bank, kind: 'clearing', amount: net },
-  ];
-  if (fee > 0n) expected.push(
-    { ...reserved, amount: -fee }, { scope: stripeBankLedger.revenue, kind: 'available', amount: fee },
-  );
-  const settlementPosted = transferPosted && stripeBalanceTransactionId.safeParse(row.balanceTransactionId).success &&
-    matchesPosting(journal, fund, stripeBankLedger.settlementSource, row.id, expected) &&
+  const transferPosted = matchesStripeTransferPosting(payout, transfer, reserve);
+  const settlementPosted = transferPosted && matchesStripeBankSettlementPosting(payout, row, journal, reserve) &&
     (reviewReason !== null || (transfer.status === 'transferred' && transfer.reversedMinor === 0));
   const reversed = reviewReason !== null || row.reversalJournalId !== null;
   const reversalPosted = reversed ? settlementPosted && (reviewReason === 'bank_payout_failed' || reviewReason === 'transfer_reversed') &&
-    matchesPosting(reversalJournal, fund, stripeBankLedger.reversalSource, row.id,
-      expected.map(entry => ({ ...entry, amount: -entry.amount }))) : null;
+    matchesStripeBankSettlementPosting(payout, row, reversalJournal, reserve, true) : null;
 
   const matchingStatementId = async (posting: Journal | null, state: 'settled' | 'reversed') => {
     if (!posting?.postedAt) return null;
@@ -91,11 +116,23 @@ export async function auditStripeBankSettlement(
     originalReservation: reserve !== null, transferPosted, settlementPosted, settlementStatement: settlementDocumentId !== null,
     reversalPosted, reversalStatement: reversed ? reversalDocumentId !== null : null,
   };
-  return {
+  const audit: z.output<typeof stripeBankSettlementAudit> = {
     settlementId: row.id, payoutId: payout.id, transferId: transfer.id, stripeAccountId: transfer.destination.stripeAccountId,
     bankPayoutId: row.bankPayoutId, balanceTransactionId: row.balanceTransactionId, journalId: row.journalId,
     settlementDocumentId, reversalDocumentId,
     environment: 'sandbox', currency: 'LKR', state: reversed ? 'review_required' : 'settled',
     passed: !Object.values(checks).includes(false), checks,
   };
+  if (!audit.passed || !transfer.providerTransferId) return { audit, reversalEvidence: null };
+  const expected = {
+    id: transfer.id, amountMinor: transfer.amountMinor, providerTransferId: transfer.providerTransferId,
+    stripeAccountId: transfer.destination.stripeAccountId, platformAccountId: transfer.destination.platformAccountId,
+  };
+  if (reviewReason === 'bank_payout_failed') {
+    return { audit, reversalEvidence: { ...expected, reason: reviewReason, bankPayoutId: row.bankPayoutId } };
+  }
+  if (reviewReason === 'transfer_reversed') {
+    return { audit, reversalEvidence: { ...expected, reason: reviewReason, reversedMinor: transfer.reversedMinor } };
+  }
+  return { audit, reversalEvidence: null };
 }
