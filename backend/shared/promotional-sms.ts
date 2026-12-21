@@ -4,7 +4,7 @@ import { unseal } from '../api/src/auth/security.js';
 import { databaseNow } from './database-clock.js';
 import type { Config } from './config.js';
 import { contactContext, verifiedNumber } from './sms-verification.js';
-import { TextLk, reserveSmsSubmission, smsDigest, type SmsResult } from './sms.js';
+import { TextLk, reserveSmsSubmission, smsDigest, smsReceiptLookupConfigured, type SmsResult } from './sms.js';
 // Keep the full message within one GSM basic-alphabet SMS, including opt-out instructions.
 export const promotionalSmsBody = z.string().trim().min(1).max(100).regex(/^[A-Za-z0-9 .,!?"'():;@#$%&*+=_\/-]+$/);
 export const promotionalSmsMessage = (body: string) => 'StageLink: ' + promotionalSmsBody.parse(body) + ' Stop SMS: StageLink > Account > SMS preferences.';
@@ -23,16 +23,14 @@ export async function processPromotionalSms(db: PrismaClient, config: Config, tr
           AND s.verified_at IS NOT NULL AND s.sealed_number IS NOT NULL
           AND u.disabled_at IS NULL AND u.email_verified_at IS NOT NULL
           AND u.roles && ARRAY['customer','artist','renter']::"AuthRole"[]))`;
-    if (config.PROMOTIONAL_SMS_DELIVERY !== 'true')
-        return;
-    const [candidate] = await db.$queryRaw<{
+    const [candidate] = config.PROMOTIONAL_SMS_DELIVERY === 'true' ? await db.$queryRaw<{
         campaignId: string;
         userId: string;
     }[]> `
     SELECT r.campaign_id AS "campaignId", r.user_id AS "userId" FROM sms_campaign_recipients r
     JOIN sms_campaigns c ON c.id=r.campaign_id
     WHERE r.status='queued' AND c.state='scheduled' AND c.scheduled_for<=clock_timestamp()
-    ORDER BY c.scheduled_for,r.campaign_id,r.user_id LIMIT 1`;
+    ORDER BY c.scheduled_for,r.campaign_id,r.user_id LIMIT 1` : [];
     if (candidate) {
         const claim = await db.$transaction(async (tx) => {
             // Consent mutations lock the user; cancellation locks the campaign. Budget is last.
@@ -82,6 +80,7 @@ export async function processPromotionalSms(db: PrismaClient, config: Config, tr
             });
         }
     }
+    if (!smsReceiptLookupConfigured(config)) return;
     const [pending] = await db.$queryRaw<{
         campaignId: string;
         userId: string;
@@ -91,7 +90,7 @@ export async function processPromotionalSms(db: PrismaClient, config: Config, tr
         checkedAt: Date | null;
     }[]> `
     SELECT campaign_id AS "campaignId",user_id AS "userId",provider_id AS "providerId",target_digest AS "targetDigest",status,checked_at AS "checkedAt"
-    FROM sms_campaign_recipients WHERE status IN ('accepted','unknown') AND provider_id IS NOT NULL
+    FROM sms_campaign_recipients WHERE status IN ('accepted','unknown') AND provider_id IS NOT NULL AND target_digest IS NOT NULL
       AND sending_at>clock_timestamp()-interval '24 hours' AND (checked_at IS NULL OR checked_at<clock_timestamp()-interval '30 seconds')
     ORDER BY checked_at NULLS FIRST,campaign_id,user_id LIMIT 1`;
     if (pending) {
