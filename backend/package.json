@@ -42,6 +42,7 @@
     "recommendations:capture": "node dist/scripts/capture-recommendation-evaluation.js",
     "recommendations:evaluate": "node dist/scripts/evaluate-recommendations.js",
     "verification:smoke": "node dist/scripts/verification-pdf-smoke.js",
+    "booking-invoice:smoke": "node dist/scripts/booking-invoice-smoke.js",
     "payout-statements:smoke": "node dist/scripts/payout-statement-smoke.js",
     "release:check": "node dist/scripts/release-readiness-check.js",
     "outbox:ping": "node dist/scripts/ping.js",

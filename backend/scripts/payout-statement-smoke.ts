@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
-import { bookingPdfContentDigest, bookingPdfIntegrityStatus, documentNumber, documentSnapshot } from '../shared/booking-documents.js';
+import { bookingPdfIntegrityStatus, documentNumber, documentSnapshot } from '../shared/booking-documents.js';
 import { stripeBankPayoutCheck, stripeBankSettlementAudit } from '../shared/payments/stripe-bank-payouts.js';
-import { pdfBodyDigest } from './pdf-smoke-body.js';
+import { verifiedPdfDownload } from './pdf-smoke-body.js';
 import { settledRefundAudit } from './payment-smoke.js';
 
 const httpsOrigin = z.url({ protocol: /^https$/ }).refine(raw => {
@@ -102,7 +102,6 @@ export function payoutStatementSmokeConfig(env: NodeJS.ProcessEnv, rawSessions: 
 
 type Config = ReturnType<typeof payoutStatementSmokeConfig>;
 type Check = { check: string; passed: boolean; status?: number };
-const downloadLimit = 1024 * 1024;
 const statementPath = (documentId: string) => '/api/v1/documents/' + documentId;
 
 export async function runPayoutStatementSmoke(config: Config, send = fetch) {
@@ -195,18 +194,8 @@ export async function runPayoutStatementSmoke(config: Config, send = fetch) {
 
   async function download(check: string, documentId: string, accessToken: string) {
     const response = await request(statementPath(documentId) + '/download', accessToken, 'application/pdf');
-    const cache = response?.headers.get('Cache-Control')?.toLowerCase().split(',').map(part => part.trim());
-    if (response?.status !== 200 || response.headers.get('Content-Type') !== 'application/pdf' ||
-      response.headers.get('Content-Disposition') !== 'attachment; filename="' + documentNumber('settlement', documentId) + '.pdf"' ||
-      !cache?.includes('private') || !cache.includes('no-store') || cache.includes('public')) {
-      await response?.body?.cancel().catch(() => undefined);
-      return { check: { check, passed: false, status: response?.status } };
-    }
-    const encoding = response.headers.get('Content-Encoding');
-    const digest = await pdfBodyDigest(response, downloadLimit);
-    const verified = digest !== null && (encoding === null || encoding.toLowerCase() === 'identity') &&
-      response.headers.get('Content-Digest') === bookingPdfContentDigest(digest);
-    return { check: { check, passed: verified, status: 200 }, digest: verified ? digest : null };
+    const digest = await verifiedPdfDownload(response, documentNumber('settlement', documentId) + '.pdf');
+    return { check: { check, passed: digest !== null, status: response?.status }, digest };
   }
 
   async function denial(check: string, documentId: string, accessToken: string | undefined, expected: number): Promise<Check> {

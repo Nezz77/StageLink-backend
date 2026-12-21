@@ -1,4 +1,22 @@
 import { createHash } from 'node:crypto';
+import { bookingPdfContentDigest, maxBookingDocumentBytes } from '../shared/booking-documents.js';
+
+export function isPrivateNoStore(response: Response) {
+  const directives = response.headers.get('Cache-Control')?.toLowerCase().split(',').map(part => part.trim());
+  return Boolean(directives?.includes('private') && directives.includes('no-store') && !directives.includes('public'));
+}
+
+export async function verifiedPdfDownload(response: Response | null, filename: string) {
+  const encoding = response?.headers.get('Content-Encoding');
+  if (response?.status !== 200 || response.headers.get('Content-Type') !== 'application/pdf' ||
+    response.headers.get('Content-Disposition') !== 'attachment; filename="' + filename + '"' ||
+    !isPrivateNoStore(response) || (encoding && encoding.toLowerCase() !== 'identity')) {
+    await response?.body?.cancel().catch(() => undefined);
+    return null;
+  }
+  const digest = await pdfBodyDigest(response, maxBookingDocumentBytes);
+  return digest && response.headers.get('Content-Digest') === bookingPdfContentDigest(digest) ? digest : null;
+}
 
 export async function pdfBodyDigest(response: Response, limit: number) {
   const length = response.headers.get('Content-Length');
