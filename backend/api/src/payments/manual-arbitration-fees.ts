@@ -3,7 +3,7 @@ import { Body, Controller, Get, Header, HttpCode, Param, Post, Req } from '@nest
 import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiParam, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { z } from 'zod';
-import type { ManualArbitrationFeeSettlement, Prisma } from '../../../generated/prisma/client.js';
+import type { Booking, ManualArbitrationFeeSettlement, Prisma } from '../../../generated/prisma/client.js';
 import { databaseNow } from '../../../shared/database-clock.js';
 import { notifyUsers } from '../../../shared/notifications.js';
 import { openAccount, postedBalance, postJournal } from '../../../shared/payments/journal.js';
@@ -43,6 +43,17 @@ function present(row: ManualArbitrationFeeSettlement) {
   const { requestKey: _requestKey, reversalRequestKey: _reversalRequestKey, ...record } = row;
   return { ...record, createdAt: row.createdAt.toISOString(), reversedAt: row.reversedAt?.toISOString() ?? null,
     currency: 'LKR' as const, environment: 'sandbox' as const, state: row.reversalJournalId ? 'review_required' : 'settled' };
+}
+
+export function independentlyReviewedManualArbitrationFee(
+  row: Pick<ManualArbitrationFeeSettlement, 'actorId' | 'reversalJournalId' | 'reversedBy'>,
+  decidedBy: string,
+  booking: Pick<Booking, 'customerId' | 'providerId'>,
+) {
+  const participants = [booking.customerId, booking.providerId];
+  return row.actorId !== decidedBy && !participants.includes(row.actorId) &&
+    (row.reversalJournalId === null ||
+      (row.reversedBy !== null && row.reversedBy !== row.actorId && !participants.includes(row.reversedBy)));
 }
 
 export function makeManualArbitrationFeesController(auth: AuthService) {
@@ -126,7 +137,7 @@ export function makeManualArbitrationFeesController(auth: AuthService) {
         const reserveBalance = posting ? await postedBalance(tx, posting.reserveAccountId) : null;
         const reversalPosting = row.reversalJournalId ? await matchesFeeReversal(tx, arbitrationId, row.reversalJournalId, reversalSource, posting) : null;
         const checks = {
-          independentlyReviewed: row.actorId !== decision.decidedBy && (!reversed || (row.reversedBy !== null && row.reversedBy !== row.actorId)),
+          independentlyReviewed: independentlyReviewedManualArbitrationFee(row, decision.decidedBy, decision.dispute.booking),
           confirmedRefunds: approved !== null,
           feeOnlyAllocation: decision.payoutMinor === 0 && payoutOrders === 0 && stripeFee === 0,
           originalPosting: posting !== null,

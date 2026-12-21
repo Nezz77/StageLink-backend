@@ -1628,6 +1628,9 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.equal(feeDecision.payoutMinor, 0);
     assert.equal(feeDecision.feeMinor, 2000);
     const feeRoute = 'admin/arbitrations/' + feeDecision.id + '/manual-sandbox-fee';
+    const feeOperator = await fixture('admin');
+    const feeReverser = await fixture('admin');
+    const manualFeeView = () => fetch(base + 'arbitrations/' + feeDecision.id, arbitrationProvider).then(response => response.json());
     const auditFee = (actor = manualReviewer) => fetch(base + feeRoute + '/audit', actor);
     assert.equal((await auditFee()).status, 404);
     assert.equal((await auditFee(customer)).status, 403);
@@ -1662,7 +1665,7 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.equal((await reserveAward(feeDecision.id)).status, 409);
     assert.equal((await mark(feeRoute, { ...feeCommand, expectedFeeMinor: 2001 })).status, 409);
     const feeBaseline = (await dashboard(arbitrationProvider)).settled;
-    const feePosts = await Promise.all([mark(feeRoute, feeCommand), mark(feeRoute, feeCommand)]);
+    const feePosts = await Promise.all([mark(feeRoute, feeCommand, feeOperator), mark(feeRoute, feeCommand, feeOperator)]);
     for (const feePost of feePosts) assert.equal(feePost.status, 200, await feePost.clone().text());
     const [savedFee, repeatedFee] = await Promise.all(feePosts.map(value => value.json()));
     assert.deepEqual(savedFee, repeatedFee);
@@ -1681,6 +1684,18 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
         independentlyReviewed: true, confirmedRefunds: true, feeOnlyAllocation: true,
         originalPosting: true, currentReserve: true, reversalPosting: null,
       },
+    });
+    const adminFeePosted = (await readAnalytics(deps.db, reportPeriod)).settled;
+    await withSyntheticRefundParty(feeOnlyPayHere.bookingId, feeOperator.id, async () => {
+      const audit = await (await auditFee()).json();
+      assert.equal(audit.checks.confirmedRefunds, true);
+      assert.equal(audit.checks.independentlyReviewed, false);
+      assert.equal(audit.passed, false);
+      assert.equal((await manualFeeView()).manualSandboxFeeState, 'review_required');
+      assert.equal((await manualFeeView()).execution, 'review_required');
+      assert.equal((await dashboard(arbitrationProvider)).settled.feeRevenueMinor, feeBaseline.feeRevenueMinor);
+      const adminFeeConflict = (await readAnalytics(deps.db, reportPeriod)).settled;
+      assert.equal(BigInt(adminFeePosted.feeRevenueMinor!) - BigInt(adminFeeConflict.feeRevenueMinor!), 2000n);
     });
     const feeReserve = await deps.db.financialAccount.findFirstOrThrow({ where: {
       scope: 'sandbox:arbitration:' + feeDecision.id + ':fee', kind: 'reserved', purpose: 'service', currency: 'LKR',
@@ -1712,20 +1727,27 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
       assert.deepEqual((await readAnalytics(tx, reportPeriod)).settled, administratorTotals);
       throw discardWrongReversal;
     }), error => error === discardWrongReversal);
-    const manualFeeView = () => fetch(base + 'arbitrations/' + feeDecision.id, customer).then(response => response.json());
     assert.equal((await manualFeeView()).execution, 'settled');
     const reverseFeeCommand = { requestKey: randomUUID(), reason: 'Independently verified the adjustment to reverse the sandbox fee.' };
-    assert.equal((await mark(feeRoute + '/reversals', reverseFeeCommand)).status, 403);
-    const feeReversal = await mark(feeRoute + '/reversals', reverseFeeCommand, manualReviewer);
+    assert.equal((await mark(feeRoute + '/reversals', reverseFeeCommand, feeOperator)).status, 403);
+    const feeReversal = await mark(feeRoute + '/reversals', reverseFeeCommand, feeReverser);
     assert.equal(feeReversal.status, 200, await feeReversal.clone().text());
     const reversedManualFee = await feeReversal.json();
-    assert.deepEqual(await (await mark(feeRoute + '/reversals', reverseFeeCommand, manualReviewer)).json(), reversedManualFee);
+    assert.deepEqual(await (await mark(feeRoute + '/reversals', reverseFeeCommand, feeReverser)).json(), reversedManualFee);
     assert.equal(await reserveBalance(feeDecision.id, 'fee'), 2000n);
     assert.deepEqual(await (await auditFee()).json(), {
       ...auditedFee, state: 'reversed', checks: { ...auditedFee.checks, reversalPosting: true },
     });
     assert.equal((await manualFeeView()).manualSandboxFeeState, 'review_required');
     assert.equal((await dashboard(arbitrationProvider)).settled.feeRevenueMinor, feeBaseline.feeRevenueMinor);
+    await withSyntheticRefundParty(feeOnlyPayHere.bookingId, feeReverser.id, async () => {
+      const audit = await (await auditFee()).json();
+      assert.equal(audit.checks.reversalPosting, true);
+      assert.equal(audit.checks.independentlyReviewed, false);
+      assert.equal(audit.passed, false);
+      assert.equal((await dashboard(arbitrationProvider)).settled.feeRevenueMinor, feePosted.feeRevenueMinor);
+      assert.equal((await readAnalytics(deps.db, reportPeriod)).settled.feeRevenueMinor, adminFeePosted.feeRevenueMinor);
+    });
 
     const wrongBooking = await deps.db.booking.create({ data: {
       customerId: customer.id, providerId: artist.id, requestKey: randomUUID(), requestDigest: '0'.repeat(64),

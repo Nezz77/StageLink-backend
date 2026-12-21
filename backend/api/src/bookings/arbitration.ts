@@ -10,7 +10,7 @@ import { hasJournalSqlState, openAccount, postedBalance, postJournal } from '../
 import { PublicError } from '../auth/errors.js';
 import type { AuthService } from '../auth/service.js';
 import { bookedCaptureInclude, capturePostingSelect, hasBookedCapture } from '../payments/capture.js';
-import { sandboxManualFeeState } from '../payments/manual-arbitration-fees.js';
+import { independentlyReviewedManualArbitrationFee, sandboxManualFeeState } from '../payments/manual-arbitration-fees.js';
 import {
   independentlyReviewedManualPayout, latestManualSandboxPayout, manualSandboxState, manualSandboxStatus, matchesManualPayoutSettlement,
 } from '../payments/manual-sandbox-payouts.js';
@@ -397,7 +397,7 @@ export function makeArbitrationController(auth: AuthService) {
           include: {
             dispute: { select: { bookingId: true, booking: { select: { customerId: true, providerId: true } } } },
             feeSettlement: { select: feeEvidence },
-            manualFeeSettlement: { select: feeEvidence },
+            manualFeeSettlement: { select: { ...feeEvidence, actorId: true, reversedBy: true } },
             sources: { orderBy: { orderId: 'asc' }, include: {
               stripeExecution: { select: gatewayRefundEvidence },
               payHereExecution: { select: { ...gatewayRefundEvidence, settlementId: true, recovery: { select: { journalId: true } } } },
@@ -471,7 +471,9 @@ export function makeArbitrationController(auth: AuthService) {
           ? 'settled' as const : 'review_required' as const;
       };
       const stripeFeeState = feeState(row.feeSettlement, 'stripe.test.arbitration.fee.settle', 'platform:stripe:test:fees');
-      const manualSandboxFeeState = feeState(row.manualFeeSettlement, 'arbitration.sandbox.manual.fee.settle', 'platform:sandbox:manual:fees');
+      const manualFee = row.manualFeeSettlement;
+      const manualSandboxFeeState = manualFee && !independentlyReviewedManualArbitrationFee(manualFee, row.decidedBy, booking)
+        ? 'review_required' as const : feeState(manualFee, 'arbitration.sandbox.manual.fee.settle', 'platform:sandbox:manual:fees');
       const providerSettled = row.payoutMinor === 0 && (row.feeMinor === 0 || stripeFeeState === 'settled' || manualSandboxFeeState === 'settled') ||
         transfer?.status === 'transferred' && transfer.reversedMinor === 0 && bankSettled ||
         manualSandboxPayoutState === 'settled';
