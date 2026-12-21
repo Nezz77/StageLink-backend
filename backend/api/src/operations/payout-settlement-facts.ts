@@ -40,6 +40,8 @@ export const payoutAndFeeFacts = Prisma.sql`
         AND s.review_reason IN ('bank_payout_failed', 'transfer_reversed'))
     JOIN stripe_payout_transfers t ON t.id = s.transfer_id
     JOIN payout_orders p ON p.id = t.payout_id
+    JOIN stripe_payout_destination_links destination ON destination.id = t.destination_link_id
+      AND destination.provider_id = p.provider_id AND destination.destination_revision = p.destination_revision
     JOIN journal_transactions transfer ON transfer.id = t.journal_id
       AND transfer.posted_at IS NOT NULL AND transfer.reference = t.provider_transfer_id
       AND transfer.source = ${stripeBankLedger.transferSource}
@@ -52,6 +54,7 @@ export const payoutAndFeeFacts = Prisma.sql`
     JOIN financial_accounts transfer_clearing ON transfer_clearing.id = credit.account_id
       AND transfer_clearing.kind = 'clearing' AND transfer_clearing.scope = ${stripeBankLedger.clearing}
     WHERE j.reference = s.id::text AND s.balance_transaction_id ~ '^txn_[A-Za-z0-9_]+$'
+      AND (s.review_reason IS NOT NULL OR (t.status = 'transferred' AND t.reversed_minor = 0))
       AND t.amount_minor = p.net_minor AND p.net_minor > 0
       AND p.platform_fee_minor >= 0 AND p.net_minor::bigint + p.platform_fee_minor = p.gross_minor
       AND j.purpose::text = CASE WHEN p.damage_claim_id IS NULL THEN 'service' ELSE 'deposit' END

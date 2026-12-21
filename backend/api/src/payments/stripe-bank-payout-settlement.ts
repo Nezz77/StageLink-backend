@@ -3,7 +3,7 @@ import type { PayoutOrder, Prisma, StripeBankPayoutSettlement, StripePayoutTrans
 import { openAccount, postedBalance, postJournal } from '../../../shared/payments/journal.js';
 import type { checkStripeBankPayout } from '../../../shared/payments/stripe-bank-payouts.js';
 import { PublicError } from '../auth/errors.js';
-import { payoutBlocked, payoutFund, payoutReservationAccount } from './payout-eligibility.js';
+import { payoutBlocked, payoutFund } from './payout-eligibility.js';
 
 type Evidence = Awaited<ReturnType<typeof checkStripeBankPayout>>;
 
@@ -37,7 +37,7 @@ export async function reverseBankSettlement(
 
 export async function reconcileBankSettlement(
   tx: Prisma.TransactionClient, payout: PayoutOrder, transfer: StripePayoutTransfer,
-  bankPayoutId: string, evidence: Evidence, actorId: string,
+  reserved: string, bankPayoutId: string, evidence: Evidence, actorId: string,
 ) {
   const identity = { transferId: transfer.id, bankPayoutId };
   const previous = await tx.stripeBankPayoutSettlement.findUnique({ where: { transferId_bankPayoutId: identity } });
@@ -51,10 +51,8 @@ export async function reconcileBankSettlement(
   if (await activeBankSettlement(tx, transfer.id)) {
     throw new PublicError(409, 'STRIPE_BANK_PAYOUT_ALREADY_SETTLED', 'Reconcile the recorded bank payout before posting another.');
   }
-  const reserved = await payoutReservationAccount(tx, payout);
   const fee = BigInt(payout.platformFeeMinor);
-  if (await payoutBlocked(tx, payout.bookingId, payout.arbitrationId) || !reserved || reserved !== transfer.reservedAccountId ||
-    transfer.amountMinor !== payout.netMinor || await postedBalance(tx, reserved) !== fee) {
+  if (await payoutBlocked(tx, payout.bookingId, payout.arbitrationId) || await postedBalance(tx, reserved) !== fee) {
     throw new PublicError(409, 'STRIPE_BANK_SETTLEMENT_NOT_ELIGIBLE', 'Review the booking hold, payment status, and payout reserve.');
   }
 

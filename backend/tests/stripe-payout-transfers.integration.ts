@@ -103,6 +103,7 @@ async function checkPayoutReconciliation(
   let reversedMinor = 0;
   let providerRefund: ({ id: string } & Record<string, unknown>) | undefined;
   let bankPayoutStatus = 'paid';
+  let beforeBankBalanceRead: (() => Promise<void>) | undefined;
   let bankAccountStatus = 'new';
   let transfer: Record<string, unknown> | null = null;
   let transferVisible = true;
@@ -131,6 +132,7 @@ async function checkPayoutReconciliation(
       }
       assert.ok(['po_fixture', 'po_replacement'].includes(url.searchParams.get('payout') ?? ''));
       assert.equal(url.searchParams.get('source'), 'py_fixture');
+      await beforeBankBalanceRead?.();
       return Response.json({
         object: 'list', has_more: false, data: [{
           id: 'txn_fixture', object: 'balance_transaction', source: 'py_fixture',
@@ -1556,6 +1558,22 @@ async function checkPayoutReconciliation(
       await deps.db.bookingPayoutHold.create({ data: {
         bookingId, revision: ++holdRevision, held: false, reason: 'Bank payout ready for review.', actorId: admin.id, createdAt: now,
       } });
+      const staleOperator = await fixture('admin');
+      try {
+        beforeBankBalanceRead = async () => {
+          beforeBankBalanceRead = undefined;
+          await deps.db.stripePayoutTransfer.update({ where: { id: saved.id }, data: { destinationLinkId: link.id } });
+        };
+        const staleDestination = await settleBank('po_fixture', staleOperator);
+        assert.equal(staleDestination.status, 409);
+        assert.equal((await staleDestination.json()).code, 'STRIPE_BANK_PAYOUT_NOT_ELIGIBLE');
+        assert.equal((await fetch(bankPath, staleOperator)).status, 409);
+        assert.equal(await deps.db.stripeBankPayoutSettlement.count({ where: { transferId: saved.id } }), 0);
+        assert.equal(await postedBalance(deps.db, reserved.account.id), 5000n);
+      } finally {
+        beforeBankBalanceRead = undefined;
+        await deps.db.stripePayoutTransfer.update({ where: { id: saved.id }, data: { destinationLinkId: activeLinkId } });
+      }
       const settledResponses = await Promise.all([settleBank(), settleBank()]);
       assert.ok(settledResponses.every(result => result.status === 200));
       const [firstSettlement, duplicateSettlement] = await Promise.all(settledResponses.map(result => result.json()));
@@ -1622,6 +1640,21 @@ async function checkPayoutReconciliation(
         assert.deepEqual((await readAnalytics(tx, period)).settled, adminBefore);
         throw discardTransferFixture;
       }), error => error === discardTransferFixture);
+      const discardSettlementMismatch = new Error('Discard the synthetic bank settlement mismatch');
+      for (const data of [{ destinationLinkId: link.id }, { status: 'review_required' as const }]) {
+        await assert.rejects(deps.db.$transaction(async tx => {
+          await tx.stripePayoutTransfer.update({ where: { id: saved.id }, data });
+          const payout = await tx.payoutOrder.findUniqueOrThrow({ where: { id: payoutId } });
+          const { audit } = await auditStripeBankSettlement(tx, payout, settlement.id);
+          assert.equal(audit.checks.settlementPosted, false);
+          const period = analyticsPeriod({ from, to });
+          const providerReport = (await readAnalytics(tx, period, provider.id)).settled;
+          assert.equal(providerReport.paidOutMinor, '0');
+          assert.equal(providerReport.feeRevenueMinor, '0');
+          assert.deepEqual((await readAnalytics(tx, period)).settled, adminBefore);
+          throw discardSettlementMismatch;
+        }), error => error === discardSettlementMismatch);
+      }
       const ledger = await deps.db.journalEntry.findMany({
         where: { transactionId: firstSettlement.settlement.journalId }, include: { account: true, transaction: true },
       });
