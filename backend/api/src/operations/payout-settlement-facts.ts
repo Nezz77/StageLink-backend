@@ -23,7 +23,12 @@ export const payoutAndFeeFacts = Prisma.sql`
     JOIN manual_arbitration_fee_settlements f ON
       (j.source = ${manualArbitrationFeeLedger.source} AND f.journal_id = j.id) OR
       (j.source = ${manualArbitrationFeeLedger.reversalSource} AND f.reversal_journal_id = j.id)
+    JOIN arbitration_decisions decision ON decision.id = f.arbitration_id
+    JOIN booking_disputes dispute ON dispute.id = decision.dispute_id
+    JOIN bookings booking ON booking.id = dispute.booking_id
     WHERE j.reference = f.arbitration_id::text AND j.purpose = 'service'
+      AND f.actor_id <> decision.decided_by AND f.actor_id NOT IN (booking.customer_id, booking.provider_id)
+      AND (j.id = f.journal_id OR (f.reversed_by <> f.actor_id AND f.reversed_by NOT IN (booking.customer_id, booking.provider_id)))
   ),
   provider_settlement_movements AS (
     SELECT j.id, j.posted_at, j.currency, j.purpose, p.booking_id,
