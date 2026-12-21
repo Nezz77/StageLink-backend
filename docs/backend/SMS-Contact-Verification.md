@@ -1,6 +1,6 @@
 # SMS contact verification and consent
 
-StageLink uses text.lk for verified SMS contacts, booking reminders and promotional campaigns. Booking and marketing consent are separate choices. The web app supports opt-out. Contact enrollment, enabling consent, hosted browser testing and Figma updates remain open.
+StageLink uses text.lk for verified SMS contacts, booking reminders and promotional campaigns. Booking and marketing consent are separate choices. Members can enroll or replace a verified SMS contact and manage both consent choices in the web app. Real handset delivery on the hosted preview remains open.
 
 ## Member flow
 
@@ -37,7 +37,7 @@ When Text.lk accepts a submission and returns a message ID with the matching rec
 
 The adapter uses the fixed HTTPS text.lk v3 send endpoint, JSON and an Authorization bearer header. It does not place credentials/OTP in query strings or follow redirects. Send timeout, interrupted worker and ambiguous responses are `unknown` and are never automatically resubmitted. A documented provider rejection is `failed`. This includes an HTTP 2xx or 4xx response with an explicit error status and no message data. An error response containing message data leaves delivery unknown. A valid provider identifier and matching recipient/sender are required to record accepted/delivered status. A successful HTTP response by itself is not evidence of delivery.
 
-Known message IDs become eligible for another retrieval after thirty seconds, for up to 24 hours. Concurrent workers may make overlapping read-only retrievals. A receipt is applied only if the delivery status and check timestamp still match the values read before retrieval. Retrieval must match the expected ID, recipient digest and sender. An outage or mismatched response preserves the prior delivery state and records a bounded error code. Unknown outcomes without an ID remain unresolved; requesting a new challenge is a separate rate-limited action, not a resend of the old message. Background dispatch is disabled by default and does not use real provider credentials in tests.
+Known message IDs become eligible for another retrieval after thirty seconds, for up to 24 hours. Pausing a send channel stops new submissions. The worker still checks receipts for messages already submitted while the provider token and sender remain configured. Removing either setting pauses receipt checks too. Concurrent workers may make overlapping read-only retrievals. A receipt is applied only if the delivery status and check timestamp still match the values read before retrieval. Retrieval must match the expected ID, recipient digest and sender. An outage or mismatched response preserves the prior delivery state and records a bounded error code. Unknown outcomes without an ID remain unresolved; requesting a new challenge is a separate rate-limited action, not a resend of the old message. Background dispatch is disabled by default and does not use real provider credentials in tests.
 
 Phone numbers and OTP message payloads are AES-GCM encrypted under the existing mail key with separate contact/challenge authenticated contexts. The code is retained as a purpose-bound HMAC. Confirmation, expiry, revocation, replacement and definite delivery failure erase the code and payload. A matching failure receipt removes the pending challenge immediately and preserves the failed entry in masked history. The worker also clears data retained by older versions for already-failed deliveries. Secrets and provider response bodies are not logged or echoed. Final retention, key rotation and hosted provider delivery confirmation remain deployment work.
 
@@ -49,7 +49,7 @@ Set `BOOKING_SMS_REMINDERS=true` with the same text.lk credentials to enable boo
 
 Before claiming a send, the worker checks the current contact, consent, booking time and payment state. An opt-out, cancellation or reschedule cancels stale queued reminders. A message already submitted to the provider cannot be recalled. Delivery uses the shared hourly cap and the same evidence checks as contact verification. Unknown submissions remain in history and are not automatically resent.
 
-Members can read their latest 20 reminder records at `GET /api/v1/me/booking-sms-reminders`. Each item shows the booking, schedule, delivery status and last check time. SMS and email delivery have separate settings. Hosted SMS delivery and frontend/Figma controls remain open.
+Members can read their latest 20 reminder records at `GET /api/v1/me/booking-sms-reminders`. Each item shows the booking, schedule, delivery status and last check time. SMS and email delivery have separate settings. Hosted SMS delivery remains open.
 
 ## Notification time across replicas
 

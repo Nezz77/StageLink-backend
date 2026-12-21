@@ -3,7 +3,7 @@ import type { PrismaClient } from '../generated/prisma/client.js';
 import { seal, unseal } from '../api/src/auth/security.js';
 import { databaseNow } from './database-clock.js';
 import type { Config } from './config.js';
-import { TextLk, reserveSmsSubmission, smsPayload, type SmsResult } from './sms.js';
+import { TextLk, reserveSmsSubmission, smsPayload, smsReceiptLookupConfigured, type SmsResult } from './sms.js';
 export const payloadContext = (id: string) => 'stagelink-sms-payload-v1:' + id;
 export const contactContext = (userId: string) => 'stagelink-sms-contact-v1:' + userId;
 export async function processSmsVerifications(db: PrismaClient, config: Config, transport: Pick<TextLk, 'send' | 'read'> = new TextLk(config)) {
@@ -15,9 +15,9 @@ export async function processSmsVerifications(db: PrismaClient, config: Config, 
         WHERE (expires_at <= clock_timestamp() OR status = 'failed')
           AND (code_digest IS NOT NULL OR sealed_payload IS NOT NULL)
     `;
-    if (config.SMS_VERIFICATION_ENABLED !== 'true')
-        return;
-    const candidate = await db.smsVerification.findFirst({ where: { status: 'queued', expiresAt: { gt: await databaseNow(db) } }, orderBy: { createdAt: 'asc' } });
+    const candidate = config.SMS_VERIFICATION_ENABLED === 'true' ? await db.smsVerification.findFirst({
+        where: { status: 'queued', expiresAt: { gt: await databaseNow(db) } }, orderBy: { createdAt: 'asc' },
+    }) : null;
     if (candidate) {
         const claimed = await db.$transaction(async (tx) => {
             await tx.$queryRaw `SELECT id FROM auth_users WHERE id=${candidate.userId}::uuid FOR UPDATE`;
@@ -49,6 +49,7 @@ export async function processSmsVerifications(db: PrismaClient, config: Config, 
             await db.smsVerification.updateMany({ where: { id: claimed.id, status: { in: ['sending', 'unknown'] } }, data: { status: result.status, providerId: result.providerId, lastCode: result.code, checkedAt: await databaseNow(db), ...(result.status === 'failed' ? { codeDigest: null, sealedPayload: null } : {}) } });
         }
     }
+    if (!smsReceiptLookupConfigured(config)) return;
     const now = await databaseNow(db);
     const pending = await db.smsVerification.findFirst({ where: { sendingAt: { gt: new Date(now.getTime() - 86400000) }, providerId: { not: null }, status: { in: ['accepted', 'unknown'] }, OR: [{ checkedAt: null }, { checkedAt: { lt: new Date(now.getTime() - 30000) } }] }, orderBy: { checkedAt: { sort: 'asc', nulls: 'first' } } });
     if (pending?.providerId) {

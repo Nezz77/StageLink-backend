@@ -6,8 +6,9 @@ import { createApp } from '../api/src/app.js';
 import { csrfFor } from '../api/src/auth/security.js';
 import { readConfig } from '../shared/config.js';
 import { resources } from '../shared/resources.js';
+import { processBookingSmsReminders } from '../shared/booking-sms-reminders.js';
 import { processPromotionalSms } from '../shared/promotional-sms.js';
-import { sealSmsNumber } from '../shared/sms-verification.js';
+import { processSmsVerifications, sealSmsNumber } from '../shared/sms-verification.js';
 import { smsDigest, type SmsResult, TextLk } from '../shared/sms.js';
 import { runSmsDeliverySmoke } from '../scripts/sms-delivery-smoke.js';
 import { verifySmsProviderReceipts } from '../scripts/sms-provider-audit.js';
@@ -190,6 +191,38 @@ test('promotional SMS freezes a reviewed audience and honors consent, cancellati
                 return Response.json({ status: true, data: { uid: providerId, to: target, from: receiptSender, status: 'Delivered' } });
             });
             try {
+                const staleCheck = new Date(now.getTime() - 60_000);
+                const campaignRecipient = { campaignId_userId: { campaignId: first.id, userId: member.id } };
+                await deps.db.smsVerification.update({
+                    where: { id: verified.id }, data: { status: 'accepted', sendingAt: now, checkedAt: staleCheck },
+                });
+                await deps.db.bookingSmsReminder.update({
+                    where: { id: reminder.id }, data: { status: 'unknown', checkedAt: staleCheck },
+                });
+                await deps.db.smsCampaignRecipient.update({
+                    where: campaignRecipient, data: { status: 'accepted', checkedAt: staleCheck },
+                });
+                const paused = { ...config, PROMOTIONAL_SMS_DELIVERY: 'false' as const };
+                const processPaused = async (settings: typeof paused) => {
+                    await processSmsVerifications(deps.db, settings);
+                    await processBookingSmsReminders(deps.db, settings);
+                    await processPromotionalSms(deps.db, settings);
+                };
+                const receiptRows = () => Promise.all([
+                    deps.db.smsVerification.findUniqueOrThrow({ where: { id: verified.id } }),
+                    deps.db.bookingSmsReminder.findUniqueOrThrow({ where: { id: reminder.id } }),
+                    status(first.id, member.id),
+                ]);
+                await processPaused({ ...paused, TEXTLK_TOKEN: undefined });
+                assert.deepEqual(providerReads, []);
+                assert.deepEqual((await receiptRows()).map(row => [row.status, row.checkedAt]), [
+                    ['accepted', staleCheck], ['unknown', staleCheck], ['accepted', staleCheck],
+                ]);
+                await processPaused(paused);
+                assert.deepEqual(providerReads.splice(0), expectedIds);
+                const reconciled = await receiptRows();
+                assert.ok(reconciled.every(row => row.status === 'delivered' && row.checkedAt! > staleCheck));
+
                 const audit = await verifySmsProviderReceipts(deps.db, fixtures, auditTransport);
                 assert.equal(audit.passed, true, JSON.stringify(audit));
                 assert.deepEqual(providerReads.slice().sort(), expectedIds.slice().sort());
@@ -255,7 +288,7 @@ test('promotional SMS freezes a reviewed audience and honors consent, cancellati
                     await deps.db.bookingSmsReminder.update({ where: reminderWhere, data: { targetDigest: digest, providerId: reminder.providerId } });
                 }
                 assert.equal(providerReads.length, countBeforeInvalidFixture);
-                assert.deepEqual(await status(first.id, member.id), savedCampaign);
+                assert.deepEqual(await status(first.id, member.id), reconciled[2]);
             } finally {
                 providerFetch.mock.restore();
             }

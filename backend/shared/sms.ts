@@ -20,6 +20,7 @@ export async function reserveSmsSubmission(tx: Prisma.TransactionClient, config:
 }
 
 const smsEnabled = (config: Config) => config.SMS_VERIFICATION_ENABLED === 'true' || config.BOOKING_SMS_REMINDERS === 'true' || config.PROMOTIONAL_SMS_DELIVERY === 'true';
+export const smsReceiptLookupConfigured = (config: Config) => Boolean(config.TEXTLK_TOKEN && config.TEXTLK_SENDER);
 const providerMessageId = z.string().regex(/^[A-Za-z0-9_-]{1,120}$/);
 const receipt = z.object({ status: z.literal(['success', true]), data: z.object({ uid: providerMessageId, to: z.string(), from: z.string(), status: z.string() }) });
 const queuedSubmission = z.object({
@@ -72,8 +73,6 @@ export class TextLk {
         }
     }
     async read(providerId: string, targetDigest: string): Promise<SmsResult> {
-        if (!smsEnabled(this.config))
-            return { status: 'unknown', providerId, code: 'SMS_DISABLED' };
         return this.lookupReceipt(providerId, targetDigest);
     }
     async lookupReceipt(providerId: string, targetDigest: string): Promise<SmsResult> {

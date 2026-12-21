@@ -3,7 +3,7 @@ import { lockBooking, paidAdvance, paymentBlocked } from '../api/src/bookings/li
 import { unseal } from '../api/src/auth/security.js';
 import { databaseNow } from './database-clock.js';
 import type { Config } from './config.js';
-import { TextLk, reserveSmsSubmission, smsDigest, type SmsResult } from './sms.js';
+import { TextLk, reserveSmsSubmission, smsDigest, smsReceiptLookupConfigured, type SmsResult } from './sms.js';
 import { contactContext, verifiedNumber } from './sms-verification.js';
 
 type Transport = Pick<TextLk, 'send' | 'read'>;
@@ -127,8 +127,9 @@ export async function processBookingSmsReminders(db: PrismaClient, config: Confi
         OR NOT EXISTS (SELECT 1 FROM sms_contacts c JOIN auth_users u ON u.id = c.user_id
           WHERE c.user_id = r.recipient_id AND c.booking_consent AND c.verified_at IS NOT NULL
             AND u.disabled_at IS NULL AND u.email_verified_at IS NOT NULL))`;
-  if (config.BOOKING_SMS_REMINDERS !== 'true') return;
-  await scheduleBookingSmsReminders(db);
-  await submitDue(db, config, transport);
-  await reconcileDelivery(db, transport);
+  if (config.BOOKING_SMS_REMINDERS === 'true') {
+    await scheduleBookingSmsReminders(db);
+    await submitDue(db, config, transport);
+  }
+  if (smsReceiptLookupConfigured(config)) await reconcileDelivery(db, transport);
 }
