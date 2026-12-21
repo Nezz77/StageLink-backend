@@ -1327,6 +1327,27 @@ test('approved sandbox refunds settle reserved funds once after exact authentica
     assert.equal(manualDepositView.claim.payHereRefundState, null);
     assert.doesNotMatch(JSON.stringify(manualDepositView), /fixture-/i);
     assert.equal(BigInt((await dashboard(renter)).settled.refundedMinor) - BigInt(beforeManual.settled.refundedMinor), BigInt(damageRefundMinor));
+    const discardRefundConflict = new Error('Discard the synthetic manual refund review conflict');
+    const adminBeforeConflict = BigInt((await readAnalytics(deps.db, reportPeriod)).settled.refundedMinor!);
+    for (const conflict of ['recorder', 'reviewer', 'capture_time'] as const) {
+      await assert.rejects(deps.db.$transaction(async tx => {
+        if (conflict === 'capture_time') {
+          // Create a legacy fixture without mutating a completed review in place.
+          const record = await tx.manualPayHereRefundEvidence.delete({ where: { id: evidence.id } });
+          await tx.manualPayHereRefundEvidence.create({
+            data: { ...record, captureObservedAt: new Date(record.recordedAt.getTime() - 1) },
+          });
+        } else {
+          await tx.booking.update({
+            where: { id: partial.bookingId }, data: { customerId: conflict === 'recorder' ? manualRecorder.id : manualReviewer.id },
+          });
+        }
+        assert.equal((await readAnalytics(tx, reportPeriod, renter.id)).settled.refundedMinor, beforeManual.settled.refundedMinor);
+        const administrator = (await readAnalytics(tx, reportPeriod)).settled;
+        assert.equal(adminBeforeConflict - BigInt(administrator.refundedMinor!), BigInt(damageRefundMinor));
+        throw discardRefundConflict;
+      }), error => error === discardRefundConflict);
+    }
     const discardAllocationMismatch = new Error('Discard the synthetic refund allocation mismatch');
     await assert.rejects(deps.db.$transaction(async tx => {
       const administratorTotals = (await readAnalytics(tx, reportPeriod)).settled;

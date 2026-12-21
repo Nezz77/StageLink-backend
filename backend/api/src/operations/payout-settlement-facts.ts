@@ -71,7 +71,12 @@ export const payoutAndFeeFacts = Prisma.sql`
       (j.source = ${manualPayoutLedger.settlementSource} AND m.journal_id = j.id AND j.reference = m.id::text) OR
       (r.settlement_id = m.id AND r.actor_id <> m.reviewed_by)
     JOIN payout_orders p ON p.id = m.payout_id
+    JOIN bookings booking ON booking.id = p.booking_id
     WHERE m.amount_minor = p.net_minor AND m.reviewed_at IS NOT NULL AND m.reviewed_by <> m.recorded_by
+      -- Match the independent review and reversal checks in auditManualSandboxPayout.
+      AND m.recorded_by NOT IN (booking.customer_id, booking.provider_id)
+      AND m.reviewed_by NOT IN (booking.customer_id, booking.provider_id)
+      AND (r.id IS NULL OR r.actor_id NOT IN (booking.customer_id, booking.provider_id))
       AND j.purpose::text = CASE WHEN p.damage_claim_id IS NULL THEN 'service' ELSE 'deposit' END
     UNION ALL
     SELECT f.id, f.posted_at, f.currency, f.purpose, d.booking_id,

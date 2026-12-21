@@ -119,8 +119,13 @@ async function financialFacts(tx: Prisma.TransactionClient, period: Period, prov
         NULL::uuid, m.damage_claim_id, m.arbitration_id, ${refundPosting['payhere-manual'].scope}::text, m.reservation_id
       FROM journal j JOIN manual_payhere_refund_evidence m ON m.settlement_id = j.id
       JOIN payment_orders o ON o.id = m.order_id
+      JOIN bookings booking ON booking.id = o.booking_id
       WHERE j.source = ${refundPosting['payhere-manual'].source} AND j.reference = m.id::text AND m.decision = 'confirmed'
+        -- Match independentlyReviewedManualPayHereRefund at the reporting boundary.
         AND m.reviewed_by <> m.recorded_by AND m.amount_minor < o.amount_minor
+        AND m.recorded_by NOT IN (booking.customer_id, booking.provider_id)
+        AND m.reviewed_by NOT IN (booking.customer_id, booking.provider_id)
+        AND m.recorded_at <= m.capture_observed_at AND m.capture_observed_at <= m.reviewed_at
         AND (
           EXISTS (
             SELECT 1 FROM damage_claims claim

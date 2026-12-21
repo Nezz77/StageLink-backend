@@ -864,6 +864,24 @@ async function checkPayoutReconciliation(
           to: new Date(now.getTime() + 86_400_000).toISOString().slice(0, 10),
         });
         const adminBefore = (await readAnalytics(deps.db, period)).settled;
+        const discardReviewConflict = new Error('Discard the synthetic manual payout review conflict');
+        for (const customerId of [admin.id, reviewer.id]) {
+          await assert.rejects(deps.db.$transaction(async tx => {
+            const conflictingBooking = await tx.booking.update({ where: { id: bookingId }, data: { customerId } });
+            const payout = await tx.payoutOrder.findUniqueOrThrow({ where: { id: payoutId } });
+            const record = await tx.manualSandboxPayout.findUniqueOrThrow({
+              where: { id: report.id }, include: manualEvidenceInclude,
+            });
+            assert.equal((await auditManualSandboxPayout(tx, payout, record, conflictingBooking)).checks.independentReview, false);
+            const providerReport = (await readAnalytics(tx, period, provider.id)).settled;
+            assert.equal(providerReport.paidOutMinor, '0');
+            assert.equal(providerReport.feeRevenueMinor, '0');
+            const adminReport = (await readAnalytics(tx, period)).settled;
+            assert.equal(BigInt(adminBefore.paidOutMinor!) - BigInt(adminReport.paidOutMinor!), 95000n);
+            assert.equal(BigInt(adminBefore.feeRevenueMinor!) - BigInt(adminReport.feeRevenueMinor!), 5000n);
+            throw discardReviewConflict;
+          }), error => error === discardReviewConflict);
+        }
         await withUnrelatedPayoutReserve(deps.db, payoutId, async tx => {
           const payout = await tx.payoutOrder.findUniqueOrThrow({ where: { id: payoutId } });
           const record = await tx.manualSandboxPayout.findUniqueOrThrow({
@@ -1056,6 +1074,22 @@ async function checkPayoutReconciliation(
       const reversedAnalytics = await payoutAnalytics();
       assert.equal(reversedAnalytics.settled.paidOutMinor, '0');
       assert.equal(reversedAnalytics.settled.feeRevenueMinor, '0');
+      const discardReversalConflict = new Error('Discard the synthetic manual reversal conflict');
+      await assert.rejects(deps.db.$transaction(async tx => {
+        const conflictingBooking = await tx.booking.update({ where: { id: bookingId }, data: { customerId: admin.id } });
+        const record = await tx.manualSandboxPayout.update({
+          where: { id: correction.id }, data: { recordedBy: customer.id }, include: manualEvidenceInclude,
+        });
+        const payout = await tx.payoutOrder.findUniqueOrThrow({ where: { id: payoutId } });
+        const audit = await auditManualSandboxPayout(tx, payout, record, conflictingBooking);
+        assert.equal(audit.checks.independentReview, true);
+        assert.equal(audit.checks.settlementPosted, true);
+        assert.equal(audit.checks.reversalPosted, false);
+        const reported = (await readAnalytics(tx, analyticsPeriod({ from, to }), provider.id)).settled;
+        assert.equal(reported.paidOutMinor, '95000');
+        assert.equal(reported.feeRevenueMinor, '5000');
+        throw discardReversalConflict;
+      }), error => error === discardReversalConflict);
       const discardWrongDebit = new Error('Discard the synthetic payout settlement');
       await assert.rejects(deps.db.$transaction(async tx => {
         const period = analyticsPeriod({ from, to });
