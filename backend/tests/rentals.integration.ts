@@ -648,6 +648,31 @@ test('renter owns revisions and public browse only shows approved published equi
         { check: 'anonymous_audit_denied', passed: true, status: 401 },
       ],
     });
+    const invalidDenials = await runBookingInvoiceSmoke(invoiceCheck, async (input, init) => {
+      const pathname = new URL(String(input)).pathname;
+      const authorization = new Headers(init?.headers).get('Authorization');
+      if (pathname.endsWith('/download') && authorization === 'Bearer ' + other.accessToken) {
+        return new Response('Proxy route not found', {
+          status: 404, headers: { 'Cache-Control': 'private, no-store' },
+        });
+      }
+      if (pathname.endsWith('/invoice-audit') && authorization === 'Bearer ' + renter.accessToken) {
+        return Response.json({ statusCode: 403, code: 'ROLE_FORBIDDEN' }, {
+          status: 403, headers: { 'Cache-Control': 'private, max-age=60' },
+        });
+      }
+      if (pathname.endsWith('/download') && authorization === null) {
+        return Response.json({ statusCode: 401, code: 'SESSION_PROXY' }, {
+          status: 401, headers: { 'Cache-Control': 'private, no-store' },
+        });
+      }
+      return fetch(input, init);
+    });
+    assert.equal(invalidDenials.passed, false);
+    assert.deepEqual(invalidDenials.checks.filter(check => !check.passed).map(check => check.check), [
+      'outsider_invoice_hidden', 'anonymous_invoice_denied', 'provider_audit_denied',
+    ]);
+
     const wrongBookingReport = await runBookingInvoiceSmoke({ ...invoiceCheck, bookingId: randomUUID() });
     assert.equal(wrongBookingReport.passed, false);
     assert.deepEqual(wrongBookingReport.checks.filter(check => !check.passed).map(check => check.check),

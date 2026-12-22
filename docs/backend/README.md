@@ -415,7 +415,7 @@ Manual sandbox settlement and reversal statements use `version: 3` settlement sn
 
 Use a dedicated sandbox booking with an accepted quote and a ready invoice PDF. Set `STAGELINK_SMOKE_BOOKING_ID` and `STAGELINK_SMOKE_INVOICE_DOCUMENT_ID` to the fixture IDs. Set `STAGELINK_SMOKE_ORIGIN` to the staging API HTTPS origin or an HTTP loopback origin for local testing. After `npm run build`, run `npm run --silent booking-invoice:smoke` in `backend/`. Supply four distinct access tokens through protected stdin as `{"admin":"...","provider":"...","customer":"...","outsider":"..."}`. Use the booking's two participants and a signed-in account outside the booking for the outsider.
 
-The command verifies the saved agreement, issuer and rendered PDF via the administrator audit. It compares the PDF downloaded by the customer, provider and administrator, verifies each response's content digest and private cache policy, and checks that the restricted routes deny unauthorized access. It prints check outcomes and HTTP statuses and returns a failing exit code if any check fails. Use a production booking and authorized issuer evidence separately for the production issuance gate.
+The command verifies the saved agreement, issuer and rendered PDF via the administrator audit. It compares the PDF downloaded by the customer, provider and administrator, verifies each response's content digest and private cache policy, and verifies that each access denial is a StageLink error with the expected status, code and private cache policy. It prints check outcomes and HTTP statuses and returns a failing exit code if any check fails. Use a production booking and authorized issuer evidence separately for the production issuance gate.
 
 ### Verify payout statements on staging
 
