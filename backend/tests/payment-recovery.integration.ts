@@ -139,6 +139,14 @@ test(`sandbox recovery rejects ${blockedCause} and remains idempotent once evide
       method: 'POST', headers: actor.headers, body: JSON.stringify(command),
     });
 
+    async function assertRecoveryClock(action: { observedAt: string; createdAt: string }, before: Date) {
+      const observed = new Date(action.observedAt);
+      const recorded = new Date(action.createdAt);
+      const after = await databaseNow(deps.db);
+      assert.ok(before <= observed && observed <= recorded && recorded <= after,
+        `Expected database time order, got ${before.toISOString()}, ${action.observedAt}, ${action.createdAt}, ${after.toISOString()}`);
+    }
+
     const advance = await order('advance');
     const checkout = await stripe(advance.id, true, 'USD');
     assert.equal((await recover(advance.id, capture, customer)).status, 403);
@@ -149,10 +157,14 @@ test(`sandbox recovery rejects ${blockedCause} and remains idempotent once evide
     assert.equal(await deps.db.bookingDocument.count({ where: { bookingId: booking.id } }), 0);
 
     cleanEvidence = true;
-    const responses = await Promise.all([recover(advance.id, capture), recover(advance.id, capture)]);
+    const beforeAdvance = await databaseNow(deps.db);
+    const responses = await serverClock(120_000, () => Promise.all([
+      recover(advance.id, capture), recover(advance.id, capture),
+    ]));
     assert.deepEqual(responses.map(response => response.status), [200, 200]);
     const actions = await Promise.all(responses.map(response => response.json()));
     const saved = actions[0];
+    await assertRecoveryClock(saved, beforeAdvance);
     assert.deepEqual(actions[1], saved);
     assert.equal(saved.actorId, admin.userId);
     assert.equal(saved.previousStatus, 'pending');
@@ -185,9 +197,14 @@ test(`sandbox recovery rejects ${blockedCause} and remains idempotent once evide
       orderId: deposit.id, createdAt: new Date(), expiresAt: new Date(Date.now() + 60_000),
     } });
     payHereAmounts.set(payhere.id, '1500.01');
-    const recoveredDeposit = await recover(deposit.id, capture);
+    const beforeDeposit = await databaseNow(deps.db);
+    const recoveredDeposit = await serverClock(-120_000, async () => {
+      const skewedSession = await sessionFor(admin.userId, 'admin');
+      return recover(deposit.id, capture, skewedSession);
+    });
     assert.equal(recoveredDeposit.status, 200);
     const deposited = await recoveredDeposit.json();
+    await assertRecoveryClock(deposited, beforeDeposit);
     const signedFields = ['1210000', payhere.id, '1500.01', 'LKR', '2'];
     const md5 = (value: string) => createHash('md5').update(value).digest('hex').toUpperCase();
     const form = new URLSearchParams({
@@ -199,7 +216,11 @@ test(`sandbox recovery rejects ${blockedCause} and remains idempotent once evide
     assert.equal(events.length, 1);
     assert.equal(events[0]?.source, 'retrieval');
     assert.equal(events[0]?.journalId, deposited.journalId);
-    const currentDeposit = await (await fetch(recon(deposit.id), admin)).json();
+    const beforeCheck = await databaseNow(deps.db);
+    const currentDeposit = await serverClock(120_000, async () => (await fetch(recon(deposit.id), admin)).json());
+    const checked = new Date(currentDeposit.checkedAt);
+    assert.ok(beforeCheck <= checked && checked <= await databaseNow(deps.db),
+      'The reconciliation report uses the database clock');
     assert.equal(currentDeposit.captureEvidence, 'audited_recovery');
     assert.equal(currentDeposit.recoveryCaptureVerified, true);
     assert.equal(currentDeposit.localStatus, 'review');
@@ -236,9 +257,12 @@ test(`sandbox recovery rejects ${blockedCause} and remains idempotent once evide
 
     const balance = await order('balance');
     await stripe(balance.id, false);
-    const expired = await recover(balance.id, { ...capture, expectedOutcome: 'expired' });
+    const beforeExpiry = await databaseNow(deps.db);
+    const expired = await serverClock(120_000, () => recover(balance.id, { ...capture, expectedOutcome: 'expired' }));
     assert.equal(expired.status, 200);
-    assert.equal((await expired.json()).journalId, null);
+    const expiredAction = await expired.json();
+    assert.equal(expiredAction.journalId, null);
+    await assertRecoveryClock(expiredAction, beforeExpiry);
 
     if (blockedCause === 'partial refund') {
       // Start a new request window in this fixture's isolated rate-limit namespace.
@@ -276,6 +300,7 @@ test(`sandbox recovery rejects ${blockedCause} and remains idempotent once evide
       assert.equal(document.snapshot.disposition, 'review');
       assert.deepEqual(document.snapshot.issuer, issuer);
       assert.equal(document.snapshot.amountMinor, 150001);
+      assert.equal(document.snapshot.issuedAt, document.snapshot.orderId === advance.id ? saved.observedAt : deposited.observedAt);
       assert.deepEqual(document.snapshot.stripeAmount,
         document.snapshot.gateway === 'Stripe' ? { currency: 'USD', amountMinor: 421 } : undefined);
       assert.equal((await fetch(base + 'documents/' + document.id, artist)).status, 404);
