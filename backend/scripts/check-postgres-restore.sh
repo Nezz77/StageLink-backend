@@ -110,6 +110,31 @@ SELECT format(
 FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename
 \gexec
 
+SELECT 'column', tbl.relname, attr.attname,
+       jsonb_build_array(format_type(attr.atttypid, attr.atttypmod), attr.attnotnull,
+         attr.attidentity, attr.attgenerated, pg_get_expr(def.adbin, def.adrelid),
+         coll_ns.nspname, coll.collname)
+FROM pg_attribute AS attr
+JOIN pg_class AS tbl ON tbl.oid = attr.attrelid
+JOIN pg_namespace AS ns ON ns.oid = tbl.relnamespace
+LEFT JOIN pg_attrdef AS def ON def.adrelid = tbl.oid AND def.adnum = attr.attnum
+LEFT JOIN pg_collation AS coll ON coll.oid = attr.attcollation
+LEFT JOIN pg_namespace AS coll_ns ON coll_ns.oid = coll.collnamespace
+WHERE ns.nspname = 'public' AND tbl.relkind IN ('r', 'p')
+  AND attr.attnum > 0 AND NOT attr.attisdropped
+ORDER BY tbl.relname, attr.attnum;
+
+-- PostgreSQL can renumber enum positions when it restores the type. Compare the
+-- ordered labels without comparing the implementation-specific sort values.
+SELECT 'enum', typ.typname,
+       coalesce(jsonb_agg(label.enumlabel ORDER BY label.enumsortorder)
+         FILTER (WHERE label.oid IS NOT NULL), '[]'::jsonb)
+FROM pg_type AS typ
+JOIN pg_namespace AS ns ON ns.oid = typ.typnamespace
+LEFT JOIN pg_enum AS label ON label.enumtypid = typ.oid
+WHERE ns.nspname = 'public' AND typ.typtype = 'e'
+GROUP BY typ.typname ORDER BY typ.typname;
+
 SELECT format('SELECT %L, last_value, is_called FROM %I.%I',
   'sequence:' || sequencename, schemaname, sequencename)
 FROM pg_sequences WHERE schemaname = 'public' ORDER BY sequencename
@@ -174,8 +199,9 @@ if ! cmp -s "$workdir/source.snapshot" "$workdir/restore.snapshot"; then
   { diff -u "$workdir/source.snapshot" "$workdir/restore.snapshot" || true; } |
     awk -F '|' '
       /^[-+](table:|sequence:)/ { print substr($1, 2) }
-      /^[-+](constraint|index|trigger|routine)\|/ { print substr($1, 2) ":" $2 "." $3 }
+      /^[-+]enum\|/ { print "enum:" $2 }
+      /^[-+](column|constraint|index|trigger|routine)\|/ { print substr($1, 2) ":" $2 "." $3 }
     ' | sort -u >&2
   exit 1
 fi
-printf '%s\n' 'PostgreSQL restore matched table contents, sequences, constraints, indexes, triggers and routines.'
+printf '%s\n' 'PostgreSQL restore matched table contents, columns, enums, sequences, constraints, indexes, triggers and routines.'
