@@ -2,6 +2,8 @@
 
 Authenticated clients can read `GET /api/v1/payments/capabilities` before presenting payment choices. The response uses `Cache-Control: no-store` and a PostgreSQL `checkedAt` timestamp. It contains no credentials, merchant identifiers, callback URLs or payment records. It makes no gateway requests.
 
+Stripe is the primary local test provider. PayHere is available as a backup when its sandbox merchant settings are configured. An existing checkout attempt stays with its original gateway.
+
 Each checkout gateway reports its configuration and whether this account meets the email verification and customer membership requirements. `unavailableReasons` distinguishes `GATEWAY_NOT_CONFIGURED`, `EMAIL_VERIFICATION_REQUIRED` and `CUSTOMER_MEMBERSHIP_REQUIRED`. Membership follows the existing payment-order rule: a customer role can coexist with another active role.
 
 Stripe configuration requires the test secret key and webhook secret. PayHere configuration requires the sandbox merchant ID, secret and notification URL. These flags describe the server configuration. They do not establish merchant eligibility, LKR acceptance, account capabilities, booking ownership, an accepted quotation or a valid unpaid order. The checkout endpoints still enforce those requirements. Both `merchantEligibilityChecked` and `bookingEligibilityChecked` remain false.

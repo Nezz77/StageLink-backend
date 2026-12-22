@@ -36,7 +36,7 @@ Every business-data screen reads authorized persisted records, every mutation is
 | AI service | Python + FastAPI | Central matchmaking and content-generation boundary, independent deployment and health reporting |
 | AI providers | OpenAI and Gemini adapters | Structured bio/gig/spec suggestions; explicit configured default and controlled failover, both traced separately |
 | File storage | AWS S3 | Private evidence/attachments/documents and public approved portfolio derivatives; chosen from S3/Cloudinary alternatives; Cloudinary is not also required for v1 |
-| Payment | PayHere primary sandbox adapter; Stripe adapter | Verified collection/refund and eligible provider settlement flows; live capabilities depend on merchant/account support |
+| Payment | Stripe test Checkout for local verification; PayHere sandbox backup | Verified collection/refund and eligible provider settlement flows; live capabilities depend on merchant/account support |
 | Email | Nodemailer + SMTP provider | Verification, password recovery, transactional emails and later consented campaigns |
 | SMS | text.lk API | Transactional pre-event messages with delivery/reconciliation tracking |
 | Delivery | Docker, GitHub Actions, AWS EC2 | Reproducible local environment, tested images, staged deployment and rollback |
