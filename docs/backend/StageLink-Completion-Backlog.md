@@ -34,6 +34,8 @@ The Mac-hosted API and worker pass readiness. An earlier protected Vercel previe
 
 ## Evidence required for open backend checks
 
+The 22 December staging review records the available checkout configuration, the missing merchant and delivery settings, and the absence of posted financial records on the running Mac deployment. [Current prerequisites](PROGRESS.md#22-december-staging-financial-and-delivery-prerequisites).
+
 | Check | Evidence required |
 | --- | --- |
 | P11 sandbox checkout | Successful signed Stripe and PayHere callbacks matched to the same order, amount and currency in each provider's retrieval API. Verify an audited recovery per provider and merchant evidence for Stripe LKR and Connect eligibility. The current Mac image passed Stripe test capture and a separate audited recovery for a paid Stripe Checkout session, including the private receipt audit. PayHere merchant evidence and Stripe Connect eligibility remain open. [Current Stripe evidence](PROGRESS.md#14-december-hosted-stripe-capture-recovery-and-private-receipt) · [Payment smoke check](README.md#sandbox-payment-reconciliation). The local audit matched two embedded and one hosted LKR Stripe advance to their provider sessions, signed events, ledgers and private PDFs. [Local Stripe capture audit](PROGRESS.md#17-december-local-stripe-test-captures-and-payout-eligibility) · [Local capture reconciliation](PROGRESS.md#18-december-local-capture-reconciliation) · [PayHere retrieval token verification](PROGRESS.md#20-december-payhere-retrieval-token-verification). |
