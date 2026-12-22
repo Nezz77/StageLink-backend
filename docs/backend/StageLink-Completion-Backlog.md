@@ -34,6 +34,8 @@ The Mac-hosted API and worker pass readiness. An earlier protected Vercel previe
 
 ## Evidence required for open backend checks
 
+Use Stripe test Checkout for the current local work. PayHere stays available as a backup when a sandbox merchant account can be configured. PayHere-specific verification remains open for the existing checklist items.
+
 The 22 December staging review records the available checkout configuration, the missing merchant and delivery settings, and the absence of posted financial records on the running Mac deployment. [Current prerequisites](PROGRESS.md#22-december-staging-financial-and-delivery-prerequisites).
 
 | Check | Evidence required |

@@ -147,7 +147,9 @@ The local Compose stack includes persistent S3Mock on loopback port 59090 (test:
 
 Images: JPEG/PNG/WebP ≤8 MiB and 16 MP. Artist audio: MP3/WAV ≤20 MiB. Artist video: MP4/WebM ≤40 MiB. Audio/video ≤10 minutes, with actual previews up to 30 seconds. The verification upload purpose also accepts private PDFs up to 5 MiB and eight pages. SVG, archives and executables are rejected. See [ADR 004](ADR-004-media.md) for processing, retention, capability and future business-reference boundaries.
 
-## PayHere sandbox
+## PayHere sandbox backup
+
+Stripe test Checkout is the primary local payment route. Configure PayHere when its sandbox merchant credentials and callback are available. The gateway stays fixed once an order has a checkout attempt. Start with an eligible unpaid order when testing the backup.
 
 Set `PAYHERE_SANDBOX_MERCHANT_ID`, `PAYHERE_SANDBOX_MERCHANT_SECRET`, and `PAYHERE_SANDBOX_NOTIFY_URL` together. Use the sandbox merchant details and a publicly reachable HTTPS endpoint at `/api/v1/payments/webhooks/payhere`. With all three settings empty, checkout is disabled.
 
@@ -173,7 +175,7 @@ Checkout reconciliation and recovery use PostgreSQL time for the report and the 
 
 For a confirmed missing capture, a verified administrator submits `{requestKey, expectedOutcome: "captured", reason}` to `POST /api/v1/admin/payment-orders/:id/reconciliation/recover` with the standard origin and CSRF headers. StageLink retrieves fresh gateway evidence and checks the amount, currency and attempt reference. A Stripe recovery also requires a matched charge without any refund or dispute flagged by the provider. StageLink records a confirmed capture in the sandbox review balance with the administrator, evidence time, reason and journal transaction. Verified Stripe expiration also supports `expectedOutcome: "expired"` for a pending order. Repeat the original request key to retrieve the saved action. Review recorded actions using `GET /api/v1/admin/payment-orders/:id/reconciliation/recoveries`. The reconciliation response sets `recoveryCaptureVerified` when the recovered capture is still in review and fresh provider evidence confirms the same journal-linked payment without a refund or dispute. Inconclusive, duplicate, mismatched and reversed evidence requires manual review.
 
-Before creating a checkout fixture, run `npm run build` from `backend/`, then run `npm run --silent payments:preflight -- --gateway=stripe` with the staging API environment loaded. Select `payhere` or `both` to check those gateways, and add `--require-refund` for a refund rehearsal. The command checks the receipt issuer, Checkout and callback settings, PayHere retrieval settings, and requested refund flags. It reports missing settings and exits nonzero. It makes no provider requests, and merchant eligibility and provider evidence are verified separately.
+From `backend/`, build the backend and run `npm run --silent payments:preflight -- --checkout-only` with the local API environment. The default checks Stripe test Checkout and its webhook settings. Use `--gateway=payhere` or `--gateway=both` to check the backup. For a receipt or reconciliation rehearsal, omit `--checkout-only` to also check the issuer and any selected PayHere retrieval settings. Use `--require-refund` for a refund rehearsal. The command exits nonzero for missing required settings and makes no provider requests. Merchant eligibility and transaction evidence are verified separately.
 
 After preparing test transactions, run `npm run --silent payments:smoke` with a verified staging administrator's access token piped through stdin. Supply these environment variables before running the command.
 

@@ -27,7 +27,7 @@ Events are inserted in the same DB transaction as future business changes. Dispa
 - State: implement explicit authorized transitions, revision checks and idempotency keys per the full plan. The proposal's differing shorthand state sequences do not become an invented database enum now.
 - Privacy: default private identity/evidence/chat, least-privilege reads, short-lived object access and retention rules. UTC timestamps plus event IANA timezone. Provider ownership must be per account.
 - Media: S3 adapter in P04, private evidence separate from public approved portfolio derivatives. No production local-files fallback.
-- Payments: PayHere primary and eligible Stripe adapter. Actual collection/refunds/payouts/holding require verified account capabilities. No real money movement or legal escrow claim from a UI label.
+- Payments: Stripe test Checkout is the primary local route. PayHere remains a configurable backup. Live collection, refunds, payouts and holds require verified account capabilities.
 - Agreement/evidence: authenticated acknowledgments and hashes are the initial evidence design. They do not automatically constitute a qualified/legal signature or certify photo damage. Review signer/legal requirements and photo-comparison scope before activation.
 - AI: FastAPI boundary, OpenAI/Gemini adapters in P15 with provider keys, versioned prompts, budgets and sourced factual equipment fields. No LLM authorizes payments or inventory.
 - Scope: event posts, venues, weekly rental rules, semantic retrieval, two-phase holds, serial records, KYC/BR and audit evidence remain in the full backlog, not silently excluded by the current UI.

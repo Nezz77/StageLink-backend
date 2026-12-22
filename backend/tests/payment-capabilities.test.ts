@@ -1,4 +1,6 @@
 import {test} from 'node:test';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
 import {readConfig} from '../shared/config.js';
 import {paymentCapabilities} from '../shared/payments/capabilities.js';
@@ -56,4 +58,24 @@ test('payment preflight reports PayHere retrieval and optional refund settings w
   const refund = paymentPreflight(config, 'payhere', true);
   assert.deepEqual(refund.checks.filter(check => !check.passed).map(check => check.check), ['payhere_refund_execution_configured']);
   assert.doesNotMatch(JSON.stringify(refund), /Private Fixture|fixture-secret|fixture-merchant-secret|staging\.example/);
+});
+
+test('checkout-only preflight defaults to Stripe and still allows explicitly checking both providers', () => {
+  const script = fileURLToPath(new URL('../scripts/payment-preflight.js', import.meta.url));
+  const env = { ...base, STRIPE_TEST_SECRET_KEY: 'sk_test_fixture', STRIPE_TEST_WEBHOOK_SECRET: 'whsec_fixture' };
+  const stripe = spawnSync(process.execPath, [script, '--checkout-only'], { env, encoding: 'utf8' });
+  assert.equal(stripe.status, 0, stripe.stderr);
+  assert.deepEqual(JSON.parse(stripe.stdout).checks, [
+    { check: 'stripe_checkout_and_callback_configured', passed: true },
+  ]);
+
+  const both = spawnSync(process.execPath, [script, '--checkout-only', '--gateway=both'], { env, encoding: 'utf8' });
+  assert.equal(both.status, 1);
+  assert.deepEqual(JSON.parse(both.stdout).checks.filter((check: { passed: boolean }) => !check.passed), [
+    { check: 'payhere_checkout_and_callback_configured', passed: false },
+  ]);
+
+  const refund = spawnSync(process.execPath, [script, '--checkout-only', '--require-refund'], { env, encoding: 'utf8' });
+  assert.equal(refund.status, 1);
+  assert.match(refund.stderr, /Choose either --checkout-only or --require-refund/);
 });
