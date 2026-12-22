@@ -6,7 +6,7 @@ Updated 22 December 2026 with staging financial and delivery prerequisites, host
 
 A read-only verification of the local API database checked four existing LKR test captures, three embedded and one hosted. All four orders had the exact booking credit and gateway clearing debit. For each, Stripe returned a paid test Checkout Session and the corresponding undisputed charge. The provider's refund total agreed with the recorded refund postings.
 
-Stripe also returned all four original test events. Each event matched the event type, timestamp and paid Checkout Session stored for the capture journal. The four local receipt records showed ready. This run checked the saved receipt status and did not revalidate the PDF bytes. [Stripe Checkout retrieval](https://docs.stripe.com/api/checkout/sessions/retrieve) · [Stripe event retrieval](https://docs.stripe.com/api/events/retrieve).
+Stripe also returned all four original test events. Each event matched the event type, timestamp and paid Checkout Session stored for the capture journal. All four private receipt PDFs were readable and matched their recorded file digests. The integrity check classified each as legacy because the render snapshot digest was absent. They cannot serve as fully verified receipt evidence for production issuance. [Stripe Checkout retrieval](https://docs.stripe.com/api/checkout/sessions/retrieve) · [Stripe event retrieval](https://docs.stripe.com/api/events/retrieve).
 
 These are existing sandbox payments. The lookup did not start a checkout, make a payment, or replay a webhook. New browser checkout and protected preview verification remain open, as does Stripe Connect payout evidence.
 
