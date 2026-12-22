@@ -295,7 +295,7 @@ export function makePaymentReconciliationController(auth: AuthService, store: Me
           : assessPayment(current.status, evidence.status === 'captured' ? bookedCaptureRecorded : localCaptureRecorded,
             localPayHere?.reportedPaymentId ?? null, evidence),
         ...(reviewedRefundRecord ? { reviewRefund: { id: reviewedRefundRecord.id, settlementVerified: reviewRefundVerified } } : {}),
-        checkedAt: new Date().toISOString(),
+        checkedAt: (await databaseNow(db)).toISOString(),
       };
     }
 
@@ -373,8 +373,8 @@ export function makePaymentReconciliationController(auth: AuthService, store: Me
 
       const order = await checkout(db, orderId);
       const observed = await observe(order, actor.user.id);
-      const observedAt = new Date();
       if (observed.status !== command.expectedOutcome) throw unavailableRecovery();
+      const observedAt = await databaseNow(db);
 
       return db.$transaction(async tx => {
         const admin = await profiles.actor(tx, actor, undefined, true);
@@ -416,7 +416,7 @@ export function makePaymentReconciliationController(auth: AuthService, store: Me
           data: {
             orderId, actorId: admin.user.id, requestKey: command.requestKey, gateway: provider, attemptId,
             providerReference: reference, reason: command.reason, previousStatus: current.status,
-            outcome: command.expectedOutcome, journalId, observedAt,
+            outcome: command.expectedOutcome, journalId, observedAt, createdAt: await databaseNow(tx),
           },
         }));
       });
