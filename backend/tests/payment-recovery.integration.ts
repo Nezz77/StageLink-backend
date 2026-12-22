@@ -217,7 +217,12 @@ test(`sandbox recovery rejects ${blockedCause} and remains idempotent once evide
     assert.equal(events[0]?.source, 'retrieval');
     assert.equal(events[0]?.journalId, deposited.journalId);
     const beforeCheck = await databaseNow(deps.db);
-    const currentDeposit = await serverClock(120_000, async () => (await fetch(recon(deposit.id), admin)).json());
+    const currentDeposit = await serverClock(120_000, async () => {
+      const response = await fetch(recon(deposit.id), admin);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('cache-control'), 'private, no-store');
+      return response.json();
+    });
     const checked = new Date(currentDeposit.checkedAt);
     assert.ok(beforeCheck <= checked && checked <= await databaseNow(deps.db),
       'The reconciliation report uses the database clock');
@@ -226,6 +231,10 @@ test(`sandbox recovery rejects ${blockedCause} and remains idempotent once evide
     assert.equal(currentDeposit.localStatus, 'review');
     assert.equal(currentDeposit.assessment, 'needs_review');
     assert.doesNotMatch(JSON.stringify(currentDeposit), /320025071278/);
+    const history = await fetch(recon(deposit.id) + '/recoveries', admin);
+    assert.equal(history.status, 200);
+    assert.equal(history.headers.get('cache-control'), 'private, no-store');
+    assert.deepEqual((await history.json()).items, [deposited]);
 
     if (blockedCause === 'partial refund') {
       const reconciliationAdmin = await fixture('admin');
@@ -313,7 +322,11 @@ test(`sandbox recovery rejects ${blockedCause} and remains idempotent once evide
     }
 
     if (blockedCause === 'partial refund') {
-      for (const route of ['admin/analytics', 'me/analytics']) {
+      const orderPath = 'admin/payment-orders/' + deposit.id;
+      for (const route of [
+        'admin/analytics', 'me/analytics', orderPath + '/reconciliation',
+        orderPath + '/reconciliation/recoveries', orderPath + '/capture-receipt-audit',
+      ]) {
         for (const [actor, status] of [[undefined, 401], [customer, 403]] as const) {
           const denied = await fetch(base + route, actor);
           assert.equal(denied.status, status);
