@@ -129,6 +129,9 @@ test('release check verifies the public HTTPS gateway and fails if a protected r
   const adminPath = '/api/v1/admin/analytics';
   const downloadPath = '/api/v1/documents/00000000-0000-4000-8000-000000000000/download';
   const payoutAuditPath = '/api/v1/admin/payouts/00000000-0000-4000-8000-000000000000/manual-sandbox-settlement/00000000-0000-4000-8000-000000000000/audit';
+  const reconciliationPath = '/api/v1/admin/payment-orders/00000000-0000-4000-8000-000000000000/reconciliation';
+  const recoveryHistoryPath = '/api/v1/admin/payment-orders/00000000-0000-4000-8000-000000000000/reconciliation/recoveries';
+  const captureReceiptPath = '/api/v1/admin/payment-orders/00000000-0000-4000-8000-000000000000/capture-receipt-audit';
   const campaignReceiptPath = '/api/v1/me/sms-campaign-deliveries/00000000-0000-4000-8000-000000000000';
   const internalPaths = {
     '/health/ready': 'ingress-internal-readiness',
@@ -147,7 +150,8 @@ test('release check verifies the public HTTPS gateway and fails if a protected r
       if (path === '/api/v1/health/ready') return health();
       const override = overrides[path];
       if (override) return override();
-      if ([adminPath, downloadPath, payoutAuditPath, campaignReceiptPath].includes(path)) return unauthorized();
+      if ([adminPath, downloadPath, payoutAuditPath, reconciliationPath, recoveryHistoryPath,
+        captureReceiptPath, campaignReceiptPath].includes(path)) return unauthorized();
       assert.ok(Object.hasOwn(internalPaths, path), 'Unexpected gateway request: ' + path);
       return new Response('Not found', { status: 404 });
     };
@@ -160,6 +164,9 @@ test('release check verifies the public HTTPS gateway and fails if a protected r
     { service: 'ingress-admin', passed: true, httpStatus: 401 },
     { service: 'ingress-document-download', passed: true, httpStatus: 401 },
     { service: 'ingress-manual-payout-audit', passed: true, httpStatus: 401 },
+    { service: 'ingress-payment-reconciliation', passed: true, httpStatus: 401 },
+    { service: 'ingress-payment-recovery-history', passed: true, httpStatus: 401 },
+    { service: 'ingress-capture-receipt-audit', passed: true, httpStatus: 401 },
     { service: 'ingress-sms-campaign-receipt', passed: true, httpStatus: 401 },
     ...Object.values(internalPaths).map(service => ({ service, passed: true, httpStatus: 404 })),
   ]);
@@ -198,6 +205,9 @@ test('release check verifies the public HTTPS gateway and fails if a protected r
   });
   for (const [path, service, unexpected] of [
     [payoutAuditPath, 'ingress-manual-payout-audit', 'unexpected_payout_audit_response'],
+    [reconciliationPath, 'ingress-payment-reconciliation', 'unexpected_payment_reconciliation_response'],
+    [recoveryHistoryPath, 'ingress-payment-recovery-history', 'unexpected_payment_recovery_history_response'],
+    [captureReceiptPath, 'ingress-capture-receipt-audit', 'unexpected_capture_receipt_audit_response'],
     [campaignReceiptPath, 'ingress-sms-campaign-receipt', 'unexpected_campaign_receipt_response'],
   ] as const) {
     for (const [response, reason, httpStatus] of [
@@ -259,6 +269,9 @@ test('release check independently verifies the public frontend API rewrite', asy
     { service: 'frontend-admin', passed: true, httpStatus: 401 },
     { service: 'frontend-document-download', passed: true, httpStatus: 401 },
     { service: 'frontend-manual-payout-audit', passed: true, httpStatus: 401 },
+    { service: 'frontend-payment-reconciliation', passed: true, httpStatus: 401 },
+    { service: 'frontend-payment-recovery-history', passed: true, httpStatus: 401 },
+    { service: 'frontend-capture-receipt-audit', passed: true, httpStatus: 401 },
     { service: 'frontend-sms-campaign-receipt', passed: true, httpStatus: 401 },
   ]);
 

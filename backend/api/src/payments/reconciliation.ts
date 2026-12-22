@@ -241,6 +241,7 @@ export function makePaymentReconciliationController(auth: AuthService, store: Me
   @Controller('admin/payment-orders')
   class PaymentReconciliationController {
     @Get(':id/reconciliation')
+    @Header('Cache-Control', 'private, no-store')
     @ApiParam({ name: 'id', format: 'uuid' })
     @ApiOkResponse({ schema: schema(result) })
     async check(@Req() req: Request, @Param('id') rawId: string) {
@@ -300,6 +301,7 @@ export function makePaymentReconciliationController(auth: AuthService, store: Me
     }
 
     @Get(':id/reconciliation/recoveries')
+    @Header('Cache-Control', 'private, no-store')
     @ApiParam({ name: 'id', format: 'uuid' })
     @ApiOkResponse({ schema: schema(z.object({ items: z.array(recoveryResult) })) })
     async history(@Req() req: Request, @Param('id') rawId: string) {

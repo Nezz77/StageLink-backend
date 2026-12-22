@@ -62,6 +62,15 @@ const privateRoutes = {
   'manual-payout-audit': {
     path: `/api/v1/admin/payouts/${fixtureId}/manual-sandbox-settlement/${fixtureId}/audit`, reason: 'unexpected_payout_audit_response',
   },
+  'payment-reconciliation': {
+    path: `/api/v1/admin/payment-orders/${fixtureId}/reconciliation`, reason: 'unexpected_payment_reconciliation_response',
+  },
+  'payment-recovery-history': {
+    path: `/api/v1/admin/payment-orders/${fixtureId}/reconciliation/recoveries`, reason: 'unexpected_payment_recovery_history_response',
+  },
+  'capture-receipt-audit': {
+    path: `/api/v1/admin/payment-orders/${fixtureId}/capture-receipt-audit`, reason: 'unexpected_capture_receipt_audit_response',
+  },
   'sms-campaign-receipt': {
     path: `/api/v1/me/sms-campaign-deliveries/${fixtureId}`, reason: 'unexpected_campaign_receipt_response',
   },
