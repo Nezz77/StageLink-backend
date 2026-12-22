@@ -17,6 +17,8 @@ const settings = z.object({
 });
 const token = z.string().max(4096).regex(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
 const sessions = z.object({ admin: token, provider: token, customer: token, outsider: token }).strict();
+const accessDenial = z.object({ statusCode: z.number().int(), code: z.string() });
+const denialCodes = { 401: 'UNAUTHORIZED', 403: 'ROLE_FORBIDDEN', 404: 'DOCUMENT_NOT_FOUND' } as const;
 
 class InvoiceSmokeConfigError extends Error {}
 
@@ -79,11 +81,19 @@ export async function runBookingInvoiceSmoke(config: Config, send = fetch) {
     return { digest, check: { check: role + '_invoice_pdf_verified', passed: digest !== null, status: response?.status } };
   }
 
-  async function denial(check: string, path: string, role: 'customer' | 'provider' | 'outsider' | 'anonymous', expected: number) {
+  async function denial(
+    check: string, path: string, role: 'customer' | 'provider' | 'outsider' | 'anonymous',
+    expected: keyof typeof denialCodes,
+  ) {
     const response = await request(path, role === 'anonymous' ? undefined : config[role],
       path === downloadPath ? 'application/pdf' : 'application/json');
-    await response?.body?.cancel().catch(() => undefined);
-    return { check, passed: response?.status === expected, status: response?.status };
+    if (response?.status !== expected || !isPrivateNoStore(response)) {
+      await response?.body?.cancel().catch(() => undefined);
+      return { check, passed: false, status: response?.status };
+    }
+    const error = accessDenial.safeParse(await response.json().catch(() => null));
+    return { check, passed: error.success && error.data.statusCode === expected &&
+      error.data.code === denialCodes[expected], status: response.status };
   }
 
   const [agreement, customer, provider, admin, ...denials] = await Promise.all([
