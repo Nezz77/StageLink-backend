@@ -23,6 +23,7 @@ const issuer = { legalName: 'StageLink Test Issuer', registeredAddress: 'Example
 const config = readConfig({
   ...process.env, AUTH_RATE_PREFIX: 'rentals-test-' + randomUUID(),
   BOOKING_DOCUMENT_ISSUER: JSON.stringify(issuer),
+  PAYHERE_SANDBOX_CHECKOUT_ENABLED: 'true',
   PAYHERE_SANDBOX_MERCHANT_ID: merchantId, PAYHERE_SANDBOX_MERCHANT_SECRET: merchantSecret,
   STRIPE_TEST_SECRET_KEY: 'sk_test_stage_fixture', STRIPE_TEST_WEBHOOK_SECRET: stripeSigningSecret,
   PAYHERE_SANDBOX_NOTIFY_URL: 'https://stage.test/api/v1/payments/webhooks/payhere',

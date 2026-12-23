@@ -15,6 +15,7 @@ const config = readConfig({
   ...process.env, AUTH_RATE_PREFIX: 'checkout-clock-test-' + randomUUID(),
   STRIPE_TEST_SECRET_KEY: 'sk_test_checkout_clock', STRIPE_TEST_WEBHOOK_SECRET: 'whsec_checkout_clock',
   STRIPE_TEST_FOREIGN_CURRENCIES: 'true',
+  PAYHERE_SANDBOX_CHECKOUT_ENABLED: 'true',
   PAYHERE_SANDBOX_MERCHANT_ID: merchantId, PAYHERE_SANDBOX_MERCHANT_SECRET: merchantSecret,
   PAYHERE_SANDBOX_NOTIFY_URL: 'https://staging.test/api/v1/payments/webhooks/payhere',
   PAYHERE_SANDBOX_RETRIEVAL_APP_ID: 'fixture-app', PAYHERE_SANDBOX_RETRIEVAL_APP_SECRET: 'fixture-secret',

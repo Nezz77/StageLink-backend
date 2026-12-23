@@ -6,6 +6,7 @@ import type {AuthRole} from '../generated/prisma/client.js';
 import {createApp} from '../api/src/app.js';
 import {readConfig} from '../shared/config.js';
 import {resources} from '../shared/resources.js';
+import {csrfFor} from '../api/src/auth/security.js';
 const config=readConfig({...process.env,AUTH_RATE_PREFIX:'payment-caps-'+randomUUID(),STRIPE_TEST_SECRET_KEY:'sk_test_fixture',STRIPE_TEST_WEBHOOK_SECRET:'whsec_fixture',STRIPE_TEST_REFUND_EXECUTION:'true',STRIPE_TEST_PAYOUT_TRANSFERS:'true',PAYHERE_SANDBOX_MERCHANT_ID:'1210000',PAYHERE_SANDBOX_MERCHANT_SECRET:'fixture-private-secret',PAYHERE_SANDBOX_NOTIFY_URL:'https://callback.stagelink.test/api/v1/payments/webhooks/payhere',PAYHERE_SANDBOX_RETRIEVAL_APP_ID:'fixture-app',PAYHERE_SANDBOX_RETRIEVAL_APP_SECRET:'fixture-refund-secret',PAYHERE_SANDBOX_REFUND_EXECUTION:'true'});
 if(config.NODE_ENV!=='test'||!new URL(config.DATABASE_URL).pathname.endsWith('_test'))throw Error('Payment capability integration requires an isolated test database');
 
@@ -21,7 +22,18 @@ test('payment capability reads reflect configuration and account scope without g
   const customer=await actor(['customer']),provider=await actor(['artist']),unverified=await actor(['customer'],false),admin=await actor(['admin']),inactiveAdmin=await actor(['admin','customer'],true,'customer');
   assert.equal((await call()).status,401);
   const view=await call(customer);assert.equal(view.status,200);assert.equal(view.cache,'no-store');assert.equal(view.data.environment,'sandbox');assert.equal(view.data.liveMoneyMovementEnabled,false);assert.equal(view.data.merchantEligibilityChecked,false);assert.equal(view.data.bookingEligibilityChecked,false);assert.equal(view.data.checkout.requiresEligiblePaymentOrder,true);assert.equal(view.data.adminExecution,null);
-  assert.ok(view.data.checkout.gateways.every((row:any)=>row.configured&&row.availableToAccount&&row.unavailableReasons.length===0));
+  assert.deepEqual(view.data.checkout.gateways.map((row:any)=>[row.gateway,row.configured,row.availableToAccount]),[
+  ['stripe',true,true],['payhere',false,false],
+ ]);
+ const checkout = await fetch((await app.getUrl()) + '/api/v1/payment-orders/' + randomUUID() + '/sessions', {
+  method: 'POST',
+  headers: { ...customer.headers, Origin: config.WEB_ORIGIN, 'Content-Type': 'application/json',
+   'X-CSRF-Token': csrfFor(config.AUTH_JWT_SECRET, customer.sessionId) },
+  body: JSON.stringify({ firstName: 'Test', lastName: 'Customer', phone: '0771234567',
+   address: 'Fixture address', city: 'Colombo', country: 'Sri Lanka' }),
+ });
+ assert.equal(checkout.status,503);
+ assert.equal((await checkout.json()).code,'PAYHERE_UNAVAILABLE');
   const needsVerification=await call(unverified);assert.equal(needsVerification.status,200);assert.ok(needsVerification.data.checkout.gateways.every((row:any)=>!row.availableToAccount&&row.unavailableReasons.includes('EMAIL_VERIFICATION_REQUIRED')));
   const providerView=await call(provider);assert.ok(providerView.data.checkout.gateways.every((row:any)=>!row.availableToAccount&&row.unavailableReasons.includes('CUSTOMER_MEMBERSHIP_REQUIRED')));assert.equal(providerView.data.adminExecution,null);
   const adminView=await call(admin);assert.equal(adminView.data.adminExecution.stripeTestRefundsEnabled,true);assert.equal(adminView.data.adminExecution.stripeTestTransfersEnabled,true);assert.equal(adminView.data.adminExecution.payhereFullSandboxRefundsEnabled,true);assert.equal(adminView.data.adminExecution.manualBankPayoutsEnabled,false);assert.equal(adminView.data.adminExecution.payherePartialSandboxRefundsEnabled,false);assert.equal(adminView.data.adminExecution.payhereProviderPayoutsEnabled,false);assert.equal(adminView.data.adminExecution.productionDocumentsEnabled,false);
