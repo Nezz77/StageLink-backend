@@ -84,11 +84,15 @@ test('Stripe test destinations are bound to reviewed revisions with auditable an
     const read = async (id: string) => {
       const response = await fetch(path(id), admin);
       assert.equal(response.status, 200);
+      assert.equal(response.headers.get('cache-control'), 'private, no-store');
       return response.json();
     };
     await destination(provider.id, 1, 'approved');
     await destination(other.id, 1, 'approved');
     const first = command(firstAccount);
+    const anonymousLink = await fetch(path(provider.id));
+    assert.equal(anonymousLink.status, 401);
+    assert.equal(anonymousLink.headers.get('cache-control'), 'private, no-store');
     assert.equal((await fetch(path(provider.id), provider)).status, 403);
     assert.equal((await post(provider.id, first, provider)).status, 403);
     assert.equal((await post(provider.id, first, old)).status, 403);

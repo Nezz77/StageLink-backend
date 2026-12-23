@@ -114,12 +114,16 @@ for (const currency of ['LKR', 'SGD'] as const) test(`administrator reconciliati
     orderId = order.id;
     const endpoint = base + order.id + '/reconciliation';
     const readiness = (await app.getUrl()) + '/api/v1/admin/payments/stripe-capabilities';
+    const anonymousCapabilities = await fetch(readiness);
+    assert.equal(anonymousCapabilities.status, 401);
+    assert.equal(anonymousCapabilities.headers.get('cache-control'), 'private, no-store');
     assert.equal((await fetch(readiness, customer)).status, 403);
     assert.equal((await fetch(readiness, unverified)).status, 403);
     assert.equal((await fetch(readiness + '?connectedAccountId=invalid', admin)).status, 400);
     assert.equal(capabilitiesReads, 0);
     const capabilities = await fetch(readiness, admin);
     assert.equal(capabilities.status, 200);
+    assert.equal(capabilities.headers.get('cache-control'), 'private, no-store');
     const evidence = await capabilities.json();
     assert.equal(evidence.status, 'checked');
     assert.deepEqual(evidence.platform, {

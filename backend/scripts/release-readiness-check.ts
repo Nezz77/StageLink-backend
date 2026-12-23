@@ -71,6 +71,12 @@ const privateRoutes = {
   'capture-receipt-audit': {
     path: `/api/v1/admin/payment-orders/${fixtureId}/capture-receipt-audit`, reason: 'unexpected_capture_receipt_audit_response',
   },
+  'stripe-capabilities': {
+    path: '/api/v1/admin/payments/stripe-capabilities', reason: 'unexpected_stripe_capabilities_response',
+  },
+  'stripe-destination': {
+    path: `/api/v1/admin/providers/${fixtureId}/stripe-destination`, reason: 'unexpected_stripe_destination_response',
+  },
   'sms-campaign-receipt': {
     path: `/api/v1/me/sms-campaign-deliveries/${fixtureId}`, reason: 'unexpected_campaign_receipt_response',
   },

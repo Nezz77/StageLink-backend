@@ -1,4 +1,4 @@
-import { Controller, Get, Query, Req } from '@nestjs/common';
+import { Controller, Get, Header, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { z } from 'zod';
@@ -25,6 +25,7 @@ export function makeStripeCapabilitiesController(auth: AuthService) {
   @Controller('admin/payments/stripe-capabilities')
   class StripeCapabilitiesController {
     @Get()
+    @Header('Cache-Control', 'private, no-store')
     @ApiQuery({ name: 'connectedAccountId', required: false, type: String })
     @ApiOkResponse({ schema: schema(stripeCapabilities.extend({ checkedAt: z.iso.datetime() })) })
     async check(@Req() req: Request, @Query() raw: unknown) {

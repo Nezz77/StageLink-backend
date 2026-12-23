@@ -1,5 +1,5 @@
 import { isWebOrigin } from '../../../shared/config.js';
-import { Body, Controller, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiParam, ApiTags } from '@nestjs/swagger';
 import { randomUUID } from 'node:crypto';
 import type { Request } from 'express';
@@ -99,6 +99,7 @@ export function makeStripeDestinationsController(auth: AuthService) {
   @Controller('admin/providers/:id/stripe-destination')
   class StripeDestinationsController {
     @Get()
+    @Header('Cache-Control', 'private, no-store')
     @ApiParam({ name: 'id', format: 'uuid' })
     @ApiOkResponse({ schema: schema(linksView) })
     async get(@Req() req: Request, @Param('id') rawId: string) {
