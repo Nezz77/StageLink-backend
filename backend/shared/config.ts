@@ -86,6 +86,7 @@ const schema = z.object({
   STRIPE_TEST_REFUND_EXECUTION: z.enum(['true', 'false']).default('false'),
   STRIPE_TEST_SECRET_KEY: optionalSetting(z.string().regex(/^sk_test_[A-Za-z0-9_]{1,250}$/)),
   STRIPE_TEST_WEBHOOK_SECRET: optionalSetting(z.string().regex(/^whsec_[A-Za-z0-9_]{1,250}$/)),
+  PAYHERE_SANDBOX_CHECKOUT_ENABLED: z.enum(['true', 'false']).default('false'),
   PAYHERE_SANDBOX_MERCHANT_ID: optionalSetting(z.string().regex(/^\d{1,30}$/)),
   PAYHERE_SANDBOX_MERCHANT_SECRET: optionalSetting(z.string().min(1).max(256)),
   PAYHERE_SANDBOX_REFUND_EXECUTION: z.enum(['true', 'false']).default('false'),
@@ -142,7 +143,7 @@ const schema = z.object({
     ctx.addIssue({ code: 'custom', path: ['PAYHERE_SANDBOX_MANUAL_REFUND_RECONCILIATION'], message: 'Configure the PayHere sandbox Merchant API settings.' });
   }
   const payHereSettings = [config.PAYHERE_SANDBOX_MERCHANT_ID, config.PAYHERE_SANDBOX_MERCHANT_SECRET, config.PAYHERE_SANDBOX_NOTIFY_URL];
-  if (payHereSettings.some(Boolean) && !payHereSettings.every(Boolean)) {
+  if ((config.PAYHERE_SANDBOX_CHECKOUT_ENABLED === 'true' || payHereSettings.some(Boolean)) && !payHereSettings.every(Boolean)) {
     ctx.addIssue({ code: 'custom', path: ['PAYHERE_SANDBOX_MERCHANT_ID'], message: 'Configure all PayHere sandbox settings together.' });
   }
   if (new Set([config.AUTH_JWT_SECRET, config.AUTH_MAIL_KEY, config.PAYOUT_DATA_KEY]).size !== 3) ctx.addIssue({ code: 'custom', path: ['AUTH_MAIL_KEY'], message: 'Keys must differ' });

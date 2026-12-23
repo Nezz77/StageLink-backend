@@ -10,7 +10,7 @@ export const paymentCapabilityView=z.object({
 type Account={customerMembership:boolean;emailVerified:boolean;adminViewer:boolean};
 export function checkoutGatewayCapabilities(config:Config,account:Pick<Account,'customerMembership'|'emailVerified'>){
  const stripe=Boolean(config.STRIPE_TEST_SECRET_KEY&&config.STRIPE_TEST_WEBHOOK_SECRET);
- const payhere=Boolean(config.PAYHERE_SANDBOX_MERCHANT_ID&&config.PAYHERE_SANDBOX_MERCHANT_SECRET&&config.PAYHERE_SANDBOX_NOTIFY_URL);
+ const payhere=config.PAYHERE_SANDBOX_CHECKOUT_ENABLED==='true'&&Boolean(config.PAYHERE_SANDBOX_MERCHANT_ID&&config.PAYHERE_SANDBOX_MERCHANT_SECRET&&config.PAYHERE_SANDBOX_NOTIFY_URL);
  function gateway(gateway:'stripe'|'payhere',configured:boolean){
   const unavailableReasons:z.infer<typeof checkoutAccountReason>[]=[];
   if(!configured)unavailableReasons.push('GATEWAY_NOT_CONFIGURED');

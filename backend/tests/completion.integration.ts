@@ -11,6 +11,7 @@ import { serverClock } from './fixtures/server-clock.js';
 
 const config = readConfig({
   ...process.env, AUTH_RATE_PREFIX: 'completion-test-' + randomUUID(),
+  PAYHERE_SANDBOX_CHECKOUT_ENABLED: 'true',
   PAYHERE_SANDBOX_MERCHANT_ID: '1210000', PAYHERE_SANDBOX_MERCHANT_SECRET: 'fixture-secret',
   PAYHERE_SANDBOX_NOTIFY_URL: 'https://stage.test/api/v1/payments/webhooks/payhere',
 });

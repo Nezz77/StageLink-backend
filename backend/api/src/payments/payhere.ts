@@ -54,6 +54,9 @@ export function makePayHereController(auth: AuthService) {
       const orderId = parse(uuid, id);
       const details = parse(billing, body);
       return access.write(req, async (tx, actor, webOrigin) => {
+        if (auth.config.PAYHERE_SANDBOX_CHECKOUT_ENABLED !== 'true') {
+          throw new PublicError(503, 'PAYHERE_UNAVAILABLE', 'PayHere sandbox checkout is unavailable.');
+        }
         const config = settings(auth.config);
         const { booking } = await readOrder(tx, orderId, actor.user.id);
         if (booking.customerId !== actor.user.id) throw new PublicError(403, 'PAYMENT_CUSTOMER_REQUIRED', 'Only the booking customer can start checkout.');

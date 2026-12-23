@@ -14,7 +14,7 @@ test('payment capabilities default to disabled sandbox routes without promoting 
  assert.ok(Object.values(view.adminExecution!).every(value=>value===false));
 });
 test('payment capability configuration and account requirements remain separate from booking and merchant eligibility',()=>{
- const config=readConfig({...base,STRIPE_TEST_SECRET_KEY:'sk_test_fixture',STRIPE_TEST_WEBHOOK_SECRET:'whsec_fixture',STRIPE_TEST_REFUND_EXECUTION:'true',STRIPE_TEST_PAYOUT_TRANSFERS:'true',PAYHERE_SANDBOX_MERCHANT_ID:'1210000',PAYHERE_SANDBOX_MERCHANT_SECRET:'fixture-merchant-secret',PAYHERE_SANDBOX_NOTIFY_URL:'https://staging.example.test/api/v1/payments/webhooks/payhere'});
+ const config=readConfig({...base,STRIPE_TEST_SECRET_KEY:'sk_test_fixture',STRIPE_TEST_WEBHOOK_SECRET:'whsec_fixture',STRIPE_TEST_REFUND_EXECUTION:'true',STRIPE_TEST_PAYOUT_TRANSFERS:'true',PAYHERE_SANDBOX_CHECKOUT_ENABLED:'true',PAYHERE_SANDBOX_MERCHANT_ID:'1210000',PAYHERE_SANDBOX_MERCHANT_SECRET:'fixture-merchant-secret',PAYHERE_SANDBOX_NOTIFY_URL:'https://staging.example.test/api/v1/payments/webhooks/payhere'});
  const view=paymentCapabilities(config,admin);
  assert.ok(view.checkout.gateways.every(row=>row.configured&&row.availableToAccount));assert.equal(view.adminExecution!.stripeTestRefundsEnabled,true);assert.equal(view.adminExecution!.stripeTestTransfersEnabled,true);assert.equal(view.adminExecution!.payhereFullSandboxRefundsEnabled,false);
  const denied=paymentCapabilities(config,{customerMembership:false,emailVerified:false,adminViewer:false});assert.equal(denied.adminExecution,null);assert.ok(denied.checkout.gateways.every(row=>row.unavailableReasons.includes('EMAIL_VERIFICATION_REQUIRED')&&row.unavailableReasons.includes('CUSTOMER_MEMBERSHIP_REQUIRED')));
@@ -47,6 +47,7 @@ test('payment preflight stops a receipt rehearsal with no issuer before checking
 test('payment preflight reports PayHere retrieval and optional refund settings without exposing configuration values', () => {
   const checkout = {
     ...base, BOOKING_DOCUMENT_ISSUER: '{"legalName":"Private Fixture","registeredAddress":"Example Road"}',
+    PAYHERE_SANDBOX_CHECKOUT_ENABLED: 'true',
     PAYHERE_SANDBOX_MERCHANT_ID: '1210000', PAYHERE_SANDBOX_MERCHANT_SECRET: 'fixture-merchant-secret',
     PAYHERE_SANDBOX_NOTIFY_URL: 'https://staging.example.test/api/v1/payments/webhooks/payhere',
   };
